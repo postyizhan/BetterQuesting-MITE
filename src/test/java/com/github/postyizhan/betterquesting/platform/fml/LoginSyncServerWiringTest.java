@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -17,6 +18,7 @@ import com.github.postyizhan.betterquesting.network.sync.LoginBulkPayloadCodec;
 import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginLifeSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginNameSnapshot;
+import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginSettingsSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginSyncBulkSyncOrchestrator;
 import com.github.postyizhan.betterquesting.network.sync.LoginSyncConnectionOwner;
@@ -46,7 +48,7 @@ class LoginSyncServerWiringTest {
     @Test
     void protocolVersionOneClaimsNoFeatures() {
         assertEquals(1, LoginSyncProtocol.CAPABILITIES.protocolVersion());
-        assertEquals(4, LoginSyncProtocol.CAPABILITIES.dataFormatVersion());
+        assertEquals(5, LoginSyncProtocol.CAPABILITIES.dataFormatVersion());
         assertEquals(0L, LoginSyncProtocol.CAPABILITIES.supportedFeatureBits());
         assertEquals(0L, LoginSyncProtocol.CAPABILITIES.requiredFeatureBits());
         assertEquals(0L, LoginSyncProtocol.LIMITS.knownFeatureBits());
@@ -161,6 +163,102 @@ class LoginSyncServerWiringTest {
         assertEquals(name, decodeSingleFragment(first.get(4)).name());
         assertEquals(1, chapterCaptures.get());
         assertEquals(first, sent.subList(first.size(), sent.size()));
+    }
+
+    @Test
+    void requiredQuestPrecedesChapterAndEveryCaptureIsReplayedExactlyOnce() {
+        LoginSyncConnectionOwner owner = owner(LoginSyncSession.Role.SERVER);
+        List<LoginSyncFrame> sent = new ArrayList<>();
+        AtomicInteger questCaptures = new AtomicInteger();
+        AtomicInteger chapterCaptures = new AtomicInteger();
+        AtomicInteger lifeCaptures = new AtomicInteger();
+        AtomicInteger nameCaptures = new AtomicInteger();
+        LoginQuestSnapshot quest = new LoginQuestSnapshot(List.of());
+        LoginChapterSnapshot chapter = new LoginChapterSnapshot(List.of());
+        LoginNameSnapshot name = new LoginNameSnapshot(PLAYER_ID, "Alice");
+        LoginSyncServerWiring wiring = new LoginSyncServerWiring(
+            owner,
+            (recipient, packet) -> sent.add(LoginSyncTransportPackets.extract(packet).orElseThrow()),
+            (server, handler, recipient) -> snapshot("quest-order"),
+            (server, handler, recipient) -> List.of(),
+            (server, handler, recipient) -> {
+                questCaptures.incrementAndGet();
+                return Optional.of(LoginBulkPayload.quest(quest));
+            },
+            (server, handler, recipient) -> {
+                chapterCaptures.incrementAndGet();
+                return Optional.of(LoginBulkPayload.chapter(chapter));
+            },
+            (server, handler, recipient) -> {
+                lifeCaptures.incrementAndGet();
+                return Optional.of(LoginBulkPayload.life(new LoginLifeSnapshot(7)));
+            },
+            (server, handler, recipient) -> {
+                nameCaptures.incrementAndGet();
+                return Optional.of(LoginBulkPayload.name(name));
+            },
+            LoginSyncProtocol.FRAGMENT_LIMITS);
+        Object server = new Object();
+        Object handler = new Object();
+        LoginSyncFrame hello = LoginSyncFrame.clientHello(
+            new HandshakeHello(TOKEN, LoginSyncProtocol.CAPABILITIES));
+
+        wiring.bind(server, handler);
+        wiring.receive(server, handler, new Object(), hello);
+        List<LoginSyncFrame> first = List.copyOf(sent);
+        wiring.receive(server, handler, new Object(), hello);
+
+        assertEquals(6, first.size());
+        assertEquals(LoginSyncFrame.Type.SERVER_HELLO, first.get(0).type());
+        assertEquals(LoginSyncFrame.Type.SETTINGS, first.get(1).type());
+        assertEquals(quest, decodeSingleFragment(first.get(2)).quest());
+        assertEquals(chapter, decodeSingleFragment(first.get(3)).chapter());
+        assertEquals(new LoginLifeSnapshot(7), decodeSingleFragment(first.get(4)).life());
+        assertEquals(name, decodeSingleFragment(first.get(5)).name());
+        assertEquals(1, questCaptures.get());
+        assertEquals(1, chapterCaptures.get());
+        assertEquals(1, lifeCaptures.get());
+        assertEquals(1, nameCaptures.get());
+        for (int index = 0; index < first.size(); index++) {
+            LoginSyncFrame replay = sent.get(first.size() + index);
+            assertEquals(first.get(index).type(), replay.type());
+            assertEquals(first.get(index).connectionToken(), replay.connectionToken());
+            if (first.get(index).type() == LoginSyncFrame.Type.BULK_FRAGMENT) {
+                assertArrayEquals(first.get(index).bulkFragment().orElseThrow(),
+                    replay.bulkFragment().orElseThrow());
+            }
+        }
+    }
+
+    @Test
+    void unavailableRequiredQuestSendsNothingAndClosesOnlyThatBinding() {
+        Object server = new Object();
+        Object failedHandler = new Object();
+        Object healthyHandler = new Object();
+        LoginSyncConnectionOwner owner = owner(LoginSyncSession.Role.SERVER);
+        List<LoginSyncFrame> sent = new ArrayList<>();
+        LoginSyncServerWiring wiring = new LoginSyncServerWiring(
+            owner,
+            (recipient, packet) -> sent.add(LoginSyncTransportPackets.extract(packet).orElseThrow()),
+            (serverOwner, handler, recipient) -> snapshot("quest-failure"),
+            (serverOwner, handler, recipient) -> List.of(),
+            (serverOwner, handler, recipient) -> Optional.empty(),
+            (serverOwner, handler, recipient) -> Optional.of(
+                LoginBulkPayload.chapter(new LoginChapterSnapshot(List.of()))),
+            (serverOwner, handler, recipient) -> Optional.empty(),
+            (serverOwner, handler, recipient) -> Optional.of(LoginBulkPayload.name(
+                new LoginNameSnapshot(PLAYER_ID, "Alice"))),
+            LoginSyncProtocol.FRAGMENT_LIMITS);
+        wiring.bind(server, failedHandler);
+        wiring.bind(server, healthyHandler);
+        LoginSyncSession healthy = owner.current(server, healthyHandler).orElseThrow();
+
+        wiring.receive(server, failedHandler, new Object(), LoginSyncFrame.clientHello(
+            new HandshakeHello(TOKEN, LoginSyncProtocol.CAPABILITIES)));
+
+        assertTrue(sent.isEmpty());
+        assertTrue(owner.current(server, failedHandler).isEmpty());
+        assertSame(healthy, owner.current(server, healthyHandler).orElseThrow());
     }
 
     @Test

@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.postyizhan.betterquesting.api.enums.EnumLogic;
 import com.github.postyizhan.betterquesting.api.enums.EnumQuestVisibility;
+import com.github.postyizhan.betterquesting.api.questing.IQuest;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.HexFormat;
@@ -71,6 +73,35 @@ class LoginBulkPayloadCodecTest {
         assertEquals(snapshot, decoded.chapter());
         assertEquals(8_388_583, LoginBulkPayloadCodec.MAX_ENCODED_BYTES);
         assertTrue(encoded.length <= LoginBulkPayloadCodec.MAX_ENCODED_BYTES);
+    }
+
+    @Test
+    void questVariantIsExclusivePreservesOldConstructorsAndUsesItsExactBounds() {
+        LoginQuestSnapshot snapshot = new LoginQuestSnapshot(List.of(
+            new LoginQuestSnapshot.Quest(
+                UUID.fromString("00000000-0000-0000-0000-000000000021"),
+                "Quest", "Description", EnumQuestVisibility.NORMAL,
+                EnumLogic.AND, EnumLogic.OR, -1, true, false, false, false,
+                false, false, false, false, true,
+                List.of(new LoginQuestSnapshot.Requirement(
+                    UUID.fromString("00000000-0000-0000-0000-000000000022"),
+                    IQuest.RequirementType.IMPLICIT)))));
+
+        byte[] encoded = LoginBulkPayloadCodec.encode(LoginBulkPayload.quest(snapshot));
+        LoginBulkPayload decoded = LoginBulkPayloadCodec.decode(encoded).orElseThrow();
+
+        assertEquals("betterquesting:login_quest", decoded.id());
+        assertEquals(snapshot, decoded.quest());
+        assertEquals(8_388_581,
+            11 + "betterquesting:login_quest".length()
+                + LoginQuestSnapshotCodec.MAX_ENCODED_BYTES);
+        assertEquals(8_388_583, LoginBulkPayloadCodec.MAX_ENCODED_BYTES);
+        assertEquals(LoginBulkPayload.life(new LoginLifeSnapshot(4)),
+            new LoginBulkPayload(null, new LoginLifeSnapshot(4), null));
+        assertEquals(LoginBulkPayload.name(new LoginNameSnapshot(PLAYER_ID, "Alice")),
+            new LoginBulkPayload(null, new LoginNameSnapshot(PLAYER_ID, "Alice")));
+        assertThrows(IllegalArgumentException.class,
+            () -> new LoginBulkPayload(snapshot, null, new LoginLifeSnapshot(4), null));
     }
 
     @Test

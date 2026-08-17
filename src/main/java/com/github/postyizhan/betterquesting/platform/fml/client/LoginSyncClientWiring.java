@@ -4,6 +4,7 @@ import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.client.state.ClientChapterState;
 import com.github.postyizhan.betterquesting.client.state.ClientLifeState;
 import com.github.postyizhan.betterquesting.client.state.ClientPlayerNameState;
+import com.github.postyizhan.betterquesting.client.state.ClientQuestState;
 import com.github.postyizhan.betterquesting.client.state.ClientQuestSettingsState;
 import com.github.postyizhan.betterquesting.network.fragment.FragmentAssemblyLimits;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
@@ -43,6 +44,7 @@ public final class LoginSyncClientWiring {
 
     private static final LoginSyncClientWiring PRODUCTION = new LoginSyncClientWiring(
         ClientQuestSettingsState.INSTANCE,
+        ClientQuestState.INSTANCE,
         ClientChapterState.INSTANCE,
         ClientLifeState.INSTANCE,
         ClientPlayerNameState.INSTANCE,
@@ -71,6 +73,7 @@ public final class LoginSyncClientWiring {
     private final Sender sender;
     private final FragmentAssemblyLimits fragmentLimits;
     private final LoginSyncBulkSyncOrchestrator.PayloadPublication bulkPublication;
+    private final ClientQuestState questState;
     private final ClientChapterState chapterState;
     private final ClientLifeState lifeState;
     private final ClientPlayerNameState nameState;
@@ -110,6 +113,7 @@ public final class LoginSyncClientWiring {
 
     LoginSyncClientWiring(
         ClientQuestSettingsState settingsState,
+        ClientQuestState questState,
         ClientChapterState chapterState,
         ClientLifeState lifeState,
         ClientPlayerNameState nameState,
@@ -123,9 +127,23 @@ public final class LoginSyncClientWiring {
             sender,
             fragmentLimits,
             null,
+            Objects.requireNonNull(questState, "questState"),
             Objects.requireNonNull(chapterState, "chapterState"),
             Objects.requireNonNull(lifeState, "lifeState"),
             Objects.requireNonNull(nameState, "nameState"));
+    }
+
+    LoginSyncClientWiring(
+        ClientQuestSettingsState settingsState,
+        ClientChapterState chapterState,
+        ClientLifeState lifeState,
+        ClientPlayerNameState nameState,
+        Runnable readerRegistration,
+        Sender sender,
+        FragmentAssemblyLimits fragmentLimits
+    ) {
+        this(settingsState, new ClientQuestState(), chapterState, lifeState, nameState,
+            readerRegistration, sender, fragmentLimits);
     }
 
     LoginSyncClientWiring(
@@ -142,6 +160,7 @@ public final class LoginSyncClientWiring {
             sender,
             fragmentLimits,
             null,
+            new ClientQuestState(),
             new ClientChapterState(),
             Objects.requireNonNull(lifeState, "lifeState"),
             Objects.requireNonNull(nameState, "nameState"));
@@ -160,6 +179,7 @@ public final class LoginSyncClientWiring {
             ignored -> { },
             null,
             null,
+            null,
             null);
     }
 
@@ -170,7 +190,8 @@ public final class LoginSyncClientWiring {
         FragmentAssemblyLimits fragmentLimits,
         LoginSyncBulkSyncOrchestrator.PayloadPublication bulkPublication
     ) {
-        this(owner, readerRegistration, sender, fragmentLimits, bulkPublication, null, null, null);
+        this(owner, readerRegistration, sender, fragmentLimits, bulkPublication,
+            null, null, null, null);
     }
 
     private LoginSyncClientWiring(
@@ -179,6 +200,7 @@ public final class LoginSyncClientWiring {
         Sender sender,
         FragmentAssemblyLimits fragmentLimits,
         LoginSyncBulkSyncOrchestrator.PayloadPublication bulkPublication,
+        ClientQuestState questState,
         ClientChapterState chapterState,
         ClientLifeState lifeState,
         ClientPlayerNameState nameState
@@ -192,6 +214,7 @@ public final class LoginSyncClientWiring {
             throw new NullPointerException("bulkPublication");
         }
         this.bulkPublication = bulkPublication;
+        this.questState = questState;
         this.chapterState = chapterState;
         this.lifeState = lifeState;
         this.nameState = nameState;
@@ -268,13 +291,19 @@ public final class LoginSyncClientWiring {
             session = owner.bind(handler);
             LoginSyncBulkSyncOrchestrator.PayloadPublication publication = bulkPublication;
             if (lifeState != null) {
+                ClientQuestState.ConnectionLease questLease = questState == null
+                    ? null : questState.openConnectionLease();
                 ClientChapterState.ConnectionLease chapterLease = chapterState.openConnectionLease();
                 ClientLifeState.ConnectionLease lifeLease = lifeState.openConnectionLease();
                 ClientPlayerNameState.ConnectionLease nameLease = nameState.openConnectionLease();
+                if (questLease != null) {
+                    session.addCloseHook(questLease::close);
+                }
                 session.addCloseHook(chapterLease::close);
                 session.addCloseHook(lifeLease::close);
                 session.addCloseHook(nameLease::close);
-                publication = payload -> publishTyped(chapterLease, lifeLease, nameLease, payload);
+                publication = payload -> publishTyped(questLease, chapterLease, lifeLease,
+                    nameLease, payload);
             }
             LoginSyncBulkSyncOrchestrator orchestrator = new LoginSyncBulkSyncOrchestrator(
                 session, fragmentLimits, publication);
@@ -303,6 +332,7 @@ public final class LoginSyncClientWiring {
     }
 
     private static void publishTyped(
+        ClientQuestState.ConnectionLease questLease,
         ClientChapterState.ConnectionLease chapterLease,
         ClientLifeState.ConnectionLease lifeLease,
         ClientPlayerNameState.ConnectionLease nameLease,
@@ -310,7 +340,9 @@ public final class LoginSyncClientWiring {
     ) {
         LoginBulkPayload payload = LoginBulkPayloadCodec.decode(encoded).orElseThrow(
             () -> new IllegalArgumentException("invalid typed login bulk payload"));
-        if (payload.chapter() != null) {
+        if (payload.quest() != null) {
+            questLease.publish(payload.quest());
+        } else if (payload.chapter() != null) {
             chapterLease.publish(payload.chapter());
         } else if (payload.life() != null) {
             lifeLease.publish(payload.life());

@@ -58,6 +58,8 @@ public final class LoginSyncServerWiring {
         (recipient, packet) -> Network.sendToClient((ServerPlayer) recipient, packet),
         (serverOwner, handler, recipient) -> LoginSettingsSnapshot.capture(QuestSettings.INSTANCE),
         (serverOwner, handler, recipient) -> List.of(),
+        (serverOwner, handler, recipient) -> CommonBootstrap.captureLoginQuestSnapshot(
+            serverOwner, handler, recipient).map(LoginBulkPayload::quest),
         (serverOwner, handler, recipient) -> CommonBootstrap.captureLoginChapterSnapshot(
             serverOwner, handler, recipient).map(LoginBulkPayload::chapter),
         LoginSyncServerWiring::captureProductionLifePayload,
@@ -70,6 +72,7 @@ public final class LoginSyncServerWiring {
     private final Sender sender;
     private final SettingsCapture settingsCapture;
     private final BulkPayloadSource bulkPayloadSource;
+    private final TypedBulkPayloadSource requiredQuestPayloadSource;
     private final TypedBulkPayloadSource requiredChapterPayloadSource;
     private final TypedBulkPayloadSource typedBulkPayloadSource;
     private final TypedBulkPayloadSource requiredNamePayloadSource;
@@ -83,6 +86,7 @@ public final class LoginSyncServerWiring {
             (serverOwner, handler, recipient) ->
                 LoginSettingsSnapshot.capture(QuestSettings.INSTANCE),
             (serverOwner, handler, recipient) -> List.of(),
+            null,
             null,
             (serverOwner, handler, recipient) -> Optional.empty(),
             null,
@@ -102,6 +106,7 @@ public final class LoginSyncServerWiring {
             settingsCapture,
             bulkPayloadSource,
             null,
+            null,
             (serverOwner, handler, recipient) -> Optional.empty(),
             null,
             fragmentLimits);
@@ -121,6 +126,7 @@ public final class LoginSyncServerWiring {
             settingsCapture,
             bulkPayloadSource,
             null,
+            null,
             typedBulkPayloadSource,
             null,
             fragmentLimits);
@@ -141,6 +147,7 @@ public final class LoginSyncServerWiring {
             settingsCapture,
             bulkPayloadSource,
             null,
+            null,
             typedBulkPayloadSource,
             requiredNamePayloadSource,
             fragmentLimits);
@@ -156,10 +163,27 @@ public final class LoginSyncServerWiring {
         TypedBulkPayloadSource requiredNamePayloadSource,
         FragmentAssemblyLimits fragmentLimits
     ) {
+        this(owner, sender, settingsCapture, bulkPayloadSource, null,
+            requiredChapterPayloadSource, typedBulkPayloadSource, requiredNamePayloadSource,
+            fragmentLimits);
+    }
+
+    LoginSyncServerWiring(
+        LoginSyncConnectionOwner owner,
+        Sender sender,
+        SettingsCapture settingsCapture,
+        BulkPayloadSource bulkPayloadSource,
+        TypedBulkPayloadSource requiredQuestPayloadSource,
+        TypedBulkPayloadSource requiredChapterPayloadSource,
+        TypedBulkPayloadSource typedBulkPayloadSource,
+        TypedBulkPayloadSource requiredNamePayloadSource,
+        FragmentAssemblyLimits fragmentLimits
+    ) {
         this.owner = Objects.requireNonNull(owner, "owner");
         this.sender = Objects.requireNonNull(sender, "sender");
         this.settingsCapture = Objects.requireNonNull(settingsCapture, "settingsCapture");
         this.bulkPayloadSource = Objects.requireNonNull(bulkPayloadSource, "bulkPayloadSource");
+        this.requiredQuestPayloadSource = requiredQuestPayloadSource;
         this.requiredChapterPayloadSource = requiredChapterPayloadSource;
         this.typedBulkPayloadSource = Objects.requireNonNull(
             typedBulkPayloadSource, "typedBulkPayloadSource");
@@ -312,6 +336,16 @@ public final class LoginSyncServerWiring {
         List<byte[]> payloads = Objects.requireNonNull(
             bulkPayloadSource.capture(serverOwner, handler, recipient),
             "bulkPayloadSource returned null");
+        Optional<LoginBulkPayload> requiredQuestPayload = Optional.empty();
+        if (requiredQuestPayloadSource != null) {
+            requiredQuestPayload = Objects.requireNonNull(
+                requiredQuestPayloadSource.capture(serverOwner, handler, recipient),
+                "required quest payload source returned null");
+            if (requiredQuestPayload.isEmpty()
+                || requiredQuestPayload.orElseThrow().quest() == null) {
+                throw new IllegalStateException("required login quest payload is unavailable");
+            }
+        }
         Optional<LoginBulkPayload> requiredChapterPayload = Optional.empty();
         if (requiredChapterPayloadSource != null) {
             requiredChapterPayload = Objects.requireNonNull(
@@ -338,7 +372,8 @@ public final class LoginSyncServerWiring {
                 throw new IllegalStateException("required login name payload is unavailable");
             }
         }
-        int typedPayloadCount = (requiredChapterPayload.isPresent() ? 1 : 0)
+        int typedPayloadCount = (requiredQuestPayload.isPresent() ? 1 : 0)
+            + (requiredChapterPayload.isPresent() ? 1 : 0)
             + (typedPayload.isPresent() ? 1 : 0)
             + (requiredNamePayload.isPresent() ? 1 : 0);
         if (payloads.size() > fragmentLimits.maxTrackedTransferIds() - typedPayloadCount) {
@@ -347,8 +382,9 @@ public final class LoginSyncServerWiring {
         int payloadCount = payloads.size() + typedPayloadCount;
 
         List<byte[]> encodedPayloads = new ArrayList<>(payloadCount);
-        encodedPayloads.addAll(payloads);
+        requiredQuestPayload.map(LoginBulkPayloadCodec::encode).ifPresent(encodedPayloads::add);
         requiredChapterPayload.map(LoginBulkPayloadCodec::encode).ifPresent(encodedPayloads::add);
+        encodedPayloads.addAll(payloads);
         typedPayload.map(LoginBulkPayloadCodec::encode).ifPresent(encodedPayloads::add);
         requiredNamePayload.map(LoginBulkPayloadCodec::encode).ifPresent(encodedPayloads::add);
 

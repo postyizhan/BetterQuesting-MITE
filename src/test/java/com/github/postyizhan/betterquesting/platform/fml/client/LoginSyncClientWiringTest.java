@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.github.postyizhan.betterquesting.client.state.ClientChapterState;
 import com.github.postyizhan.betterquesting.client.state.ClientLifeState;
 import com.github.postyizhan.betterquesting.client.state.ClientPlayerNameState;
+import com.github.postyizhan.betterquesting.client.state.ClientQuestState;
 import com.github.postyizhan.betterquesting.client.state.ClientQuestSettingsState;
 import com.github.postyizhan.betterquesting.network.fragment.BoundedFragmenter;
 import com.github.postyizhan.betterquesting.network.fragment.FragmentAssemblyLimits;
@@ -23,6 +24,7 @@ import com.github.postyizhan.betterquesting.network.sync.LoginBulkPayloadCodec;
 import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginLifeSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginNameSnapshot;
+import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginSettingsSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginSyncBulkSyncOrchestrator;
 import com.github.postyizhan.betterquesting.network.sync.LoginSyncConnectionOwner;
@@ -289,6 +291,55 @@ public class LoginSyncClientWiringTest {
 
         assertTrue(wiring.currentOrchestrator(handler).isEmpty());
         assertTrue(settings.current().isEmpty());
+        assertTrue(chapters.current().isEmpty());
+        assertTrue(life.current().isEmpty());
+        assertTrue(names.current().isEmpty());
+    }
+
+    @Test
+    void questCandidateIsIdempotentAndConflictClearsTheWholeTypedSession() {
+        ClientQuestSettingsState settings = new ClientQuestSettingsState();
+        ClientQuestState quests = new ClientQuestState();
+        ClientChapterState chapters = new ClientChapterState();
+        ClientLifeState life = new ClientLifeState();
+        ClientPlayerNameState names = new ClientPlayerNameState();
+        FragmentAssemblyLimits limits = chapterLimits();
+        LoginSyncClientWiring wiring = new LoginSyncClientWiring(
+            settings, quests, chapters, life, names, () -> { }, packet -> { }, limits);
+        Object handler = new Object();
+        LoginSyncFrame hello = readyTypedClient(wiring, handler, "quest-client");
+        LoginQuestSnapshot first = new LoginQuestSnapshot(List.of());
+
+        sendBulk(wiring, handler, hello.connectionToken(), limits,
+            101L, questEnvelope(first), 0L);
+        LoginQuestSnapshot firstPublished = quests.current().orElseThrow();
+        sendBulk(wiring, handler, hello.connectionToken(), limits,
+            102L, questEnvelope(first), 20L);
+        sendBulk(wiring, handler, hello.connectionToken(), limits,
+            103L, chapterEnvelope(new LoginChapterSnapshot(List.of())), 40L);
+        sendBulk(wiring, handler, hello.connectionToken(), limits,
+            104L, lifeEnvelope(4), 60L);
+        sendBulk(wiring, handler, hello.connectionToken(), limits,
+            105L, nameEnvelope(new LoginNameSnapshot(AUTHORITATIVE_ID, "Alice")), 80L);
+
+        assertSame(firstPublished, quests.current().orElseThrow());
+        assertTrue(chapters.current().isPresent());
+        assertTrue(life.current().isPresent());
+        assertTrue(names.current().isPresent());
+
+        LoginQuestSnapshot conflict = new LoginQuestSnapshot(List.of(
+            new LoginQuestSnapshot.Quest(
+                UUID.fromString("00000000-0000-0000-0000-000000000053"),
+                "Conflict", "", com.github.postyizhan.betterquesting.api.enums.EnumQuestVisibility.NORMAL,
+                com.github.postyizhan.betterquesting.api.enums.EnumLogic.AND,
+                com.github.postyizhan.betterquesting.api.enums.EnumLogic.AND,
+                -1, true, false, false, false, false, false, false, false, true, List.of())));
+        sendBulk(wiring, handler, hello.connectionToken(), limits,
+            106L, questEnvelope(conflict), 100L);
+
+        assertTrue(wiring.currentOrchestrator(handler).isEmpty());
+        assertTrue(settings.current().isEmpty());
+        assertTrue(quests.current().isEmpty());
         assertTrue(chapters.current().isEmpty());
         assertTrue(life.current().isEmpty());
         assertTrue(names.current().isEmpty());
@@ -1068,6 +1119,10 @@ public class LoginSyncClientWiringTest {
 
     private static byte[] chapterEnvelope(LoginChapterSnapshot snapshot) {
         return LoginBulkPayloadCodec.encode(LoginBulkPayload.chapter(snapshot));
+    }
+
+    private static byte[] questEnvelope(LoginQuestSnapshot snapshot) {
+        return LoginBulkPayloadCodec.encode(LoginBulkPayload.quest(snapshot));
     }
 
     private static LoginSyncFrame readyTypedClient(

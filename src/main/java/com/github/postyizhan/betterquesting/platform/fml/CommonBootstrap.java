@@ -6,6 +6,7 @@ import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.network.probe.ProbePackets;
 import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginNameSnapshot;
+import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
 import com.github.postyizhan.betterquesting.platform.api.DirtyPlayerSink;
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentityResolution;
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentityService;
@@ -189,6 +190,39 @@ public final class CommonBootstrap {
             questDatabaseServer,
             questDatabaseLifecycle,
             QuestLineDatabase.INSTANCE);
+    }
+
+    static Optional<LoginQuestSnapshot> captureLoginQuestSnapshot(
+        Object serverOwner, Object handler, Object recipient
+    ) {
+        if (!(serverOwner instanceof MinecraftServer server)
+            || !(handler instanceof NetServerHandler netHandler)
+            || !(recipient instanceof ServerPlayer player)
+            || netHandler.playerEntity != player
+            || player.mcServer != server
+            || player.playerNetServerHandler != netHandler
+            || questDatabaseServer != server || questDatabaseLifecycle == null) {
+            return Optional.empty();
+        }
+        return captureLoginQuestSnapshot(server, handler, player.mcServer,
+            player.playerNetServerHandler, questDatabaseServer, questDatabaseLifecycle,
+            QuestDatabase.INSTANCE);
+    }
+
+    static Optional<LoginQuestSnapshot> captureLoginQuestSnapshot(
+        Object serverOwner, Object handler, Object playerServer, Object playerHandler,
+        Object databaseServer, Object activeLifecycle, QuestDatabase quests
+    ) {
+        if (serverOwner == null || handler == null || playerServer != serverOwner
+            || playerHandler != handler || databaseServer != serverOwner
+            || activeLifecycle == null || quests == null) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(LoginQuestSnapshot.capture(quests));
+        } catch (RuntimeException invalidDatabase) {
+            return Optional.empty();
+        }
     }
 
     static Optional<LoginChapterSnapshot> captureLoginChapterSnapshot(
