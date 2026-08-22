@@ -10,7 +10,10 @@ public final class BetterQuestingConstants {
     // ResourceLocation.resources_to_verify; the integrated server then checks existence every 20
     // ticks and renders a persistent red "Resource not found" message on the client HUD because no
     // such file exists. Passing verify=false explicitly is required here. See docs/platform-probes.md.
-    // Packet250CustomPayload reads channel names with a 20-character maximum.
+    // Vanilla Packet250CustomPayload.readPacketData reads channel names with a 20-character maximum,
+    // but RustedIronCore's Packet250CustomPayLoadMixin raises that receive-side limit to 32767 via
+    // @ModifyArg. The send side is unverified, so channel names stay within 20 regardless.
+    // See docs/platform-probes.md.
     public static final ResourceLocation PROBE_C2S_CHANNEL = new ResourceLocation(MOD_ID, "pc2s", false);
     public static final ResourceLocation PROBE_S2C_CHANNEL = new ResourceLocation(MOD_ID, "ps2c", false);
 

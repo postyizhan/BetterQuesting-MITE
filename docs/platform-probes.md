@@ -82,7 +82,25 @@ Java 没有跨平台父目录 fsync，Windows 尤其无法通过标准 API 完�
 
 上游 1.7.10 走 netty pipeline，handler 在网络线程执行，故 `PacketQuesting` 必须用 `proxy.scheduleServerTask(...)`（服务端）与 `Minecraft.func_152343_a(...)`（客户端）跳回主线程。MITE 1.6.4 是 tick 排空读包队列的旧模型，`processReadPackets` 在服务端主线程被调用，业务 handler 因此天然在主线程。另经核实 MITE `MinecraftServer` 既无 `callable`/`FutureTask`/queue/schedule 成员，也不实现 `IThreadListener`（1.7.x 才有），照搬上游写法无处落地。
 
-**结论：阶段 4 服务端不要为「跳回主线程」新建 tick 队列，那是不存在的问题。** 仍需独立确认两点：客户端侧 `NetClientHandler` 的排空点是否同样在客户端主线程；RIC mixin 是否在 `apply` 外层自带线程切换。
+**结论：阶段 4 服务端不要为「跳回主线程」新建 tick 队列，那是不存在的问题。** 其中「RIC mixin 是否在 `apply` 外层自带线程切换」这一点**已由 RIC 源码确认为「不切换」**（见下方「RustedIronCore 源码级事实」）。仍需独立确认的只剩一点：客户端侧 `NetClientHandler` 的排空点是否同样在客户端主线程。
+
+### RustedIronCore 源码级事实
+
+RIC 1.5.0 在 Gradle 缓存里**带 sources jar**，比 javap 更直接。不要手打路径（hash 段随构建变化）：
+
+```sh
+find ~/.gradle/caches/modules-2 -iname '*rustedironcore*' -name '*sources*.jar'
+unzip -p <jar> "moddedmite/rustedironcore/network/PacketReader.java"
+```
+
+以下四条由本项目在该 sources jar 上核实：
+
+- **`PacketReader` 只是两个 `HashMap<String, PacketSupplier>`**（`clientReaders` / `serverReaders`），key 为 `ResourceLocation.toString()`（即 `domain:path`）。因此 **channel 数量无上限**，但**同 key 会静默覆盖**——重复注册同一 channel 不会报错，后注册者胜。
+- **`NetServerHandlerMixin` 与 `NetClientHandlerMixin` 都在 `handleCustomPayload` 的 `@At("RETURN")` 处同步调用 `packet.apply(...)`，两侧都没有任何线程切换。** 服务端因此确定在主线程（与上面的调用链一致）；客户端的剩余未知只在 MITE `NetClientHandler` 排空点本身，RIC 已被排除。
+- **RIC 在调用 reader 前把 `payload.data == null` 替换成 `new byte[0]`。** 所以上面「静默丢整个包体」的场景在 RIC 路径上表现为**空载荷**而非 NPE：reader 拿到空 `DataInputStream`，codec 因长度不足拒绝。接收侧仍必须对空/短输入显式拒绝，这条不因 RIC 而免除。
+- **`Packet250CustomPayLoadMixin` 用 `@ModifyArg` 把 `readPacketData` 里 `readString` 的长度参数改成 32767**，即 vanilla 的 channel 名 20 字符上限**在 RIC 环境下至少在接收侧已被放宽**。`core/BetterQuestingConstants.java` 的注释把 20 写成绝对上限并不准确。**发送侧未验证**，因此本项目的 channel 名仍保守保持在 20 字符内（现有五对均为 19 字符）。
+
+**RIC 不 catch `Packet.apply` 抛出的异常**，异常会 unwind 进 vanilla 包处理。所有 `apply` 实现必须自己 catch `RuntimeException | Error`。注意不要因此变成静默丢弃——`network/operation/MutationTransportPackets` 在 catch 内记 warn（receiver 只可能被已过 codec 的帧触达，故客户端无法用它刷日志）；`network/sync/LoginSyncTransportPackets` 目前仍是完全静默，值得后续统一。
 
 ### 上游分片缺失的安全边界
 

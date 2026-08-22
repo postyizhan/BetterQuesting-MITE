@@ -21,6 +21,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import moddedmite.rustedironcore.network.Network;
 import moddedmite.rustedironcore.network.Packet;
 import net.minecraft.EntityPlayer;
@@ -482,6 +483,22 @@ public final class LoginSyncServerWiring {
     ) {
         Binding binding = currentBinding(serverOwner, handler);
         return binding == null ? Optional.empty() : Optional.of(binding.orchestrator);
+    }
+
+    /**
+     * The connection token negotiated for this connection, or empty when login synchronization has
+     * not established one yet.
+     *
+     * <p>Used by the mutation wiring as its login-state check: the token is only obtainable by
+     * completing the handshake, so a request carrying a matching token proves login finished.</p>
+     */
+    static Optional<UUID> currentConnectionToken(Object serverOwner, Object handler) {
+        return PRODUCTION.connectionTokenOf(serverOwner, handler);
+    }
+
+    Optional<UUID> connectionTokenOf(Object serverOwner, Object handler) {
+        Binding binding = currentBinding(serverOwner, handler);
+        return binding == null ? Optional.empty() : binding.session.connectionToken();
     }
 
     long retainedReplayBytes(Object serverOwner, Object handler) {

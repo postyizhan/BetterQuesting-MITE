@@ -8,7 +8,7 @@ BetterQuesting 从 Minecraft 1.7.10 Forge 移植到 **1.6.4-MITE + FishModLoader
 2. `plan.md` — 总体移植计划。**在仓库根目录，不在 `docs/` 下**（曾有会话按 `docs/plan.md` 找不到而误判文件不存在）。阶段划分与验收标准以它为权威。
 3. `docs/platform-probes.md` — 字节码级平台事实与 blocker。
 
-当前进度：阶段 0–3 完成，**阶段 4（安全网络）进行中**，S2C 登录同步已闭合、C2S 方向未开始。详见 `docs/handoff.md` §4.4。
+当前进度：阶段 0–3 完成，**阶段 4（安全网络）进行中**。S2C 登录同步已闭合；C2S 变更框架已接线（含会话内 operation ID 去重）但生产零业务 handler、权限为 `DENY_ALL` 占位。详见 `docs/handoff.md` §4.4。
 
 ## 不可违背的硬规则
 

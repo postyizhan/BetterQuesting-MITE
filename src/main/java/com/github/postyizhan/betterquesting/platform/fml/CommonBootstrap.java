@@ -63,15 +63,18 @@ public final class CommonBootstrap {
         initialized = true;
         ProbePackets.register();
         LoginSyncServerWiring.registerReader();
+        MutationServerWiring.registerReader();
         Handlers.PlayerEvent.register(new IPlayerEventListener() {
             @Override
             public void onPlayerLoggedIn(PlayerLoggedInEvent event) {
                 updatePlayerNameCache(event.player());
+                MutationServerWiring.onPlayerLoggedIn(event.player());
             }
 
             @Override
             public void onPlayerLoggedOut(PlayerLoggedOutEvent event) {
                 LoginSyncServerWiring.onPlayerLoggedOut(event.player());
+                MutationServerWiring.onPlayerLoggedOut(event.player());
             }
         });
         Handlers.Initialization.register(new IInitializationListener() {
@@ -839,6 +842,7 @@ public final class CommonBootstrap {
     public static void onServerStopping(MinecraftServer server, boolean worldBeingDeleted) {
         BetterQuestingMod.LOGGER.info("Server stop probe observed");
         LoginSyncServerWiring.onServerStopping(server);
+        MutationServerWiring.onServerStopping(server);
         onQuestServerStopping(server, worldBeingDeleted);
         if (server == questSettingsServer && questSettingsLifecycle != null) {
             try {

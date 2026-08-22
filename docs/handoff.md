@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `feat: 接入有界登录章节快照`（75 个提交）时。若 `git log --oneline | wc -l` 已明显大于 75，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `feat: 接线操作去重并建立 C2S 变更框架`（77 个提交）时。若 `git log --oneline | wc -l` 已明显大于 77，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 75 | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat: 接入有界登录章节快照` | `git log -1 --format=%s` |
-| 分支与远端 | `main`，与 `origin/main` 同步，0 未推送 | `git status -sb; git log origin/main..HEAD --oneline \| wc -l` |
+| 提交数 | 77 | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat: 接线操作去重并建立 C2S 变更框架` | `git log -1 --format=%s` |
+| 分支与远端 | `main`，与 `origin/main` 同步前需 push | `git status -sb; git log origin/main..HEAD --oneline \| wc -l` |
 | 工作树 | 干净 | `git status --porcelain` |
-| 主源码 | 178 个文件 / 21779 行 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 90 个文件 / 20869 行（其中 86 个含测试方法，4 个是 fixture/oracle 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1129 个测试，0 failure、0 error、3 skipped**，86 个测试类 | 见 §3 |
+| 主源码 | 188 个文件 / 23186 行 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 94 个文件 / 21918 行（其中 90 个含测试方法，4 个是 fixture/oracle 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1193 个测试，0 failure、0 error、3 skipped**，90 个测试类 | 见 §3 |
 
 - 3 个 skipped 全部是符号链接拒绝路径（`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，`QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`）。Windows 无权限创建符号链接故自动跳过，**这意味着 symlink/reparse 拒绝逻辑在 Windows 上没有任何测试覆盖**，只有在能建 symlink 的平台上跑才算验证过。不要把它们当成已验证。
 - `FishModLoader/` 是本地克隆的参考仓库，已进 `.gitignore`；构建实际用 Maven 坐标 `FishModLoader:3.4.2`，不引用该目录。
@@ -219,7 +219,7 @@ codex 会把被审代码发送到 `~/.codex/config.toml` 里配置的 provider�
 
 ## 3. 当前状态
 
-最近一次实测基线（HEAD = `feat: 接入有界登录章节快照`）：**86 个测试类、1129 个测试，0 failure、0 error、3 skipped**。3 个 skipped 的成因与影响见「当前真实基线」。
+最近一次实测基线（HEAD = `feat: 接线操作去重并建立 C2S 变更框架`）：**90 个测试类、1193 个测试，0 failure、0 error、3 skipped**。3 个 skipped 的成因与影响见「当前真实基线」。
 
 取数方式固定为下面两条命令，**不要用 Gradle 退出码或 `BUILD SUCCESSFUL` 当证据**——本项目已出现过全部 task `UP-TO-DATE` 的缓存命中，那种"成功"对当前代码状态零信息量：
 
@@ -256,7 +256,7 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 
 **阶段 3**：存档、身份与迁移，已完成，分批次记录在 §4.1–§4.2f 与 §4.3。
 
-**阶段 4**：安全网络最小闭环，**进行中**。S2C 登录同步链路已闭合，C2S 方向尚未开始，详见 §4.4。
+**阶段 4**：安全网络最小闭环，**进行中**。S2C 登录同步链路已闭合；C2S 方向已有完整的变更框架（第 7 项去重接线已完成）但生产零业务 handler、权限为 `DENY_ALL`。剩余：第 8 项真实变更、第 9 项限频、第 5 项的 NBT 字段白名单。详见 §4.4。
 
 ---
 
@@ -553,12 +553,14 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 | 有界 NBT 准入 | `network/NbtLimits`、`NbtBounds`(616 行)、`BoundedNbtWireCodec`(376 行) | 已被 chapter/name 快照 codec 使用 |
 | 分片 | `network/fragment/`：`QuestingFragment`+`Codec`、`BoundedFragmenter`、`BoundedFragmentAssembler`(411 行)、`FragmentAssemblyLimits` | 已接入 bulk 传输 |
 | 握手状态机 | `network/handshake/`：`HandshakeHello`+`Codec`、`HandshakeCapabilities`、`HandshakeLimits`、`HandshakeNegotiation`、`HandshakeSession`(210 行) | 已接入登录同步 |
-| 会话操作去重 | `network/operation/OperationDeduplicator`(298 行) + `OperationDeduplicationLimits` | **已实现、有测试、生产零调用方** |
+| 会话操作去重 | `network/operation/OperationDeduplicator`(298 行) + `OperationDeduplicationLimits` | **已接线**（见下方「C2S 变更框架」） |
+| C2S 变更框架 | `network/operation/` 另 9 个文件：`MutationProtocol`、`MutationRequest`、`MutationResult`、`MutationRejectionReason`、`MutationCodec`(211)、`ServerMutationDispatcher`(203)、`ServerMutationHandler`、`MutationPermissionPolicy`、`MutationTransportPackets`(252) | 已接线，生产零 handler |
+| 变更接线 | `platform/fml/MutationServerWiring`(292) | 已接线 |
 | 登录同步 | `network/sync/`（18 个文件，含 `LoginSyncBulkSyncOrchestrator` 702 行、`LoginSyncSession` 573 行、`LoginSyncConnectionOwner` 452 行） | 已接线，仅 S2C |
 | 服务端接线 | `platform/fml/LoginSyncServerWiring`(611)、`CommonBootstrap`(972)、mixin `NetServerHandlerLoginSyncMixin` | 已接线 |
 | 客户端接线 | `platform/fml/client/LoginSyncClientWiring`(701)、mixin `client.NetClientHandlerLoginSyncMixin`、`client/state/` 四个状态持有者 | 已接线 |
 
-`OperationDeduplicator` 零调用方这条用 `grep -rl "\bOperationDeduplicator\b" src/main/java` 可复核（除自身文件外零命中）。它对应 plan.md 阶段 4 第 7 项，**尚未接线**，是下一步的首要工作。
+`OperationDeduplicator` 曾长期零调用方，现已由 `MutationServerWiring` 接线（对应 plan.md 阶段 4 第 7 项，**已完成**）。接线细节、边界与残余风险见下方「C2S 变更框架（第 7 项，已完成）」。
 
 #### 协议形状（源码常量，改动前先读 `LoginSyncProtocol`）
 
@@ -570,9 +572,11 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 
 **别把 `DATA_FORMAT_VERSION` 和 `mitePortFormat` 搞混**：前者是线协议版本（握手协商用），后者是存档 schema 标记（写在 JSON 文件里）。两者独立演进。
 
-#### 只有 S2C
+#### C2S 方向：有框架，零业务 handler
 
-当前没有任何 C2S 变更 handler。客户端只做三件事：发 `CLIENT_HELLO`、接收 `SETTINGS`、组装 `BULK_FRAGMENT` 并落进 `client/state/` 的四个只读状态持有者（settings / life / name / chapter）。
+登录同步链路仍然只有 S2C。**变更（mutation）方向现在有了完整的框架，但生产侧注册零业务 handler**，所以真实游戏里任何变更请求都被拒。这是 plan.md 阶段 4 验收第 3 条的有意范围：那一条只要求用**测试用** mutation handler 验证去重、权限拒绝与原子提交框架，真实编辑/领奖/队伍并发验收在阶段 7 与 9。
+
+登录同步的客户端仍只做三件事：发 `CLIENT_HELLO`、接收 `SETTINGS`、组装 `BULK_FRAGMENT` 并落进 `client/state/` 的四个只读状态持有者（settings / life / name / chapter）。**没有客户端 mutation 发起方**（属阶段 5 GUI），客户端只注册了惰性的 result reader，用于安全丢弃并保证 channel 已知。
 
 因此 plan.md 阶段 4 的这些工作项**尚未落地**，不要在后续报告里声称已完成：
 
@@ -582,20 +586,55 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 | 2. 握手交换协议版本、数据格式版本、feature bits | 已完成（`HandshakeCapabilities` 的两个 feature bit 位当前都是 `0L`） |
 | 3. 第一批：登录 bulk sync、chapter/settings/name/life 同步 | 已完成；`quest`/`cache` 同步未做（`QuestCache` 零实现） |
 | 4. 分片协议的 transfer ID、上限、超时、并发、乱序清理 | 已完成 |
-| 5. 每个 C2S handler 的方向/身份/登录态/权限/存在性/状态转移/大小校验 | **未开始**（无 C2S handler） |
-| 6. 客户端不得指定可信 UUID/完成状态/奖励数量/权限结果 | 结构上成立（无 C2S 输入面），但无 handler 可验证 |
-| 7. 会话内 operation ID 去重与原子提交后缓存 | **核心已实现，未接线** |
-| 8. 编辑/领奖/队伍/提交在主线程执行并幂等 | **未开始** |
-| 9. 对拒绝请求限频记录 | **未开始** |
+| 5. 每个 C2S handler 的方向/身份/登录态/权限/存在性/状态转移/大小校验 | **部分完成**：方向、身份、登录态、operationType 存在性、字符串与载荷大小已做；**目标对象存在性与状态转移未做**（无业务对象可校验）；**NBT 字段白名单未做** |
+| 6. 客户端不得指定可信 UUID/完成状态/奖励数量/权限结果 | 已完成且结构性成立：身份由服务端从 `EntityPlayer` 解析，权限策略只接受服务端解析的身份与操作类型，载荷对框架不透明 |
+| 7. 会话内 operation ID 去重与原子提交后缓存 | **已完成**（见「C2S 变更框架」） |
+| 8. 编辑/领奖/队伍/提交在主线程执行并幂等 | **未开始**（框架保证主线程与幂等语义，但无真实业务 handler） |
+| 9. 对拒绝请求限频记录 | **未开始**；当前靠「dispatcher 完全不打拒绝日志」回避洪泛面 |
 
 验收侧同理：plan.md 阶段 4 验收第 1 条（登录同步、断线重连、大库分片）**只在纯 JVM 测试里成立，从未做真实客户端-专服连接验证**；第 2 条（未知 ID、错误方向、超长畸形包、伪造 UUID 安全拒绝）在 codec/session 层有测试但无端到端；第 3 条明确只要求用**测试用 mutation handler** 验证去重/权限拒绝/原子提交框架，真实编辑与领奖并发验收在阶段 7/9——不要借第 3 条把范围扩大到真实业务 handler。
 
+#### C2S 变更框架（第 7 项，已完成）
+
+提交 `feat: 接线操作去重并建立 C2S 变更框架`。生产新增 10 个文件 / 1386 行，测试新增 4 个文件 / 1049 行，测试数 1129 → 1193。
+
+**协议形状**（改动前先读 `MutationProtocol` 与 `MutationCodec`）：
+
+- 两个 channel：`betterquesting:mc2s` / `betterquesting:ms2c`（各 19 字符，3 参 `ResourceLocation(..., false)`）。
+- 两型帧：`MutationRequest`（C2S）与 `MutationResult`（S2C），各自独立 codec。**方向绑定在方法层面**——`decodeRequest` 只认 C2S 帧、`decodeResult` 只认 S2C 帧，且方向字节仍与类型字节交叉校验，单独翻转任一个都会被拒。
+- `MAX_REQUEST_PAYLOAD_BYTES` 由 `PacketLimits.MAX_ENVELOPE_BYTES` **反算**（不手写常量），使最大合法请求帧恰好 32766 字节；`MutationCodecTest` 有一例钉住这个等式。
+- `MAX_RESULT_PAYLOAD_BYTES = 4096`，**故意远小于请求上限**：`OperationDeduplicator` 只有条数上限、**没有字节上限**，所以缓存内存实际由响应大小约束（最坏 1024 × 4096 = 4 MiB）。handler 响应大小检查发生在 commit 回调内、写缓存之前，超限即 `HANDLER_FAILED` 且不缓存。
+- operationId / operationType 限于 `[a-zA-Z0-9_.:/-]`（含 `/`，因 operationType 是 `quest/complete` 这种路径形状，与 `QuestingPacket.isPathCharacter` 一致），各 64 字节上限。解码逐字节校验字符集而**不经 charset 解码**——后者会把非法字节静默替换成替换字符而非拒绝整帧。
+
+**校验顺序**（`ServerMutationDispatcher.dispatch`，全部 fail closed）：连接已 bound 且 serverOwner 匹配 → 身份已解析 → login token 存在且与请求 token 相等 → operationType 已注册 → 权限放行 → 才进 `session.execute`。**权限步骤之前不触碰去重缓存**，所以任何拒绝都不消耗缓存配额、不产生可缓存副作用。反转法已 1:1 锁定这一点。
+
+**「登录态」怎么判定**：要求请求携带的 `connectionToken` 等于本连接 login-sync 的 token（经 `LoginSyncServerWiring.currentConnectionToken` 查询，注入式接口以便纯 JVM 测试）。**token 不是秘密也不是凭据**——客户端在自己的 hello 里选定它。它成立的推理是：服务端只有在握手建立了 token 之后才持有它，所以「服务端持有的 token 与请求相符」证明本连接握手已完成。玩家是谁仍只来自服务端解析的身份。异源审核明确指出过这一点，不要把它误当认证。
+
+**权限**：`MutationPermissionPolicy` 为必需注入参数，生产用 `DENY_ALL`。真实策略需要 `IQuestSettings.canUserEdit`，而它**尚不存在**（硬规则 15），所以在权限层落地前 C2S 面是全拒的。策略只接受服务端解析的身份与操作类型，看不到载荷，故客户端无法自称有权。
+
+**会话生命周期**：session 在 **PlayerLoggedIn** 时开（`openSession` 需要已解析的 `PlayerIdentity`，而那要等 player 存在），登出与 server stop 时关闭并清掉该 session 的缓存条目。身份在登录时解析一次并沿用整个连接——管理员中途改映射需玩家重连才生效，这样 session 的缓存键与请求身份不会分裂。**server stop 故意不 close deduplicator**：`close()` 不可逆，而集成服务器可能在同 JVM 里再开一个世界。
+
+**幂等边界（plan.md 第 7 项末句）**：重连开新 session，旧 operationId 不再命中缓存，**同一请求会真的再执行一次**。业务幂等必须由 handler 自己按已保存的领取/提交状态保证，不能依赖 operation ID 缓存。已有测试钉住「新 session 不复用旧结果」。
+
+**异源审核**（codex / gpt-5.6-sol）报 3 条、无 CRITICAL/HIGH，全部经本方独立核实后处理：
+
+- clock 读取原先在 `try` 内，时钟源抛 `IllegalStateException` 会被映射成客户端可见的 `CLOSED`，把服务端故障伪装成协议拒绝。**已修**（clock 移出 try），并加测试 + 反转法 1:1 锁定。
+- 同一 handler 实例跨 serverOwner 重绑定会关闭旧 session。核实后判定**行为正确**（`IdentityHashMap` 以 handler 实例为键，一个连接对象不可能同属两个 server，跨 owner 碰撞只能是 handler 被复用即旧连接已死），但原先既没表达该不变量也没测试覆盖。**已加注释 + 加测试**，并反转法验证。
+- transport 的 `apply` 静默吞掉 receiver 异常。吞是**必需**的（RIC 不隔离 `apply`，异常会 unwind 进 vanilla 包处理），但静默会让未来 receiver 的 bug 消失，**已改为记 warn**；receiver 只可能被已过 codec 的帧触达，故客户端无法用它刷日志。
+
+顺带清掉三处死代码（`MutationRequest.payloadLength()`、`MutationProtocol.PROTOCOL_VERSION`、`ServerMutationDispatcher.deduplicator()`）。
+
+**反转法归因**（每条都恰好命中，无连带失败）：移除 token 校验 → 3 个；权限检查移到去重之后 → 2 个；handler 异常吞成成功 → 2 个；clock 读回 `try` 内 → 1 个；`bind` 不关闭被顶掉的 session → 2 个。
+
 #### 已知未做
 
-- **`OperationDeduplicator` 未接线**，见上。
-- **客户端侧线程语义未确认**。`docs/platform-probes.md`「服务端包处理本就在主线程」已证实服务端不需要跳线程队列，但明确留了两个未闭合问题：客户端 `NetClientHandler` 的排空点是否同样在客户端主线程、RIC mixin 是否在 `apply` 外层自带线程切换。当前客户端接线**假设**它在主线程，这个假设没有证据。
-- **无限频日志**，恶意客户端可用被拒请求刷日志。
-- **无真实连接验证**。所有测试都是纯 JVM 替身，没有跑过客户端连专服的登录同步。
+- **`OperationDeduplicator` 已接线**（本批完成），但它**只有条数上限、没有字节上限**，缓存内存靠 `MAX_RESULT_PAYLOAD_BYTES` 间接约束。若将来放大响应上限，必须同时给去重器加字节预算。
+- **无真实业务 mutation handler**，生产注册表为空、权限为 `DENY_ALL`。plan.md 第 8 项（编辑/领奖/队伍/提交）未开始。
+- **载荷无字段白名单**。框架只保证大小与信封完整性，不解释语义。§8 明确「大小受限的 NBT 仍可携带服务端不该接受的字段」，所以第一个真实 handler 落地时必须同时建白名单。
+- **无拒绝请求限频**（第 9 项）。当前靠 dispatcher 完全不打拒绝日志来回避洪泛面；**一旦将来加拒绝日志，必须同时加限频**。
+- **客户端侧线程语义未完全闭合**：本批已用 RIC 源码排除「RIC 自身切线程」的可能（两侧 mixin 都是 `@At("RETURN")` 同步调 `apply`），但 MITE `NetClientHandler` 排空点所在线程仍需 javap 确认。
+- **channel 名发送侧长度上限未验证**：只确认了 RIC 把接收侧 `readString` 上限放宽到 32767。
+- **无真实连接验证**。所有测试都是纯 JVM 替身，没有跑过客户端连专服的登录同步或变更请求。
 - **`HandshakeCapabilities` 的 feature bits 全为 0**，协商机制存在但还没有任何 feature 用它。
 - **`ProbePackets` 仍在 `CommonBootstrap` 里接线**，它是阶段 0 的 transport 探针，不是业务协议。真实 handler 不得照搬它（无长度校验、无权限校验、无异常隔离）。
 
@@ -603,11 +642,11 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 
 1. **核对基线**：`git status`、`git log -1 --format=%s`，然后按 §3 的两条命令实测测试数。不要相信本文档写的数字。
 2. **跑 codex 烟测**（§2），确认异源审核通路可用，命令必须带 `< /dev/null`。同时 `cat ~/.codex/config.toml` 核对 provider 是否仍是 §2 记录的那个——换了就要重新向用户取外发授权。通路坏了先告知用户，不要静默跳过审核。
-3. **阶段 4 第 7 项：把 `OperationDeduplicator` 接到第一个 C2S mutation handler。** 按 plan.md 验收第 3 条，这里只需要一个**测试用** mutation handler 来验证去重、权限拒绝与原子提交框架，不要顺手实现真实编辑或领奖（那是阶段 7/9）。
-4. **阶段 4 第 5/6 项：C2S handler 校验层。** 复用已有的 `NbtBounds` / `BoundedNbtWireCodec` / `HandshakeSession`，不要新写一套上限体系。注意 §8：不能把任意客户端 NBT 直接交给 `readFromNBT`。
-5. **阶段 4 第 9 项：拒绝请求限频记录。**
-6. **闭合客户端线程假设**：用 `javap` 确认 `NetClientHandler` 排空点与 RIC mixin 的线程语义，结论写回 `docs/platform-probes.md`。
-7. **`QuestCache` 与 `IQuestSettings.canUserEdit`**（§4.3 第 9 项）。两者阻塞阶段 5 GUI 与阶段 7 权限，越晚做越贵；`canUserEdit` 尤其不能让网络层和 GUI 层假设它已存在。
+3. ~~**阶段 4 第 7 项：把 `OperationDeduplicator` 接到第一个 C2S mutation handler。**~~ 已完成，见 §4.4「C2S 变更框架」。生产仍是零业务 handler + `DENY_ALL`，这是 plan.md 验收第 3 条的有意范围，**不要**顺手实现真实编辑或领奖（那是阶段 7/9）。
+4. **阶段 4 第 9 项：拒绝请求限频记录。** 建议先做这个再做真实 handler：目前靠「dispatcher 完全不打拒绝日志」回避洪泛面，一旦要诊断被拒请求就必须先有限频。
+5. **阶段 4 第 5 项余下部分：NBT 字段白名单。** 复用已有的 `NbtBounds` / `BoundedNbtWireCodec`，不要新写一套上限体系。注意 §8：大小受限的 NBT 仍可携带服务端不该接受的字段，所以第一个吃 NBT 载荷的真实 handler 必须同时带白名单；当前 mutation 载荷是不透明字节，框架不解释语义。
+6. **闭合客户端线程假设**：本批已用 RIC 源码排除 RIC 自身切线程（见 `docs/platform-probes.md`「RustedIronCore 源码级事实」），**只剩**用 `javap` 确认 MITE `NetClientHandler` 排空点所在线程，结论写回 `docs/platform-probes.md`。
+7. **`QuestCache` 与 `IQuestSettings.canUserEdit`**（§4.3 第 9 项）。两者阻塞阶段 5 GUI 与阶段 7 权限，越晚做越贵。`canUserEdit` 现在还多了一个下游：mutation 的 `MutationPermissionPolicy` 生产实现是 `DENY_ALL` 占位，等它落地才能替换。
 
 每个批次的收尾固定为：主 Claude 核实 `javap` owner/字段/descriptor 与测试结果 → 反转法验证关键修复并 1:1 归因 → codex 异源审核 → 自己核实审核结论 → 提交。
 
@@ -621,7 +660,7 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 
 `WorldStorage` 的残余风险分两处：§4.2「已知未做」（无 readback 校验、生命周期绑定未接线、符号链接可绕过词法守卫、真实 Minecraft server/save handler 集成未运行验证、POSIX 权限未实测）与 §4.2b「已知未做」（无父目录 fsync、无故障注入测试、同路径并发无内部锁、Linux 异常映射未实测）。`MiteWorldStoragePathTest` 现已覆盖纯路径分流、production adapter 与 mapped overload 类型替身；§4.2 的「纯写侧接口」一条已由 §4.2b 解决。
 
-阶段 4 新增的残余风险（详见 §4.4「已知未做」）：`OperationDeduplicator` 已实现但零生产调用方；无任何 C2S handler 校验层；客户端侧包处理线程语义只是**假设**在主线程、无字节码证据；无拒绝请求限频；整条登录同步链路从未做真实客户端连专服的端到端验证。
+阶段 4 的残余风险（详见 §4.4「已知未做」）：`OperationDeduplicator` 已接线但**只有条数上限、无字节上限**（靠响应上限间接约束内存）；C2S 校验层已建但**目标对象存在性、状态转移与 NBT 字段白名单未做**；生产**零业务 mutation handler** 且权限为 `DENY_ALL` 占位；**无拒绝请求限频**（靠不打拒绝日志回避）；客户端侧包处理线程语义**只剩 MITE `NetClientHandler` 排空点未确认**（RIC 侧已由源码排除）；整条登录同步与变更链路**从未做真实客户端连专服的端到端验证**。
 
 跨阶段的一条：**symlink/reparse 拒绝路径在 Windows 上零测试覆盖**（3 个相关测试被自动跳过，见「当前真实基线」）。存储层与迁移器有多处声称拒绝符号链接，这些声称在当前开发机上没有被验证过。
 
@@ -730,6 +769,8 @@ MITE 的 `ChatAllowedCharacters.allowedCharacters` 是 **`String`**，内容来�
 | `core/storage/StoragePaths.java` | 非法路径抛 `IOException` 拒绝，不做字符替换 | 上游 `JsonHelper.makeFileNameSafe` 把非法字符替换成 `_`，静默改名。存储边界宁可拒绝也不静默改写玩家进度文件名。另额外拒绝 Windows 保留设备名，上游禁用集不含这些，见 §5.4。 |
 | `network/fragment/` 全体 | 分片新增 transfer ID、片数上限、并发 transfer 上限、预留字节上限、空闲超时；单片大小由信封上限反算而非沿用上游的 `bufSize = 20480` | 上游 `PacketAssembly` 的分片容器只有 `size`/`index`/`end`/`data` 四字段、无 transfer ID，服务端按玩家单槽、客户端单全局缓冲，登录连发多类包时交错即静默串包。这是必须偏离项，见 `docs/platform-probes.md`「上游分片缺失的安全边界」与 plan.md 阶段 4 第 4 项。 |
 | `network/PacketLimits`、`NbtBounds` | 载荷上限按 **32766** 而非 32767 核算；接收侧先判 `data == null` | `Packet250CustomPayload` 收发侧比较符不对称（构造器 `if_icmple 32767`、`readPacketData` `if_icmpge 32767`），恰好 32767 字节能发出去但对端跳过 `readFully` 并把 `data` 留 null，**静默丢整个包体**。见 §5.4b。 |
+| `network/operation/` 的 mutation 框架 | 上游没有对应物：上游 `PacketQuesting` 是单一 handler 按 ID 分发、无 operation ID 去重、无权限策略抽象。本移植拆成「codec + dispatcher + handler 接口 + 权限策略」四层 | plan.md 阶段 4 第 5/6/7 项要求方向/身份/登录态/权限校验与会话内去重，上游结构承载不了。属新增而非偏离。 |
+| `network/operation/MutationTransportPackets` | `Packet.apply` 的 catch 内**记 warn**，而 `network/sync/LoginSyncTransportPackets` 同位置完全静默 | 吞异常是必需的（RIC 不隔离 `apply`），但静默会让 receiver 的 bug 无声消失。异源审核指出后改的；未回头改 LoginSync 是为不扩大批次范围，值得后续统一。 |
 
 ### 关于 `UuidDatabase` 的 `Map` 契约不对称
 
@@ -761,7 +802,7 @@ grep -rln -i "eferred\|TODO" src/main/java
 | `ITask.detect` | `ParticipantInfo` | 6 |
 | `ITask.getTaskGui`/`getTaskEditor`、`IReward.getRewardGui`/`getRewardEditor` | 客户端 GUI | 5 |
 | `IReward.canClaim`/`claimReward` | 玩家身份、参与者信息 | 7 |
-| `IQuestSettings.canUserEdit` | 玩家身份、OP 权限、`NameCache`；随 `NameCache` 后续处理，不得遗漏 | 3/7 |
+| `IQuestSettings.canUserEdit` | 玩家身份、OP 权限、`NameCache`；随 `NameCache` 后续处理，不得遗漏。现在还多一个下游：mutation 的 `MutationPermissionPolicy` 生产实现是 `DENY_ALL` 占位，等它落地才能替换 | 3/7 |
 | `PartyManager.SyncPartyQuests` × 3 + `SyncPlayerContainer` | 玩家、`QuestCache`、`NameCache` | 7 |
 | `PartyInvitations` | 阶段 4 网络处理器 | 4 |
 | `PropertyTypeItemStack`、`NativeProps.ICON`/`CONFETTI_ICON` | `BigItemStack` | 后续 |
@@ -784,7 +825,7 @@ grep -rln -i "eferred\|TODO" src/main/java
 
 **阶段 4**：网络 codec 必须自己实现 NBT 的深度、总字节数、字符串长度、集合项数上限。**不能把任意客户端 NBT 直接交给 `readFromNBT`**，那会绕过大小限制和服务端字段授权。
 
-受限 NBT 解码器这一半**已经落地**：`network/NbtLimits` + `NbtBounds` + `BoundedNbtWireCodec` 就是它，目前被 chapter/name 快照 codec 使用（见 §4.4）。**字段白名单那一半仍未做**，而它只有在存在 C2S handler 时才有意义——所以做阶段 4 第 5 项（C2S 校验层）时必须一并建立，不要只复用 `NbtBounds` 就认为输入面安全：大小受限的 NBT 仍然可以携带服务端不该接受的字段。
+受限 NBT 解码器这一半**已经落地**：`network/NbtLimits` + `NbtBounds` + `BoundedNbtWireCodec` 就是它，目前被 chapter/name 快照 codec 使用（见 §4.4）。**字段白名单那一半仍未做。** 阶段 4 第 7 项的 mutation 框架**回避**了这个问题而非解决它：请求载荷是**不透明有界字节**，框架只保证大小与信封完整性、完全不解释语义，语义校验写进了 `ServerMutationHandler` 的契约。所以第一个真正吃 NBT 载荷的 handler 落地时必须同时建白名单——**不要因为 `NbtBounds` 已存在就认为输入面安全**，大小受限的 NBT 仍然可以携带服务端不该接受的字段。
 
 `PropertyNbtCodec` 单一适配层的建议**仍未实施**。阶段 3 的 B4 批次没有引入它，各数据库直接用 `JsonDocumentStore` + 自己的 persistence 类。这条债还在。
 
