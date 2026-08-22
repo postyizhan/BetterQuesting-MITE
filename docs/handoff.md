@@ -2,48 +2,69 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-读完本文后，按顺序再读 `plan.md`（总体移植计划，**在仓库根目录，不在 `docs/` 下**——本文其余各处提到的 `plan.md` 同理，曾有会话按 `docs/plan.md` 查找未果而误判该文件不存在）和 `docs/platform-probes.md`（平台事实与 blocker）。阶段划分与验收标准以 `plan.md` 为准，本文只记执行状态；两者冲突时以 `plan.md` 为权威并回头修本文。`docs/source-migration-ledger.md` 是上游源码台账，需要排期时再查。
+**最后更新**：HEAD 为 `feat: 接入有界登录章节快照`（75 个提交）时。若 `git log --oneline | wc -l` 已明显大于 75，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+
+阅读顺序：
+
+1. `CLAUDE.md`（仓库根目录）——不可违背的硬规则短表，会被自动加载。它只列规则、不讲原因，原因在本文。
+2. 本文——执行状态、踩坑记录、交叉审核协议。
+3. `plan.md`——总体移植计划，**在仓库根目录，不在 `docs/` 下**（本文其余各处提到的 `plan.md` 同理，曾有会话按 `docs/plan.md` 查找未果而误判该文件不存在）。阶段划分与验收标准以它为准，本文只记执行状态；两者冲突时以 `plan.md` 为权威并回头修本文。
+4. `docs/platform-probes.md`——平台事实与 blocker，字节码级证据。
+5. `docs/source-migration-ledger.md`——上游源码台账，需要排期时再查。
 
 ## 当前真实基线
 
-- HEAD 共 30 个提交。
-- 工作树干净；最近提交信息为 `docs: 记录 JSON 序列化层结论与上游类型标记约定`。
+本节数字由本轮会话实测，每条都给了复现命令。**接手后第一件事是重跑这些命令核对**，不要假设它们仍然成立。
+
+| 项 | 值 | 复现命令 |
+|---|---|---|
+| 提交数 | 75 | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat: 接入有界登录章节快照` | `git log -1 --format=%s` |
+| 分支与远端 | `main`，与 `origin/main` 同步，0 未推送 | `git status -sb; git log origin/main..HEAD --oneline \| wc -l` |
+| 工作树 | 干净 | `git status --porcelain` |
+| 主源码 | 178 个文件 / 21779 行 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 90 个文件 / 20869 行（其中 86 个含测试方法，4 个是 fixture/oracle 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1129 个测试，0 failure、0 error、3 skipped**，86 个测试类 | 见 §3 |
+
+- 3 个 skipped 全部是符号链接拒绝路径（`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，`QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`）。Windows 无权限创建符号链接故自动跳过，**这意味着 symlink/reparse 拒绝逻辑在 Windows 上没有任何测试覆盖**，只有在能建 symlink 的平台上跑才算验证过。不要把它们当成已验证。
 - `FishModLoader/` 是本地克隆的参考仓库，已进 `.gitignore`；构建实际用 Maven 坐标 `FishModLoader:3.4.2`，不引用该目录。
 - 不要把具体易变化的 HEAD hash 写入交接文档，提交信息可以记录。
 
 ---
 
-## 1. 硬要求：必须积极使用子代理
+## 1. 硬要求：先核实状态，再交叉审核
 
 **这不是建议，是硬要求。**
 
-上游有 510 个 Java 文件、约 5.8 万行。如果主代理自己逐文件读源码，上下文会在两三个批次内耗尽。耗尽的表现不是报错，而是**静默的记忆虚构**：忘记既有决定、重复修已修过的 bug、把想象当成已落盘的事实。
+上游有 510 个 Java 文件、约 5.8 万行。如果你自己逐文件读源码，上下文会在两三个批次内耗尽。耗尽的表现不是报错，而是**静默的记忆虚构**：忘记既有决定、重复修已修过的 bug、把想象当成已落盘的事实。
 
 本会话真实发生过一次。连续几轮里出现了"已完成属性层""已提交 6 个提交"这类叙述，但 `git log` 和磁盘上都不存在——那是上下文腐烂产生的虚构。发现方式是主代理重新跑了一次 `git log --oneline` 和 `git ls-files`，与叙述对不上。
 
 所以工作方式固定为：
 
-- **每个批次的实现工作派给 writer 子代理**，主代理不自己写大段代码。
-- **实现完成后派给 reviewer 子代理**做交叉审核。
-- **主代理只负责：切分批次、核实关键事实、决策取舍、提交。**
-- 每个批次开始前，主代理先用少量精确命令（`git log`、`git ls-files`、`wc -l`、`javap`）确认当前真实状态，不依赖上一轮的记忆。
+- **每个批次开始前，先用少量精确命令确认当前真实状态**（`git log`、`git status`、`git ls-files`、`wc -l`、测试 XML 汇总、`javap`），不依赖上一轮的记忆，也不依赖本文档写着的数字。
+- **主 Claude 是唯一写入者**，负责切分批次、写代码、核实关键事实、决策取舍、提交。
+- **只读探查可以外派**：需要在上游 510 个文件里横扫时，派 `Explore` 或 `general-purpose` 子代理，让它们消耗自己的上下文、只回结论。
+- **每个批次完成后必须过一次异源审核**（见 §2），不能只靠自己复读一遍。
 
-### 但子代理的报告不可全信
+注意这与本文档早期版本记录的分工不同：当时的 harness 把实现派给 GPT writer 子代理、由 Claude reviewer 审。现在写入方是 Claude、审核方是 GPT，方向翻转但**跨模型家族这一性质不变**，而那才是有效的部分。
 
-本会话中子代理报告出现过的具体问题：
+### 但外部代理的报告不可全信
+
+这一条对只读探查子代理和 §2 的 codex 审核员同等成立。历史上出现过的具体问题：
 
 - **测试数报错**：报告"81 个测试"，实际 101 个。
 - **虚构不存在的字段**：报告称 `NativeProps.BG_IMAGE` 上游不存在，实际在上游第 154 行。
 - **声称与上游一致但实际收窄了行为**：`readProgressFromNBT` 只 catch `IllegalArgumentException`，注释写"matching upstream"，而上游 catch 的是 `Exception`。
 - **把上游缺陷当正确行为照搬**，也出现过反向情况：主动修了缺陷但没说明也没测试。
 
-核实成本很低，收益很高。主代理必须独立核实的项：测试总数、存档字段字面量、任何"上游如此"的断言、任何 `net.minecraft` 成员的存在性。
+核实成本很低，收益很高。主 Claude 必须独立核实的项：测试总数、存档字段字面量、任何"上游如此"的断言、任何 `net.minecraft` 成员的存在性。**codex 提出的问题同样要先自己核实再动手改**，它也会虚构行号和成员。
 
 ### 验证修复是否真的生效
 
 标准做法：**临时把修复改回缺陷状态，跑测试，确认恰好是那几个测试失败，然后恢复。**
 
-没有这一步，你无法区分"测试锁住了行为"和"测试只是自证实现"。本会话用这招验证了四处修复：
+没有这一步，你无法区分"测试锁住了行为"和"测试只是自证实现"。本项目已用这招验证过的修复（每条都记了反转后恰好失败的测试数，1:1 归因）：
 
 - `UuidDatabase` 身份相等 → 反转后 6 个测试失败
 - `removeQuest` null 守卫 → 反转后 1 个测试失败
@@ -65,53 +86,153 @@
 
 ---
 
-## 2. 子代理配置
+## 2. 交叉审核协议（Claude Code + codex）
 
-两个 agent 已配置好，直接用。以下是配置文件里的实际值：
+### 角色与不可变约束
 
-**`bq.bq-port-writer`** — 唯一写入者，`acceptanceRole: writer`
-- 主模型：`tken/gpt-5.6-sol`（按用户指定）
-- 回退：`mctop1/gpt-5.6-sol`, `geek2-gpt/gpt-5.6-sol`, `mctop1/gpt-5.5`
+| 角色 | 身份 | 权限 |
+|---|---|---|
+| 写入者 | 主 Claude（本会话） | 唯一可写 `src/`、`docs/`、构建文件 |
+| 异源审核员 | `codex` CLI → `gpt-5.6-sol` | **只读**，必须带 `-s read-only` |
+| 只读探查 | `Explore` / `general-purpose` 子代理 | 只读，只回结论 |
 
-**`bq.bq-port-reviewer`** — 只读审核员，`acceptanceRole: read-only`
-- 主模型：`geek2-claude/claude-opus-5`
-- 回退：`tken/gpt-5.6-sol`, `mctop1/gpt-5.6-terra`, `mctop1/gpt-5.5`
+**同一时刻只能有一个写入者。** codex 绝不能以 `workspace-write` 或 `--dangerously-bypass-approvals-and-sandbox` 运行——它和主 Claude 并发写同一工作目录会互相覆盖。
 
-两个 agent 都必须保持 `systemPromptMode: append`。原因见全局规则：agentrouter 类渠道校验客户端指纹，`replace` 模式会把 pi 基座提示词整体换掉，请求被判为非法客户端返回 `401 unauthorized client detected`。
+### 已验证的通路
 
-### 为什么审核员没用 tken
+本轮会话实测：`codex` CLI **v0.148.0**，`~/.codex/config.toml` 为 `model = "gpt-5.6-sol"`、`model_reasoning_effort = "high"`、自定义 provider `https://ps.air-outer.com/v1`（`wire_api = "responses"`、`requires_openai_auth = true`），`~/.codex/auth.json` 用单个 `OPENAI_API_KEY`。烟测命令与预期输出：
 
-用户指定优先 `tken/gpt-5.6-sol`，writer 已照此配置。审核员**故意**保留 Claude 作主模型、tken 放第一回退位，理由是本会话的实测证据：
+```sh
+codex exec -s read-only --ephemeral -o /tmp/codex-smoke.md "只回复 OK" < /dev/null
+# 末尾应打印 OK，且 /tmp/codex-smoke.md 内容为 OK（2 字节）
+```
 
-前两轮用 GPT 审 GPT 的实现，都没发现 `PropertyTypeEnum` 大小写敏感导致玩家设置静默重置为默认值的问题。第三轮换 `geek2-claude/claude-opus-5` 后立刻发现了。这是同源盲区的直接证据，也是全局规则要求交叉审核换模型家族的原因。
+**`< /dev/null` 不是可选的。** 省掉它，`codex exec` 会打印 `Reading additional input from stdin...` 然后在 Claude Code 的 Bash 工具下**无限阻塞**——本轮首次烟测因此 3 分钟超时被 SIGTERM 杀掉（exit 143）、`-o` 文件根本没生成，表现与「渠道挂了」完全一样。误判代价是白跑一轮 provider 排查。判定前先看输出里有没有这行 stdin 提示。
 
-如果你要统一用 tken，改 `~/.pi/agent/agents/bq.bq-port-reviewer.md` 的 `model` 字段即可，但要清楚代价是失去异源审核的价值。反过来，涉及高风险语义（存档格式、权限判定、并发）的批次，建议保持 Claude。
+**provider 会被用户换，核对基线时要连它一起核。** 本文此前记录的是 `https://freeapi.furry.vg/v1`，本轮实测已变成 `ps.air-outer.com`，`model_reasoning_effort` 也从 `max` 降为 `high`。这两项都不在移植端控制范围内，所以**不要照着本文的域名判断通路是否正常**，直接读 `~/.codex/config.toml`。换 provider 会触发下方「外发数据边界」的重新授权。
 
-### reviewer 主模型断连时的处置
+**每个新会话首次派审核前先跑这条烟测。** 通路会坏，坏法见下方「渠道级失败」。
 
-`WorldStorage` 批次连续两次派 reviewer 都在**运行到第 6 个 turn 时**报 `Connection error.`。查 `meta.json` 的 `attemptedModels` 只有 `geek2-claude/claude-opus-5` 一项——**回退链没有触发**。原因是 pi-subagents 的 fallback 只覆盖启动失败，中途断连不会切换模型。
+### 三种审核调用方式
 
-所以配置里写了 `fallbackModels` 不等于中途断连有保护。处置方式是在调用时用 `model` 参数显式覆盖主模型：本批次改用 `S3AI/claude-opus-5` 后一次成功，产出完整审核报告。
+```sh
+# 1) 批次审核（推荐）：对比 base 分支的全部改动
+codex exec review --base main --title "<批次名>" < /dev/null
 
-`models.json` 里可用的 Claude 渠道（供覆盖时选择）：`S3AI`、`Gorouter`、`super`、`geek2-claude`、`geek2-claude-fest`、`agentrouterLinuxDo-claude`、`agentrouterGitHub-claude`。`baibei` 和 `anyrouter-claude` 见下方不可用清单。
+# 2) 单提交审核：已提交后回头审
+codex exec review --commit <sha> < /dev/null
 
-### 并发约束
+# 3) 未提交改动审核：提交前审，最常用
+codex exec review --uncommitted --title "<批次名>" < /dev/null
 
-**同一时刻只能有一个子代理写入 `src/`。** reviewer 必须是只读。多个写入者并发操作同一工作目录会互相覆盖。
+# 4) 自定义提示词 + 报告落盘：需要指定审核重点时（这条本来就喂 stdin，不加重定向）
+codex exec -s read-only -o /tmp/bq-review-<批次>.md - < /tmp/review-prompt.md
+```
 
-### 已知不可用渠道，不要派活
+前三条的 `< /dev/null` 与烟测同理，省掉会在 Claude Code 的 Bash 工具下阻塞至超时；第 4 条用 `-` 从 stdin 读提示词，那是有意的。
 
-- `geek2-gpt-fest/*` — 403
-- `baibei/claude-opus-4-7`、`baibei/claude-opus-4-8` — 403 blocked
-- `anyrouter-claude/*` — 400，渠道要求启用 1m 上下文
-- `anyrouter-gemini/gemini-2.5-pro` — 500
-- `tken/gpt-5.6-terra` — bad_response_status_code
+`codex exec` 的有用开关：`-o <file>` 把末条消息落盘、`--json` 打印 JSONL 事件流（诊断用）、`-C <dir>` 指定工作根、`--ephemeral` 不持久化会话、`-m <model>` 显式换模型。
+
+**报告落盘路径要在仓库外**（如 `/tmp/`）。写进 `docs/.review/` 之类的仓库内路径有两个问题：该目录不存在会让命令直接失败；即便手动建了，报告文件会变成未跟踪改动，污染下一次 `codex exec review --uncommitted` 的审核范围。
+
+### 审核提示词模板
+
+审核员不了解本项目的证据规矩，必须在提示词里给它。以下内容按批次裁剪后使用：
+
+```text
+你在审核 BetterQuesting 从 Minecraft 1.7.10 Forge 到 1.6.4-MITE + FishModLoader 的移植。
+只读审核，不要修改任何文件。按 CRITICAL / HIGH / MEDIUM / LOW 分级，每条给出文件:行号。
+
+本项目的硬约束，违反即为缺陷：
+1. 任何「上游如此」的断言必须能在仓库内 BetterQuesting-master/ 的源码里指到具体行号。
+   指不到就是虚构，请标为缺陷而不是接受。
+2. 任何 net.minecraft / MITE API 的存在性断言必须来自 javap 打 loom 重映射中间 jar
+   的结果（路径见 docs/handoff.md §4.2d）。原始 1.6.4-MITE.jar 是混淆的，
+   按名字 grep 零命中不构成「该能力不存在」的证据。
+3. 运行时 Gson 只有 2.2.2 的 API 面。JsonObject.keySet/size、JsonArray.remove/isEmpty、
+   JsonParser.parseString 等一概不存在，用了就是运行时 NoSuchMethodError。
+4. 领域层禁止 fastutil / Trove / 任何不在运行时 classpath 上的库。编译通过不等于运行时可用。
+5. Packet250CustomPayload 可用载荷上限是 32766 字节，不是 32767（收发侧比较符不对称）。
+   接收侧必须先判 data == null。
+6. 领域层不得用 ResourceLocation 作逻辑 ID（它会登记进资源校验队列并在单人 HUD 刷红字），
+   统一用 api/util/ResourceKey。
+7. 服务端包处理本来就在主线程，不要建「跳回主线程」的队列；但后台线程只能做文件 I/O
+   或不可变数据编码。
+8. 客户端提供的完成状态、UUID、奖励数量、权限结果一律不可信。
+
+请特别关注：
+- 测试是否只是自证实现（反转被测行为后是否恰好有对应测试失败）。
+- 是否有测试把上游缺陷固化成了规范。
+- 存档字段字面量、tag 类型、键序假设是否与上游一致。
+- 是否存在静默失败：吞异常、把「存储损坏」报告成「数据不存在」、缺省值覆盖真实数据。
+
+本批次改动范围：<在此填写>
+本批次需要重点确认的语义：<在此填写>
+```
+
+### 为什么必须换模型家族（实证，不是原则）
+
+早期 harness 是 GPT 写、Claude 审。前两轮用 GPT 审 GPT 的实现，都**没有发现** `PropertyTypeEnum` 大小写敏感会导致玩家设置被静默重置为默认值。第三轮换 Claude 家族后立刻发现。
+
+这是同源盲区的直接证据。现在极性翻转成 Claude 写、GPT 审，跨家族这一性质不变，结论照样成立：**不要用同一家族的模型审自己写的代码**，无论方向。
+
+另有一个只有异源审核能发现的类别，反转法查不出来：`appendLine` 初版有个测试断言崩溃残片 `incomplete` 后追加 `next` 得到 `incompletenext`。反转 APPEND 语义时它确实失败，看起来"锁住了行为"——但被锁住的行为本身是缺陷，等于允许伪造审计条目。发现者是异源 reviewer。详见 §1「反转法证明不了的事」。
+
+### 渠道级失败必须与「审了但没发现问题」区分
+
+**这是最容易出错的地方。** 通路挂掉时 codex 会返回非零退出码和错误文本，但如果只看「有没有报缺陷」，会把失败误读成审核通过。
+
+本轮实测遇到过的失败形态，原样记录以便识别：
+
+```
+ERROR: Reconnecting... 1/5 .. 5/5
+ERROR: unexpected status 403 Forbidden: 该用户已被禁用 (request id: ...), url: https://freeapi.furry.vg/v1/responses
+```
+
+此时 `-o` 指定的文件是**空的**。判定规则：
+
+- `codex exec` 退出码非 0，或 `-o` 文件为空 → **审核未发生**，不得记为通过。
+- 出现 `Reconnecting...` / `403` / `429` / provider 域名相关错误 → 渠道问题，不是代码干净。
+
+处置顺序：
+
+0. **先排除 stdin 阻塞**：输出里有 `Reading additional input from stdin...` 且再无后续事件，就是漏了 `< /dev/null`，不是渠道故障。本轮踩过，见上方「已验证的通路」。
+1. 重跑烟测确认是通路还是单次抖动。
+2. 用 `--json` 看事件流定位卡在哪一步。事件流应依次出现 `thread.started` → `turn.started` → `item.completed` → `turn.completed`；停在 `turn.started` 之前是连接问题，停在之后是生成问题。
+3. `-m <model>` 显式换模型（当前 catalog 只有 `gpt-5.6-sol` 一项，见 `~/.codex/cc-switch-model-catalog.json`，所以换模型这条实际可能无路可走）。
+4. 通路确实不可用时，**告知用户**，由用户修复 codex 认证或另开 GPT 会话人工转交 diff。不要静默跳过异源审核，也不要用「自己再读一遍」冒充它。
+
+历史上同类教训：配置文件里写了 `fallbackModels` 不等于中途断连有保护——旧 harness 的 fallback 只覆盖启动失败，运行到第 6 个 turn 断连时回退链根本没触发。**任何「配置了兜底」的说法都要用实际失败验证过才算数。**
+
+### 外发数据边界
+
+codex 会把被审代码发送到 `~/.codex/config.toml` 里配置的 provider，**当前是 `https://ps.air-outer.com/v1`**（第三方代理，非 OpenAI 官方端点；此前是 `freeapi.furry.vg`）。本项目其余部分的威胁模型是「宿主进程与本地用户受信任」，而这条通路是**外发**，不在那个模型覆盖范围内。
+
+**已核实的授权范围**：本仓库源码按 MIT 许可发布、带 CurseForge/Modrinth 发布 workflow，即 `src/`、`docs/`、构建文件本就面向公开，把它们送去审核不构成泄露。仓库内也不含凭据——`build.gradle:143-144` 的 `nexusUsername`/`nexusPassword` 走 `project.findProperty`，实际值在**用户级** `gradle.properties`（`$GRADLE_USER_HOME`）里，不在仓库中。所以 §2 的「每批次必过异源审核」对这三类内容是**已授权的默认动作**，不需要每次问。
+
+**超出该范围必须先问用户**：任何未打算公开发布的内容（凭据、私有笔记、他人未公开代码、玩家真实存档数据），以及切换到其他 provider 时。判断标准很简单——**这批内容将来会不会进公开发布？** 不会，就先确认再派审核。
+
+**授权是绑定到具体 provider 的，不随配置变更自动延续。** 本轮发现 provider 已从 `freeapi.furry.vg` 换成 `ps.air-outer.com` 后，重新向用户确认并获得授权：`src/`、`docs/`、构建文件可发往当前端点。下次再发现 `~/.codex/config.toml` 的 provider 与本节记录不一致时，**照样要重新问一次**，并回头更新本节的域名。
+
 
 ---
 
 ## 3. 当前状态
 
-最近一次构建与测试基线（提交 `8de696c`）：**34 个测试类、485 个测试**全绿（0 failure、0 error、0 skipped）。数字取自 `build/test-results/test/*.xml` 汇总，**不要用 Gradle 退出码或 `BUILD SUCCESSFUL` 当证据**——本项目已出现过全部 task `UP-TO-DATE` 的缓存命中，那种"成功"对当前代码状态零信息量；跑验证时加 `--rerun-tasks`。身份层基线见 §4.1，存储层基线见 §4.2 与 §4.2b，依赖运行时可用性见 §5.5。
+最近一次实测基线（HEAD = `feat: 接入有界登录章节快照`）：**86 个测试类、1129 个测试，0 failure、0 error、3 skipped**。3 个 skipped 的成因与影响见「当前真实基线」。
+
+取数方式固定为下面两条命令，**不要用 Gradle 退出码或 `BUILD SUCCESSFUL` 当证据**——本项目已出现过全部 task `UP-TO-DATE` 的缓存命中，那种"成功"对当前代码状态零信息量：
+
+```sh
+./gradlew clean test --rerun-tasks --console=plain
+ls build/test-results/test/*.xml | wc -l
+grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' build/test-results/test/*.xml \
+  | awk -F'"' '{s[$1]+=$2} END{for(k in s) printf "%s%s\n", k, s[k]}'
+```
+
+注意 `build/test-results/` 会残留上一次运行的产物。若不加 `--rerun-tasks`，你读到的可能是几天前的 XML——本文档此前的基线（「34 个测试类、485 个测试」）就是这样过期了 8 天而没人发现。
+
+身份层基线见 §4.1，存储层基线见 §4.2 与 §4.2b，网络层见 §4.4，依赖运行时可用性见 §5.5。
 
 ### 已完成
 
@@ -131,17 +252,21 @@
 
 ### 阶段 2 剩余
 
-只剩 `NameCache` 和 `QuestCache`，但**两者都卡在玩家身份上**，是阶段 3 的下游而非阶段 2 的收尾。不要在身份层建好前硬移植它们。
+`NameCache` 已完成（存储生命周期 + 登录自动更新，见 §4.2c 末尾「`NameCache` 登录消费」）。**只剩 `QuestCache`，目前零实现**（`grep -rn "QuestCache" src/main/java` 只在 `IQuest` 的注释里命中）。它阻塞阶段 5 GUI 与阶段 7 权限，见 §4.3 第 9 项。
+
+**阶段 3**：存档、身份与迁移，已完成，分批次记录在 §4.1–§4.2f 与 §4.3。
+
+**阶段 4**：安全网络最小闭环，**进行中**。S2C 登录同步链路已闭合，C2S 方向尚未开始，详见 §4.4。
 
 ---
 
-## 4. 下一步：阶段 3
+## 4. 阶段 3 与阶段 4 执行状态
 
-按 plan.md §13 首轮实施顺序的第 5 步走。
+§4.1–§4.3 是阶段 3（存档、身份、迁移，已完成），§4.4 是阶段 4（安全网络，进行中），§4.5 是下一会话首轮动作，§4.6 是已知残余风险。
 
 ### 4.1 身份服务（已完成）
 
-`PlayerIdentityService` 批次已实现、提交并经过 S3AI/`claude-opus-5` 初审；问题修正后复审结论为 `No blocking issues`。实际文件如下：
+`PlayerIdentityService` 批次已实现、提交并经过 Claude 家族异源初审；问题修正后复审结论为 `No blocking issues`。实际文件如下：
 
 - `src/main/java/com/github/postyizhan/betterquesting/platform/api/PlayerIdentity.java`
 - `src/main/java/com/github/postyizhan/betterquesting/platform/api/PlayerIdentityResolution.java`
@@ -154,7 +279,7 @@
 
 已实现语义：规范化后的保守 ASCII 用户名使用固定 namespace 派生 RFC 4122 UUIDv5；旧档真实 UUID 默认隔离，不按用户名或派生 UUID 自动认领；管理员显式 `map`/`merge`/`replace` 才能建立或改变映射，冲突显式报错；`merge` 只能指向已有 legacy 映射。解析结果保留 legacy UUID、identity、source、decision 四字段值语义。MITE adapter 只调用已由 `javap` 验证的 `EntityPlayer.getEntityName()`。
 
-验证：`./gradlew clean build --console=plain` 通过，22 个测试类、156 个测试全绿（0 failure、0 error、0 skipped）；RFC 4122 UUIDv5 向量另经 Python `uuid.uuid5` 核对；S3AI/Claude 复审为 `No blocking issues`。
+验证：`./gradlew clean build --console=plain` 通过，22 个测试类、156 个测试全绿（0 failure、0 error、0 skipped）；RFC 4122 UUIDv5 向量另经 Python `uuid.uuid5` 核对；异源复审为 `No blocking issues`。（此处的测试数是该批次当时的历史基线，当前基线见「当前真实基线」。）
 
 关键身份契约：MITE 字节码显示 `NetLoginHandler` 只调用 `stripControlCodes`；`ServerConfigurationManager` 在线玩家比较使用 `equalsIgnoreCase`；`SaveHandler` 按原始名称拼接 `.dat`。因此 `Locale.ROOT` 小写折叠是 Windows 存档与在线身份契约，但不能声称它能让大小写敏感文件系统自动兼容两份仅大小写不同的历史存档。规则外运行时名称返回 `UNSUPPORTED_USERNAME` unresolved 结果；管理员 `map`/`merge`/`replace` 操作对规则外名称抛出 `IllegalArgumentException`，两类行为不能混淆。
 
@@ -201,7 +326,7 @@ accessible method net/minecraft/SaveHandler getWorldDirectory ()Ljava/io/File;
 
 #### 本批次交叉审核修正的两个 High
 
-审核由 `S3AI/claude-opus-5` 完成（`geek2-claude` 连续两次中途断连，回退链不覆盖运行中断连）。两条都已修并被测试锁住：
+审核由 Claude 家族异源审核员完成。**注意这条是旧 harness 时期的记录**（当时主模型中途断连两次，回退链不覆盖运行中断连——教训已抽象进 §2「渠道级失败」，那些渠道名在当前工作流下不存在，不要照着调用）。两条都已修并被测试锁住：
 
 **H1 隐式备份**：初版 `write()` 每次都无条件生成带毫秒时间戳的 `.bak`，永不覆盖也不清理。已核对上游：`JsonHelper.WriteToFile2` 正常保存路径**完全没有备份**，只有 tmp → readback 校验 → move；备份只出现在解析失败（固定名 `malformed_<name>.json`）与版本升级两处。按 dirty-player 模型，每玩家每 autosave 周期新增一个完整副本会直接耗尽磁盘。现在 `write()` 不备份，`backup()` 是显式独立 API。反转验证：加回隐式备份恰好 1 个测试失败。
 
@@ -314,7 +439,16 @@ RIC `PlayerLoggedInEvent` 现会通过 `MitePlayerIdentityAdapter` 解析玩家�
 
 上游 `:267` 用 `func_150296_c()` 取 key 集合，**MITE 的 `NBTTagCompound` 没有任何 key-set 方法**，只有返回裸 `Collection` 的 `getTags()`（`tagMap.values()` 活视图）。MITE 上枚举 key 的唯一路径是遍历 `getTags()` 再对每个 `NBTBase` 调 `getName()`（已 javap 核实为 `public final String`）。上游 `:409`、`:518-531` 反射访问 `NBTTagList.tagList`，MITE 有 public `tagCount()`/`tagAt(int)` 可直接用（javap 核实 `tagList` 为 private `java.util.List`，构造器 `new ArrayList`；无参构造器置 id=9、name=`""`；`setTag` 先调 `NBTBase.setName(key)` 再 `Map.put`）。
 
-**javap 探针只能打重映射后的 loom 中间 jar**，路径：
+**javap 探针只能打重映射后的 loom 中间 jar。** 两个位置都有可用的中间 jar（本轮实测存在），不要手打路径，用下面的命令定位：
+
+```sh
+# 用户级 Gradle 缓存（首选）
+find ~/.gradle/caches/fml-loom/minecraftMaven -name '*.jar' | grep intermediate
+# 项目级 loom 缓存（备选，hash 目录名会随构建变化）
+find .gradle/loom-cache/minecraftMaven -name '*.jar'
+```
+
+首选路径形如：
 
 ```
 ~/.gradle/caches/fml-loom/minecraftMaven/net/minecraft/minecraft-merged-empty-intermediate/
@@ -322,7 +456,9 @@ RIC `PlayerLoggedInEvent` 现会通过 `MitePlayerIdentityAdapter` 解析玩家�
   minecraft-merged-empty-intermediate-…-v2.jar
 ```
 
-打原始 `1.6.4-MITE.jar` 或 `minecraft-merged.jar` 会得到空输出：原始 jar 是**混淆**的（7208 个 `a.class`/`aa.class` 形态的条目），按名字 grep 或 javap 全部零命中，而**零命中不构成"MITE 没有该能力"的证据**——这个坑已踩过两次（`NBTTagCompound`、`fluid`）。
+打原始 `~/.gradle/caches/fml-loom/1.6.4-MITE/1.6.4-MITE.jar` 或同目录的 `minecraft-merged.jar` 会得到空输出：原始 jar 是**混淆**的（7208 个 `a.class`/`aa.class` 形态的条目），按名字 grep 或 javap 全部零命中，而**零命中不构成"MITE 没有该能力"的证据**——这个坑已踩过两次（`NBTTagCompound`、`fluid`）。
+
+`docs/platform-probes.md` §证据基线 里写的是项目级路径 `.gradle/loom-cache/minecraftMaven/net/minecraft/minecraft-merged-676ab05589/...`，与这里指的是同类中间 jar 的不同副本，不是两套证据；两处都有效，但目录里的 hash 段会随构建变化，所以永远用 `find` 定位而不是复制路径。
 
 #### `fallbackTagId` 不复刻数组扫描是**安全**的（上游该扫描是死代码）
 
@@ -377,7 +513,7 @@ streaming 路径也排序 key（上游 streaming 走 1.7.10 `HashMap` keySet 无
 
 **探针方法警告**：不要用 `unzip -l 1.6.4-MITE.jar | grep -i fluid` 之类按名字搜 jar 来判断平台是否支持某概念。该 jar 是**混淆**的（条目形如 `a.class`/`aa.class`/`aaa.class`，7208 个文件），任何可读类名都搜不到，零命中不构成"不存在"的证据。同样的坑先前在 `NBTTagCompound` 上踩过一次，见 §5.2 与记忆条目。
 6. ~~实现 `LegacyQuestImporter`；旧 `QuestProgress.json` 转换为逐玩家文件后必须保留原件。~~ 已完成；实现为 `LegacyQuestProgressImporter` 的 completion-only copy migration，原件永不删除，协议和限制见下文。
-7. 周期 autosave、world save、server stop 均触发 flush；server stop 必须等待待处理 I/O 完成。
+7. ~~周期 autosave、world save、server stop 均触发 flush；server stop 必须等待待处理 I/O 完成。~~ 已完成。`MinecraftServerLifecycleMixin` 在 `saveAllWorlds` 的 RETURN 与 `stopServer` 的 HEAD 注入，转发到 `CommonBootstrap.onWorldSave` / `onServerStopping`；周期 autosave 与显式 world save 都经 `saveAllWorlds`，故一个 seam 覆盖两者。settings、questDatabase、questProgress、partyManager、nameCache、lifeDatabase、questLoot 七条生命周期均已接线并带 `isRetryOnWorldSave` 重试语义。「等待待处理 I/O」这一条是**结构上满足**而非另做了 join：`AtomicFileStorage` 是同步写（见 §6 偏离表），没有异步队列可等。若后续为性能引入异步写，必须同时让 `WorldStorage.flush()` join 该队列，否则 stop 会静默丢数据。运行时触发时序仍未做游戏内 smoke 验证。
 8. 目标平台缺失物品、实体、维度等内容时生成 placeholder 和迁移报告，不得静默替换成其他内容。
 9. `NameCache` 的存储生命周期与登录自动更新已接回；仍需接回 `QuestCache`。`IQuestSettings.canUserEdit` 的 OP/编辑权限策略尚未处理，不能让网络/GUI 假设权限检查已存在。
 
@@ -405,23 +541,89 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 
 缺失报告 `ABSENT`。上游 `groups:9` legacy envelope、当前 `mitePortFormat:8="1"` 和 future canonical positive integer 版本均报告 opaque `BLOCKED`，但仅在从捕获 bytes 生成 exact-byte `*.recognized.bak` 后返回。畸形、非 object、类型错误、词法歧义、非法 UTF-8 或深度超限仅在 exact-byte `*.corrupt.evidence` 成功后报告 `QUARANTINED`。两类副本都在 source 旁以 `CREATE_NEW` 直接预留最终名称并通过同一 channel 写入捕获 bytes，随后 file fsync，并在 provider 支持时 parent fsync；不再把 temp atomic-move 到已存在的 reservation，因此兼容 Windows 默认 provider。既有 source/backup/evidence 不被覆盖，碰撞使用数字 suffix，普通写入或 sync 失败会清理本次不完整目标，清理失败作为 suppressed exception 保留。这不是 atomic publication：最终路径从 `CREATE_NEW` 起可见，成功返回前其他观察者可能读到增长中的文件；进程崩溃或断电可能留下不完整目标，阶段 3 不做 power-loss recovery，后续重试会把残留视为碰撞并使用数字 suffix。副本失败时 lifecycle fail closed 且不缓存成功；同一 lifecycle 的后续 start 会在无成功缓存时重试，成功后只缓存/绑定一次。超过 8 MiB 报告 `OVERSIZED`，source 原样保留且不生成副本；阶段 3 没有任何 QuestLoot serialization/writeback 路径。重复同 owner start 返回已完成分析和同一副本，world delete/server stop 会清理绑定，跨 world rebind 会关闭旧 lifecycle。
 
-### 4.4 下一会话首轮动作
+### 4.4 阶段 4：安全网络最小闭环（进行中）
 
-1. 先核对 `git status`、`git log` 和当前测试数。
-2. 再读取 `plan.md` 阶段 3 与 `docs/platform-probes.md`。
-3. ~~派 writer 做 **golden fixture 套件**（批次 B3，§4.3 第 5 项）。~~ B3 已在 §4.2f 完成并通过定向测试；仍未闭合的是“真实上游 1.7.10 世界写出的 `QuestDatabase.json`”运行产物验证，当前 fixture 均已明确标注为**未由真实运行产物验证**。注意 §8：领域层直接暴露 `net.minecraft.NBT*`，故 fixture 测试必须带 Minecraft classpath 跑，不能当纯 JVM 单元测试。
+从 `feat: 建立有界网络包信封` 到 `feat: 接入有界登录章节快照` 共 23 个提交（其中两个 `fabric bye bye` 是清理提交）。实测规模：生产代码净增 **8318 行 / 45 个新文件**，含测试净增 **16338 行 / 另加 29 个新测试文件**（`git diff --numstat <首提交>~1..HEAD -- 'src/main/java/*'`）。**本节此前完全没有文档**，接手时不要以为项目还停在阶段 3。
 
-   之后是 B4：把 codec 接到 `QuestDatabase`/`QuestLineDatabase`/`PartyManager`/`QuestSettings` 的读写路径。reviewer 曾建议建立单一 `PropertyNbtCodec` 适配层（§8），可在 B4 一并考虑。
-4. 派 reviewer 复审该批次。**reviewer 主模型直接指定 `S3AI/claude-opus-5`**，不要用配置文件里的 `geek2-claude/claude-opus-5`（本会话连续两次中途断连）。
-5. 主代理核实相关 `javap` owner/字段/descriptor 与测试结果，用反转法验证关键修复，再提交。
+#### 已落地的分层
 
-### 4.5 已知残余风险
+| 层 | 文件 | 状态 |
+|---|---|---|
+| 包信封与上限 | `network/QuestingPacket`、`QuestingPacketCodec`、`PacketLimits` | 已用于探针与登录同步 |
+| 有界 NBT 准入 | `network/NbtLimits`、`NbtBounds`(616 行)、`BoundedNbtWireCodec`(376 行) | 已被 chapter/name 快照 codec 使用 |
+| 分片 | `network/fragment/`：`QuestingFragment`+`Codec`、`BoundedFragmenter`、`BoundedFragmentAssembler`(411 行)、`FragmentAssemblyLimits` | 已接入 bulk 传输 |
+| 握手状态机 | `network/handshake/`：`HandshakeHello`+`Codec`、`HandshakeCapabilities`、`HandshakeLimits`、`HandshakeNegotiation`、`HandshakeSession`(210 行) | 已接入登录同步 |
+| 会话操作去重 | `network/operation/OperationDeduplicator`(298 行) + `OperationDeduplicationLimits` | **已实现、有测试、生产零调用方** |
+| 登录同步 | `network/sync/`（18 个文件，含 `LoginSyncBulkSyncOrchestrator` 702 行、`LoginSyncSession` 573 行、`LoginSyncConnectionOwner` 452 行） | 已接线，仅 S2C |
+| 服务端接线 | `platform/fml/LoginSyncServerWiring`(611)、`CommonBootstrap`(972)、mixin `NetServerHandlerLoginSyncMixin` | 已接线 |
+| 客户端接线 | `platform/fml/client/LoginSyncClientWiring`(701)、mixin `client.NetClientHandlerLoginSyncMixin`、`client/state/` 四个状态持有者 | 已接线 |
+
+`OperationDeduplicator` 零调用方这条用 `grep -rl "\bOperationDeduplicator\b" src/main/java` 可复核（除自身文件外零命中）。它对应 plan.md 阶段 4 第 7 项，**尚未接线**，是下一步的首要工作。
+
+#### 协议形状（源码常量，改动前先读 `LoginSyncProtocol`）
+
+- `PROTOCOL_VERSION = 1`、`DATA_FORMAT_VERSION = 4`。
+- `LoginSyncFrame` 四型：`CLIENT_HELLO`、`SERVER_HELLO`、`SETTINGS`、`BULK_FRAGMENT`。前三型单帧，只有 `BULK_FRAGMENT` 走分片。每帧带 `connectionToken`（UUID）。
+- `LoginBulkPayload` 是**闭集三变体**：`chapter` / `life` / `name`，构造器强制恰好一个非 null。加新变体要同时改 record、codec 与两侧接线。
+- 分片边界：`MAX_TRANSFER_BYTES = 8 MiB`、`MAX_CONCURRENT_TRANSFERS = 2`、`MAX_RESERVED_BYTES = 40 MiB`、`MAX_TRACKED_TRANSFER_IDS = 128`、`FRAGMENT_IDLE_TIMEOUT = 30 s`。`MAX_FRAGMENT_BYTES` 由 `PacketLimits.MAX_ENVELOPE_BYTES` 扣掉帧头与分片头算出，**不要手写常量**。
+- 这套分片正是 `docs/platform-probes.md`「上游分片缺失的安全边界」要求补的：上游 `PacketAssembly` 只有 `size`/`index`/`end`/`data` 四字段、无 transfer ID、服务端按玩家单槽、客户端单全局缓冲，登录连发多类包即静默串包。
+
+**别把 `DATA_FORMAT_VERSION` 和 `mitePortFormat` 搞混**：前者是线协议版本（握手协商用），后者是存档 schema 标记（写在 JSON 文件里）。两者独立演进。
+
+#### 只有 S2C
+
+当前没有任何 C2S 变更 handler。客户端只做三件事：发 `CLIENT_HELLO`、接收 `SETTINGS`、组装 `BULK_FRAGMENT` 并落进 `client/state/` 的四个只读状态持有者（settings / life / name / chapter）。
+
+因此 plan.md 阶段 4 的这些工作项**尚未落地**，不要在后续报告里声称已完成：
+
+| plan.md 阶段 4 工作项 | 状态 |
+|---|---|
+| 1. 高层 `QuestingPacket` + 自有 transport/codec | 已完成 |
+| 2. 握手交换协议版本、数据格式版本、feature bits | 已完成（`HandshakeCapabilities` 的两个 feature bit 位当前都是 `0L`） |
+| 3. 第一批：登录 bulk sync、chapter/settings/name/life 同步 | 已完成；`quest`/`cache` 同步未做（`QuestCache` 零实现） |
+| 4. 分片协议的 transfer ID、上限、超时、并发、乱序清理 | 已完成 |
+| 5. 每个 C2S handler 的方向/身份/登录态/权限/存在性/状态转移/大小校验 | **未开始**（无 C2S handler） |
+| 6. 客户端不得指定可信 UUID/完成状态/奖励数量/权限结果 | 结构上成立（无 C2S 输入面），但无 handler 可验证 |
+| 7. 会话内 operation ID 去重与原子提交后缓存 | **核心已实现，未接线** |
+| 8. 编辑/领奖/队伍/提交在主线程执行并幂等 | **未开始** |
+| 9. 对拒绝请求限频记录 | **未开始** |
+
+验收侧同理：plan.md 阶段 4 验收第 1 条（登录同步、断线重连、大库分片）**只在纯 JVM 测试里成立，从未做真实客户端-专服连接验证**；第 2 条（未知 ID、错误方向、超长畸形包、伪造 UUID 安全拒绝）在 codec/session 层有测试但无端到端；第 3 条明确只要求用**测试用 mutation handler** 验证去重/权限拒绝/原子提交框架，真实编辑与领奖并发验收在阶段 7/9——不要借第 3 条把范围扩大到真实业务 handler。
+
+#### 已知未做
+
+- **`OperationDeduplicator` 未接线**，见上。
+- **客户端侧线程语义未确认**。`docs/platform-probes.md`「服务端包处理本就在主线程」已证实服务端不需要跳线程队列，但明确留了两个未闭合问题：客户端 `NetClientHandler` 的排空点是否同样在客户端主线程、RIC mixin 是否在 `apply` 外层自带线程切换。当前客户端接线**假设**它在主线程，这个假设没有证据。
+- **无限频日志**，恶意客户端可用被拒请求刷日志。
+- **无真实连接验证**。所有测试都是纯 JVM 替身，没有跑过客户端连专服的登录同步。
+- **`HandshakeCapabilities` 的 feature bits 全为 0**，协商机制存在但还没有任何 feature 用它。
+- **`ProbePackets` 仍在 `CommonBootstrap` 里接线**，它是阶段 0 的 transport 探针，不是业务协议。真实 handler 不得照搬它（无长度校验、无权限校验、无异常隔离）。
+
+### 4.5 下一会话首轮动作
+
+1. **核对基线**：`git status`、`git log -1 --format=%s`，然后按 §3 的两条命令实测测试数。不要相信本文档写的数字。
+2. **跑 codex 烟测**（§2），确认异源审核通路可用，命令必须带 `< /dev/null`。同时 `cat ~/.codex/config.toml` 核对 provider 是否仍是 §2 记录的那个——换了就要重新向用户取外发授权。通路坏了先告知用户，不要静默跳过审核。
+3. **阶段 4 第 7 项：把 `OperationDeduplicator` 接到第一个 C2S mutation handler。** 按 plan.md 验收第 3 条，这里只需要一个**测试用** mutation handler 来验证去重、权限拒绝与原子提交框架，不要顺手实现真实编辑或领奖（那是阶段 7/9）。
+4. **阶段 4 第 5/6 项：C2S handler 校验层。** 复用已有的 `NbtBounds` / `BoundedNbtWireCodec` / `HandshakeSession`，不要新写一套上限体系。注意 §8：不能把任意客户端 NBT 直接交给 `readFromNBT`。
+5. **阶段 4 第 9 项：拒绝请求限频记录。**
+6. **闭合客户端线程假设**：用 `javap` 确认 `NetClientHandler` 排空点与 RIC mixin 的线程语义，结论写回 `docs/platform-probes.md`。
+7. **`QuestCache` 与 `IQuestSettings.canUserEdit`**（§4.3 第 9 项）。两者阻塞阶段 5 GUI 与阶段 7 权限，越晚做越贵；`canUserEdit` 尤其不能让网络层和 GUI 层假设它已存在。
+
+每个批次的收尾固定为：主 Claude 核实 `javap` owner/字段/descriptor 与测试结果 → 反转法验证关键修复并 1:1 归因 → codex 异源审核 → 自己核实审核结论 → 提交。
+
+**不要提前动**：阶段 5 GUI、EMI 集成（§11）、Fluid 语义解析（阶段 3 只做不透明保留）。
+
+### 4.6 已知残余风险
 
 身份映射已持久化、追加审计已有调用方（§4.2c），但该批次自身的残余风险见 §4.2c「已知未做」——其中**写序缺口**与 **header-only 文件可静默清空全部映射**两条最值得下一批次关注。
 
 仍然存在的：`MitePlayerIdentityAdapter` 尚未用真实 `EntityPlayer` 做测试；`ServerIdentityContext` 有纯 JVM 生命周期测试源码，但实际 `MinecraftServer` storage resolution、RIC server-started 排序和生命周期 callback 仍未经 runtime smoke 验证；container GUI blocker 仍存在。
 
 `WorldStorage` 的残余风险分两处：§4.2「已知未做」（无 readback 校验、生命周期绑定未接线、符号链接可绕过词法守卫、真实 Minecraft server/save handler 集成未运行验证、POSIX 权限未实测）与 §4.2b「已知未做」（无父目录 fsync、无故障注入测试、同路径并发无内部锁、Linux 异常映射未实测）。`MiteWorldStoragePathTest` 现已覆盖纯路径分流、production adapter 与 mapped overload 类型替身；§4.2 的「纯写侧接口」一条已由 §4.2b 解决。
+
+阶段 4 新增的残余风险（详见 §4.4「已知未做」）：`OperationDeduplicator` 已实现但零生产调用方；无任何 C2S handler 校验层；客户端侧包处理线程语义只是**假设**在主线程、无字节码证据；无拒绝请求限频；整条登录同步链路从未做真实客户端连专服的端到端验证。
+
+跨阶段的一条：**symlink/reparse 拒绝路径在 Windows 上零测试覆盖**（3 个相关测试被自动跳过，见「当前真实基线」）。存储层与迁移器有多处声称拒绝符号链接，这些声称在当前开发机上没有被验证过。
 
 ---
 
@@ -464,7 +666,7 @@ MITE 的 `ResourceLocation` 构造器会把实例登记进静态待校验队列�
 
 上游 1.7.10 的 `NBTPrimitive` 访问器语义不统一：**浮点 tag 转整型用 `MathHelper.floor`（向下取整），整型 tag 用强转加掩码（向零截断）**。所以 `-3.7` 读成 int 是 `-4` 而不是 `-3`。
 
-第一版实现统一经 `Double` 中转，同时搞错了负小数取整方向和大 long 精度。现在 `api/properties/basic/NbtNumbers` 按源 tag id 分支复刻。**新增数值属性类型时必须按类型分别处理，不能套用统一规则。** 特别注意 `NBTTagFloat` 的 long 访问器用直接强转，而 `NBTTagDouble` 用 floor——两者不同。
+第一版实现统一经 `Double` 中转，同时搞错了负小数取整方向和大 long 精度。现在 `api/util/NbtNumbers` 按源 tag id 分支复刻（该文件最初在 `api/properties/basic/`，§4.2d 批次移到 `api/util/` 并公开，git 识别为重命名）。**新增数值属性类型时必须按类型分别处理，不能套用统一规则。** 特别注意 `NBTTagFloat` 的 long 访问器用直接强转，而 `NBTTagDouble` 用 floor——两者不同。
 
 ### 5.4 `ChatAllowedCharacters` 字段名陷阱
 
@@ -526,6 +728,8 @@ MITE 的 `ChatAllowedCharacters.allowedCharacters` 是 **`String`**，内容来�
 | `core/storage/json/JsonDocuments.java` | 非 object 文档抛异常拒绝，不静默返回空 | 上游 `fromJson` 对空文件返回 null 并让调用方走默认值，会让截断的数据库在下次保存时被空库替换。 |
 | `core/identity/` 全体 | 映射快照与审计日志用纯文本自校验行，非 JSON | 上游没有身份映射与审计的对应物（1.7.10 有可验证的 Mojang UUID），故这是新增而非偏离。选纯文本是为规避 Gson 2.2.2 的 API 缺失面，见 §4.2c。 |
 | `core/storage/StoragePaths.java` | 非法路径抛 `IOException` 拒绝，不做字符替换 | 上游 `JsonHelper.makeFileNameSafe` 把非法字符替换成 `_`，静默改名。存储边界宁可拒绝也不静默改写玩家进度文件名。另额外拒绝 Windows 保留设备名，上游禁用集不含这些，见 §5.4。 |
+| `network/fragment/` 全体 | 分片新增 transfer ID、片数上限、并发 transfer 上限、预留字节上限、空闲超时；单片大小由信封上限反算而非沿用上游的 `bufSize = 20480` | 上游 `PacketAssembly` 的分片容器只有 `size`/`index`/`end`/`data` 四字段、无 transfer ID，服务端按玩家单槽、客户端单全局缓冲，登录连发多类包时交错即静默串包。这是必须偏离项，见 `docs/platform-probes.md`「上游分片缺失的安全边界」与 plan.md 阶段 4 第 4 项。 |
+| `network/PacketLimits`、`NbtBounds` | 载荷上限按 **32766** 而非 32767 核算；接收侧先判 `data == null` | `Packet250CustomPayload` 收发侧比较符不对称（构造器 `if_icmple 32767`、`readPacketData` `if_icmpge 32767`），恰好 32767 字节能发出去但对端跳过 `readFully` 并把 `data` 留 null，**静默丢整个包体**。见 §5.4b。 |
 
 ### 关于 `UuidDatabase` 的 `Map` 契约不对称
 
@@ -580,7 +784,9 @@ grep -rln -i "eferred\|TODO" src/main/java
 
 **阶段 4**：网络 codec 必须自己实现 NBT 的深度、总字节数、字符串长度、集合项数上限。**不能把任意客户端 NBT 直接交给 `readFromNBT`**，那会绕过大小限制和服务端字段授权。
 
-审核员建议在阶段 3 建立单一 `PropertyNbtCodec` 适配层、阶段 4 建立受限 NBT 解码器和字段白名单。这是方向性建议，尚未实施。
+受限 NBT 解码器这一半**已经落地**：`network/NbtLimits` + `NbtBounds` + `BoundedNbtWireCodec` 就是它，目前被 chapter/name 快照 codec 使用（见 §4.4）。**字段白名单那一半仍未做**，而它只有在存在 C2S handler 时才有意义——所以做阶段 4 第 5 项（C2S 校验层）时必须一并建立，不要只复用 `NbtBounds` 就认为输入面安全：大小受限的 NBT 仍然可以携带服务端不该接受的字段。
+
+`PropertyNbtCodec` 单一适配层的建议**仍未实施**。阶段 3 的 B4 批次没有引入它，各数据库直接用 `JsonDocumentStore` + 自己的 persistence 类。这条债还在。
 
 另一条线程契约（已写进 `IPropertyContainer` 注释）：`writeToNBT` 返回的对象经过深拷贝，可以安全交给其他线程编码；`readFromNBT` 修改共享状态，必须在服务端主线程调用。
 
@@ -588,20 +794,35 @@ grep -rln -i "eferred\|TODO" src/main/java
 
 ## 9. 环境注意事项
 
+**Claude Code**（本项目当前的工作环境）：
+
+- Bash 工具跑的是 **Git Bash（POSIX sh）**，不是 cmd.exe 或 PowerShell。用 `/dev/null` 而非 `NUL`、正斜杠、`$VAR` 而非 `%VAR%`。
+- 会话内**首个 Bash 命令与首次 Edit/Write 会被 GateGuard hook 拦一次**，要求先陈述事实再重试同一操作。照做即可，不是错误。两者要求的事实**不同**：Bash 只要「用户请求是什么 / 这条命令验证什么」两条；Edit/Write 要四条——① 全树搜出所有引用该文件的地方、② 受影响的公共函数/类、③ 若读写数据文件则给出字段名与结构（用脱敏值）、④ 逐字引用用户当前指令。改 Markdown 文档时 ②③ 不适用，照实说明「无代码符号／无程序读取者」即可，但 ① 仍要真的 grep 一遍。
+- 需要绕过时可用 `ECC_GATEGUARD=off` 或把 `pre:bash:gateguard-fact-force` / `pre:edit-write:gateguard-fact-force` 加进 `ECC_DISABLED_HOOKS`，但正常批次不建议关。
+- 工作目录在 Bash 调用间保持，但 shell 状态（环境变量、函数）不保持。复合命令里 `cd` 可能触发权限提示。
+- 优先用 Read/Grep/Glob 而不是 `cat`/`grep`/`find`，输出更可控。
+- 派 codex 审核时必须 `-s read-only`，且必须 `< /dev/null`——否则 `codex exec` 等 stdin 等到超时，表现和渠道故障一样。两条都见 §2。
+
 **Windows + Git Bash**：
 
 - 用 `;` 分隔命令比 `&&` 稳定，长命令容易被截断，拆开执行。
-- **不要用 `2>nul` 这类 Windows 重定向**。会在工作目录生成名为 `nul` 的文件，而 `nul` 是保留设备名，`rm` 和 `del` 都会 PermissionError。清理方式：`cmd //c "del \\\\?\\<绝对路径>\\nul"`。本会话审核员踩过。
+- **不要用 `2>nul` 这类 Windows 重定向**。会在工作目录生成名为 `nul` 的文件，而 `nul` 是保留设备名，`rm` 和 `del` 都会 PermissionError。清理方式：`cmd //c "del \\\\?\\<绝对路径>\\nul"`。历史上审核员踩过。
 - 源码是 LF，Git 提示 `LF will be replaced by CRLF` 是正常的。
 - `.gitignore` 本身是 CRLF，用 `edit` 改它要注意行尾匹配，必要时用 append。
+- 符号链接需要管理员权限或开发者模式，所以 3 个 symlink 拒绝测试会被自动跳过，见「当前真实基线」。
 
-**Gradle**：默认吞掉测试的 stdout。要看测试内部输出就写文件再读，不要指望 `--info`。
+**Gradle**：
+
+- 默认吞掉测试的 stdout。要看测试内部输出就写文件再读，不要指望 `--info`。
+- **javac 的中文警告在 Git Bash 里会显示成乱码**（JVM 按 GBK 输出、终端按 UTF-8 解码），形如 `ע: ĳЩ�����ļ�...`。这是编码问题不是构建错误，实测内容是 deprecation 与 unchecked 提示。判断构建结果看 task 状态与测试 XML，不要试图读这些乱码。
+- 不加 `--rerun-tasks` 时 `test` 任务会 `UP-TO-DATE`，`build/test-results/` 留的是上一次的 XML。本文档的测试基线就曾因此过期 8 天。
 
 **仓库约定**：
 
 - 上游参考源码 `BetterQuesting-master/`、`ManyLib-main/` **已提交**（README 有链接引用）。
-- `retroEMI-MITE-master/`、`logs/`、`.pi-subagents/` **不提交**，已在 `.gitignore`。
+- `retroEMI-MITE-master/`、`FishModLoader/`、`logs/`、`.pi-subagents/` **不提交**，已在 `.gitignore`。`.pi-subagents/` 是旧 harness 的运行产物残留，当前工作流不再产生它，可以忽略，也不要清理（内含历史审核报告）。
 - 提交信息：`type: 中文描述`，英文半角冒号后一个空格，不加 AI 署名。
+- 常用 type：`feat`、`fix`、`test`、`docs`、`chore`。
 
 ---
 
