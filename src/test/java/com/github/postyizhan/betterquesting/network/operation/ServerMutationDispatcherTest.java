@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentity;
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentityResolution;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -325,6 +327,118 @@ class ServerMutationDispatcherTest {
         assertEquals(0, deduplicator.cachedOperationCount());
     }
 
+    /**
+     * plan.md stage 4 item 9: refusals must be recordable. Every refusal reaches the reporter exactly
+     * once, and the successful paths report nothing.
+     */
+    @Test
+    void everyRefusalIsReportedOnceAndSuccessesAreNotReported() {
+        RecordingReporter reports = new RecordingReporter();
+        ServerMutationDispatcher dispatcher = dispatcher(allowAll(), reports);
+        ServerMutationDispatcher.Connection connection = connection(TOKEN);
+
+        dispatcher.dispatch(connection, request(OPERATION_ID));
+        clock.incrementAndGet();
+        dispatcher.dispatch(connection, request(OPERATION_ID));
+
+        assertTrue(reports.reasons.isEmpty(), "executed and duplicate must not be reported");
+
+        dispatcher.dispatch(null, request("operation-2"));
+        dispatcher.dispatch(connection(new UUID(9L, 9L)), request("operation-3"));
+        dispatcher.dispatch(connection(null), request("operation-4"));
+        dispatcher.dispatch(connection(TOKEN),
+            new MutationRequest(TOKEN, "operation-5", OTHER_TYPE, new byte[0]));
+
+        assertEquals(
+            List.of(
+                MutationRejectionReason.UNKNOWN_CONNECTION,
+                MutationRejectionReason.WRONG_TOKEN,
+                MutationRejectionReason.NOT_LOGGED_IN,
+                MutationRejectionReason.UNKNOWN_OPERATION_TYPE),
+            reports.reasons);
+    }
+
+    @Test
+    void permissionDenialAndHandlerFailureAreReported() {
+        RecordingReporter reports = new RecordingReporter();
+        ServerMutationDispatcher denying =
+            dispatcher((identity, operationType) -> false, reports);
+        denying.dispatch(connection(TOKEN), request(OPERATION_ID));
+        assertEquals(List.of(MutationRejectionReason.PERMISSION_DENIED), reports.reasons);
+
+        RecordingReporter failureReports = new RecordingReporter();
+        ServerMutationDispatcher allowing = dispatcher(allowAll(), failureReports);
+        handler.failure = new IllegalStateException("handler blew up");
+        allowing.dispatch(connection(TOKEN), request(OPERATION_ID));
+        assertEquals(List.of(MutationRejectionReason.HANDLER_FAILED), failureReports.reasons);
+    }
+
+    /**
+     * The throttle bucket must come from server-resolved state only, so a client cannot spread its
+     * refusals across unlimited buckets to defeat rate limiting.
+     */
+    @Test
+    void throttleKeyComesFromServerResolvedIdentityNotFromTheRequest() {
+        RecordingReporter reports = new RecordingReporter();
+        ServerMutationDispatcher dispatcher = dispatcher(allowAll(), reports);
+        OperationDeduplicator.Session session = deduplicator.openSession("connection-1", ALICE);
+
+        dispatcher.dispatch(null, request(OPERATION_ID));
+        dispatcher.dispatch(connection(session, UNRESOLVED, TOKEN), request(OPERATION_ID));
+        dispatcher.dispatch(connection(session, RESOLVED_ALICE, null), request(OPERATION_ID));
+
+        assertEquals(
+            List.of("<unbound-connection>", "<unresolved-identity>", ALICE.normalizedUsername()),
+            reports.keys);
+    }
+
+    /** The clock is read once per dispatch, so the reporter and the execute share one timestamp. */
+    @Test
+    void reporterReceivesTheSameTimestampTheDispatchUsed() {
+        RecordingReporter reports = new RecordingReporter();
+        AtomicInteger clockReads = new AtomicInteger();
+        ServerMutationDispatcher dispatcher = new ServerMutationDispatcher(
+            deduplicator,
+            Map.of(TYPE, handler),
+            allowAll(),
+            () -> {
+                clockReads.incrementAndGet();
+                return 4242L;
+            },
+            reports);
+
+        dispatcher.dispatch(null, request(OPERATION_ID));
+
+        assertEquals(1, clockReads.get(), "the clock must be read exactly once per dispatch");
+        assertEquals(List.of(4242L), reports.timestamps);
+    }
+
+    /**
+     * The reporter is the logging path itself, so a failure inside it has no second channel to be
+     * announced on. It must never change the protocol answer.
+     */
+    @Test
+    void aFailingReporterDoesNotChangeTheRefusalReturnedToTheClient() {
+        ServerMutationDispatcher dispatcher = dispatcher(allowAll(),
+            (key, reason, nowNanos) -> {
+                throw new IllegalStateException("logging subsystem is down");
+            });
+
+        MutationResult result = dispatcher.dispatch(null, request(OPERATION_ID));
+
+        assertEquals(MutationRejectionReason.UNKNOWN_CONNECTION, result.rejectionReason());
+        assertTrue(result.isRejected());
+    }
+
+    @Test
+    void reporterIsRequiredWhenSuppliedAndDefaultsToDisabled() {
+        assertThrows(NullPointerException.class, () -> new ServerMutationDispatcher(
+            deduplicator, Map.of(TYPE, handler), allowAll(), clock::get, null));
+        // The four-argument constructor must keep working and report nothing.
+        assertEquals(MutationRejectionReason.UNKNOWN_CONNECTION,
+            dispatcher(allowAll()).dispatch(null, request(OPERATION_ID)).rejectionReason());
+    }
+
     @Test
     void invalidHandlerRegistrationIsRejectedAtConstruction() {
         assertThrows(IllegalArgumentException.class, () -> new ServerMutationDispatcher(
@@ -336,6 +450,14 @@ class ServerMutationDispatcherTest {
     private ServerMutationDispatcher dispatcher(MutationPermissionPolicy permissions) {
         return new ServerMutationDispatcher(
             deduplicator, Map.of(TYPE, handler), permissions, clock::get);
+    }
+
+    private ServerMutationDispatcher dispatcher(
+        MutationPermissionPolicy permissions,
+        MutationRejectionReporter reporter
+    ) {
+        return new ServerMutationDispatcher(
+            deduplicator, Map.of(TYPE, handler), permissions, clock::get, reporter);
     }
 
     private static MutationPermissionPolicy allowAll() {
@@ -373,6 +495,20 @@ class ServerMutationDispatcherTest {
                 throw failure;
             }
             return response;
+        }
+    }
+
+    /** Captures what the dispatcher hands to the reporter, in order. */
+    private static final class RecordingReporter implements MutationRejectionReporter {
+        private final List<String> keys = new ArrayList<>();
+        private final List<MutationRejectionReason> reasons = new ArrayList<>();
+        private final List<Long> timestamps = new ArrayList<>();
+
+        @Override
+        public void report(String throttleKey, MutationRejectionReason reason, long nowNanos) {
+            keys.add(throttleKey);
+            reasons.add(reason);
+            timestamps.add(nowNanos);
         }
     }
 }

@@ -9,6 +9,7 @@ import com.github.postyizhan.betterquesting.network.operation.MutationTransportP
 import com.github.postyizhan.betterquesting.network.operation.OperationDeduplicator;
 import com.github.postyizhan.betterquesting.network.operation.ServerMutationDispatcher;
 import com.github.postyizhan.betterquesting.network.operation.ServerMutationHandler;
+import com.github.postyizhan.betterquesting.network.operation.ThrottledRejectionReporter;
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentity;
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentityResolution;
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentityService;
@@ -67,7 +68,8 @@ public final class MutationServerWiring {
             new OperationDeduplicator(MutationProtocol.DEDUPLICATION_LIMITS),
             Map.<String, ServerMutationHandler>of(),
             MutationPermissionPolicy.DENY_ALL,
-            System::nanoTime),
+            System::nanoTime,
+            new ThrottledRejectionReporter()),
         (recipient, packet) -> Network.sendToClient((ServerPlayer) recipient, packet),
         MutationServerWiring::resolveProductionIdentity,
         LoginSyncServerWiring::currentConnectionToken);

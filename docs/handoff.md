@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `feat: 接线操作去重并建立 C2S 变更框架`（77 个提交）时。若 `git log --oneline | wc -l` 已明显大于 77，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `feat: 为拒绝请求加入有界限频记录`（78 个提交）时。若 `git log --oneline | wc -l` 已明显大于 78，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 77 | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat: 接线操作去重并建立 C2S 变更框架` | `git log -1 --format=%s` |
+| 提交数 | 78 | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat: 为拒绝请求加入有界限频记录` | `git log -1 --format=%s` |
 | 分支与远端 | `main`，与 `origin/main` 同步前需 push | `git status -sb; git log origin/main..HEAD --oneline \| wc -l` |
 | 工作树 | 干净 | `git status --porcelain` |
-| 主源码 | 188 个文件 / 23186 行 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 94 个文件 / 21918 行（其中 90 个含测试方法，4 个是 fixture/oracle 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1193 个测试，0 failure、0 error、3 skipped**，90 个测试类 | 见 §3 |
+| 主源码 | 191 个文件 / 23542 行 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 95 个文件 / 22365 行（其中 91 个含测试方法，4 个是 fixture/oracle 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1215 个测试，0 failure、0 error、3 skipped**，91 个测试类 | 见 §3 |
 
 - 3 个 skipped 全部是符号链接拒绝路径（`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，`QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`）。Windows 无权限创建符号链接故自动跳过，**这意味着 symlink/reparse 拒绝逻辑在 Windows 上没有任何测试覆盖**，只有在能建 symlink 的平台上跑才算验证过。不要把它们当成已验证。
 - `FishModLoader/` 是本地克隆的参考仓库，已进 `.gitignore`；构建实际用 Maven 坐标 `FishModLoader:3.4.2`，不引用该目录。
@@ -219,7 +219,7 @@ codex 会把被审代码发送到 `~/.codex/config.toml` 里配置的 provider�
 
 ## 3. 当前状态
 
-最近一次实测基线（HEAD = `feat: 接线操作去重并建立 C2S 变更框架`）：**90 个测试类、1193 个测试，0 failure、0 error、3 skipped**。3 个 skipped 的成因与影响见「当前真实基线」。
+最近一次实测基线（HEAD = `feat: 为拒绝请求加入有界限频记录`）：**91 个测试类、1215 个测试，0 failure、0 error、3 skipped**。3 个 skipped 的成因与影响见「当前真实基线」。
 
 取数方式固定为下面两条命令，**不要用 Gradle 退出码或 `BUILD SUCCESSFUL` 当证据**——本项目已出现过全部 task `UP-TO-DATE` 的缓存命中，那种"成功"对当前代码状态零信息量：
 
@@ -256,7 +256,7 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 
 **阶段 3**：存档、身份与迁移，已完成，分批次记录在 §4.1–§4.2f 与 §4.3。
 
-**阶段 4**：安全网络最小闭环，**进行中**。S2C 登录同步链路已闭合；C2S 方向已有完整的变更框架（第 7 项去重接线已完成）但生产零业务 handler、权限为 `DENY_ALL`。剩余：第 8 项真实变更、第 9 项限频、第 5 项的 NBT 字段白名单。详见 §4.4。
+**阶段 4**：安全网络最小闭环，**进行中**。S2C 登录同步链路已闭合；C2S 方向已有完整的变更框架（第 7 项去重接线、第 9 项拒绝限频均已完成）但生产零业务 handler、权限为 `DENY_ALL`。剩余：第 5 项的 NBT 字段白名单（主要工作）与第 8 项真实变更。详见 §4.4。
 
 ---
 
@@ -590,7 +590,7 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 | 6. 客户端不得指定可信 UUID/完成状态/奖励数量/权限结果 | 已完成且结构性成立：身份由服务端从 `EntityPlayer` 解析，权限策略只接受服务端解析的身份与操作类型，载荷对框架不透明 |
 | 7. 会话内 operation ID 去重与原子提交后缓存 | **已完成**（见「C2S 变更框架」） |
 | 8. 编辑/领奖/队伍/提交在主线程执行并幂等 | **未开始**（框架保证主线程与幂等语义，但无真实业务 handler） |
-| 9. 对拒绝请求限频记录 | **未开始**；当前靠「dispatcher 完全不打拒绝日志」回避洪泛面 |
+| 9. 对拒绝请求限频记录 | **已完成**（见「拒绝请求限频记录」） |
 
 验收侧同理：plan.md 阶段 4 验收第 1 条（登录同步、断线重连、大库分片）**只在纯 JVM 测试里成立，从未做真实客户端-专服连接验证**；第 2 条（未知 ID、错误方向、超长畸形包、伪造 UUID 安全拒绝）在 codec/session 层有测试但无端到端；第 3 条明确只要求用**测试用 mutation handler** 验证去重/权限拒绝/原子提交框架，真实编辑与领奖并发验收在阶段 7/9——不要借第 3 条把范围扩大到真实业务 handler。
 
@@ -626,12 +626,32 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 
 **反转法归因**（每条都恰好命中，无连带失败）：移除 token 校验 → 3 个；权限检查移到去重之后 → 2 个；handler 异常吞成成功 → 2 个；clock 读回 `try` 内 → 1 个；`bind` 不关闭被顶掉的 session → 2 个。
 
+#### 拒绝请求限频记录（第 9 项，已完成）
+
+提交 `feat: 为拒绝请求加入有界限频记录`。生产新增 3 个文件 / 275 行，测试新增 1 个文件 / 264 行，测试数 1193 → 1215。
+
+分三层，便于纯 JVM 测试：`RejectionThrottle`（限频决策，不含日志）→ `MutationRejectionReporter`（注入式接口，带 `DISABLED`）→ `ThrottledRejectionReporter`（生产实现 = throttle + LOGGER）。`ServerMutationDispatcher` 新增 5 参构造器并**保留 4 参重载**（默认 `DISABLED`），所以既有调用方与测试不受影响。
+
+**两级预算，per-key 先判**。per-key 每窗口 3 条、全局每窗口 30 条、窗口 10 秒、跟踪键上限 256（LRU）。顺序很关键：先扣 per-key，通过后才扣全局——这样单个刷屏玩家被自己的配额挡住，不会吃掉其他玩家的诊断额度。
+
+**全局预算不是冗余，它关闭了一条真实的洪泛路径**（异源审核报为 HIGH，与本方自查独立命中同一处）：per-key 表是 LRU 有界的，攻击者若轮换超过 256 个身份，被淘汰的条目会以**全新窗口**重建，于是每个请求都能拿到完整配额。而轮换身份不需要同时在线——反复用不同用户名登录即可，offline-mode 服务器尤其廉价。只有全局兜底能挡住它。已用反转法 1:1 锁定。
+
+**抑制计数不静默丢失**：超额的拒绝累计计数，在下次允许上报时随日志带出（`suppressed=N`）；键被 LRU 淘汰时其待报计数**折进全局桶**而非丢弃；`ThrottledRejectionReporter` 在 `LOGGER.warn` 抛异常时把已消费的计数（含当前这条）**退还** throttle，因为额度在写日志之前就已消费。选择「带出」而非「窗口末尾汇总」是因为后者需要定时器，而这一层不该拥有定时器。
+
+**日志内容只有 throttle key + reason + suppressed**。key 只来自服务端解析的规范化用户名（未解析归入 `<unresolved-identity>`、未绑定归入 `<unbound-connection>`），**不含任何客户端可控文本**——否则客户端既能把任意文本塞进日志行，又能通过制造无限多的 key 来绕过限频。operationId / operationType 被有意省略：它们虽已被 codec 限死在 `[a-zA-Z0-9_.:/-]`（无换行、无控制字符，做不成日志注入），但相对 reason 没有聚合价值。
+
+**其他两项审核修正**：`refuse()` 原先连 `Error` 一起吞，现改为只吞 `RuntimeException`——`OutOfMemoryError`、`LinkageError` 不是可恢复的日志故障，静默转成普通拒绝会掩盖 JVM 级故障，现在它们传播到 wiring 的 catch 去记录。另外 `RejectionThrottle.pendingSuppressed` 原用 `windows.get()`，而该 map 是 access-order 的，一个只读诊断方法会因此扰动 LRU 淘汰顺序，已改为迭代 `entrySet()`。
+
+**时钟策略与去重器有意不一致**：`OperationDeduplicator` 对时间回退抛 `IllegalArgumentException`，而 `RejectionThrottle` 把回退当作新窗口。理由是日志绝不该因时钟故障变成异常路径；时间源是服务端的、客户端无法控制，所以这份宽容不构成攻击面。
+
+**反转法归因**（各自恰好命中）：移除 per-key 限频 → 6 个；抑制计数不带出 → 1 个；权限拒绝绕过上报 → 1 个；移除全局兜底 → 3 个。
+
 #### 已知未做
 
-- **`OperationDeduplicator` 已接线**（本批完成），但它**只有条数上限、没有字节上限**，缓存内存靠 `MAX_RESULT_PAYLOAD_BYTES` 间接约束。若将来放大响应上限，必须同时给去重器加字节预算。
+- **`OperationDeduplicator` 已接线**（第 7 项），但它**只有条数上限、没有字节上限**，缓存内存靠 `MAX_RESULT_PAYLOAD_BYTES` 间接约束。若将来放大响应上限，必须同时给去重器加字节预算。
 - **无真实业务 mutation handler**，生产注册表为空、权限为 `DENY_ALL`。plan.md 第 8 项（编辑/领奖/队伍/提交）未开始。
-- **载荷无字段白名单**。框架只保证大小与信封完整性，不解释语义。§8 明确「大小受限的 NBT 仍可携带服务端不该接受的字段」，所以第一个真实 handler 落地时必须同时建白名单。
-- **无拒绝请求限频**（第 9 项）。当前靠 dispatcher 完全不打拒绝日志来回避洪泛面；**一旦将来加拒绝日志，必须同时加限频**。
+- **载荷无字段白名单**。框架只保证大小与信封完整性，不解释语义。§8 明确「大小受限的 NBT 仍可携带服务端不该接受的字段」，所以第一个真实 handler 落地时必须同时建白名单。**这是阶段 4 剩余的主要工作项**（第 5 项余下部分）。
+- **限频的默认参数未经真实负载调优**：per-key 3/10s、全局 30/10s、跟踪键 256 是工程判断值，没有真实服务器数据支撑。若日志仍嫌吵或嫌少，先调这三个常量而不要改结构。
 - **客户端侧线程语义未完全闭合**：本批已用 RIC 源码排除「RIC 自身切线程」的可能（两侧 mixin 都是 `@At("RETURN")` 同步调 `apply`），但 MITE `NetClientHandler` 排空点所在线程仍需 javap 确认。
 - **channel 名发送侧长度上限未验证**：只确认了 RIC 把接收侧 `readString` 上限放宽到 32767。
 - **无真实连接验证**。所有测试都是纯 JVM 替身，没有跑过客户端连专服的登录同步或变更请求。
@@ -643,8 +663,8 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 1. **核对基线**：`git status`、`git log -1 --format=%s`，然后按 §3 的两条命令实测测试数。不要相信本文档写的数字。
 2. **跑 codex 烟测**（§2），确认异源审核通路可用，命令必须带 `< /dev/null`。同时 `cat ~/.codex/config.toml` 核对 provider 是否仍是 §2 记录的那个——换了就要重新向用户取外发授权。通路坏了先告知用户，不要静默跳过审核。
 3. ~~**阶段 4 第 7 项：把 `OperationDeduplicator` 接到第一个 C2S mutation handler。**~~ 已完成，见 §4.4「C2S 变更框架」。生产仍是零业务 handler + `DENY_ALL`，这是 plan.md 验收第 3 条的有意范围，**不要**顺手实现真实编辑或领奖（那是阶段 7/9）。
-4. **阶段 4 第 9 项：拒绝请求限频记录。** 建议先做这个再做真实 handler：目前靠「dispatcher 完全不打拒绝日志」回避洪泛面，一旦要诊断被拒请求就必须先有限频。
-5. **阶段 4 第 5 项余下部分：NBT 字段白名单。** 复用已有的 `NbtBounds` / `BoundedNbtWireCodec`，不要新写一套上限体系。注意 §8：大小受限的 NBT 仍可携带服务端不该接受的字段，所以第一个吃 NBT 载荷的真实 handler 必须同时带白名单；当前 mutation 载荷是不透明字节，框架不解释语义。
+4. ~~**阶段 4 第 9 项：拒绝请求限频记录。**~~ 已完成，见 §4.4「拒绝请求限频记录」。默认参数（per-key 3/10s、全局 30/10s、跟踪键 256）是工程判断值未经真实负载调优，嫌吵或嫌少就调这三个常量，不要改结构。
+5. **阶段 4 第 5 项余下部分：NBT 字段白名单。** 这是阶段 4 剩下的主要工作。复用已有的 `NbtBounds` / `BoundedNbtWireCodec`，不要新写一套上限体系。注意 §8：大小受限的 NBT 仍可携带服务端不该接受的字段，所以第一个吃 NBT 载荷的真实 handler 必须同时带白名单；当前 mutation 载荷是不透明字节，框架不解释语义。
 6. **闭合客户端线程假设**：本批已用 RIC 源码排除 RIC 自身切线程（见 `docs/platform-probes.md`「RustedIronCore 源码级事实」），**只剩**用 `javap` 确认 MITE `NetClientHandler` 排空点所在线程，结论写回 `docs/platform-probes.md`。
 7. **`QuestCache` 与 `IQuestSettings.canUserEdit`**（§4.3 第 9 项）。两者阻塞阶段 5 GUI 与阶段 7 权限，越晚做越贵。`canUserEdit` 现在还多了一个下游：mutation 的 `MutationPermissionPolicy` 生产实现是 `DENY_ALL` 占位，等它落地才能替换。
 
@@ -660,7 +680,7 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 
 `WorldStorage` 的残余风险分两处：§4.2「已知未做」（无 readback 校验、生命周期绑定未接线、符号链接可绕过词法守卫、真实 Minecraft server/save handler 集成未运行验证、POSIX 权限未实测）与 §4.2b「已知未做」（无父目录 fsync、无故障注入测试、同路径并发无内部锁、Linux 异常映射未实测）。`MiteWorldStoragePathTest` 现已覆盖纯路径分流、production adapter 与 mapped overload 类型替身；§4.2 的「纯写侧接口」一条已由 §4.2b 解决。
 
-阶段 4 的残余风险（详见 §4.4「已知未做」）：`OperationDeduplicator` 已接线但**只有条数上限、无字节上限**（靠响应上限间接约束内存）；C2S 校验层已建但**目标对象存在性、状态转移与 NBT 字段白名单未做**；生产**零业务 mutation handler** 且权限为 `DENY_ALL` 占位；**无拒绝请求限频**（靠不打拒绝日志回避）；客户端侧包处理线程语义**只剩 MITE `NetClientHandler` 排空点未确认**（RIC 侧已由源码排除）；整条登录同步与变更链路**从未做真实客户端连专服的端到端验证**。
+阶段 4 的残余风险（详见 §4.4「已知未做」）：`OperationDeduplicator` 已接线但**只有条数上限、无字节上限**（靠响应上限间接约束内存）；C2S 校验层已建但**目标对象存在性、状态转移与 NBT 字段白名单未做**；生产**零业务 mutation handler** 且权限为 `DENY_ALL` 占位；拒绝请求限频已落地但**默认参数未经真实负载调优**；客户端侧包处理线程语义**只剩 MITE `NetClientHandler` 排空点未确认**（RIC 侧已由源码排除）；整条登录同步与变更链路**从未做真实客户端连专服的端到端验证**。
 
 跨阶段的一条：**symlink/reparse 拒绝路径在 Windows 上零测试覆盖**（3 个相关测试被自动跳过，见「当前真实基线」）。存储层与迁移器有多处声称拒绝符号链接，这些声称在当前开发机上没有被验证过。
 
