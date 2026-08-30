@@ -98,7 +98,9 @@ unzip -p <jar> "moddedmite/rustedironcore/network/PacketReader.java"
 - **`PacketReader` 只是两个 `HashMap<String, PacketSupplier>`**（`clientReaders` / `serverReaders`），key 为 `ResourceLocation.toString()`（即 `domain:path`）。因此 **channel 数量无上限**，但**同 key 会静默覆盖**——重复注册同一 channel 不会报错，后注册者胜。
 - **`NetServerHandlerMixin` 与 `NetClientHandlerMixin` 都在 `handleCustomPayload` 的 `@At("RETURN")` 处同步调用 `packet.apply(...)`，两侧都没有任何线程切换。** 服务端因此确定在主线程（与上面的调用链一致）；客户端的剩余未知只在 MITE `NetClientHandler` 排空点本身，RIC 已被排除。
 - **RIC 在调用 reader 前把 `payload.data == null` 替换成 `new byte[0]`。** 所以上面「静默丢整个包体」的场景在 RIC 路径上表现为**空载荷**而非 NPE：reader 拿到空 `DataInputStream`，codec 因长度不足拒绝。接收侧仍必须对空/短输入显式拒绝，这条不因 RIC 而免除。
-- **`Packet250CustomPayLoadMixin` 用 `@ModifyArg` 把 `readPacketData` 里 `readString` 的长度参数改成 32767**，即 vanilla 的 channel 名 20 字符上限**在 RIC 环境下至少在接收侧已被放宽**。`core/BetterQuestingConstants.java` 的注释把 20 写成绝对上限并不准确。**发送侧未验证**，因此本项目的 channel 名仍保守保持在 20 字符内（现有五对均为 19 字符）。
+- **`Packet250CustomPayLoadMixin` 用 `@ModifyArg` 把 `readPacketData` 里 `readString` 的长度参数改成 32767**，即 vanilla 的 channel 名 20 字符上限**在 RIC 环境下至少在接收侧已被放宽**。`core/BetterQuestingConstants.java` 的注释把 20 写成绝对上限并不准确。
+- **RIC 的发送路径已由 sources jar 核实**：`RustedIronCore.java:42,47` 把 `packet.toVanilla()` 交给 MITE 的发送队列；`network/Packet.java:17-23` 用 `getChannel().toString()` 构造 `Packet250CustomPayload`。mapped JAR 的 `Packet250CustomPayload.writePacketData` 调 `Packet.writeString`，而 `Packet.writeString` 只拒绝 `String.length() > 32767`，随后用 `DataOutput.writeChars` 写出；因此发送侧的已证长度上限是 **32767 个 UTF-16 code units**（恰好 32767 可写，32768 在写包时抛 `IOException`）。`getChannel() == null` 则在 `toString()` 前抛 `NullPointerException`。
+- **发送侧没有已证的字符语法**：上述 `writeString` 不检查字符，`Packet250CustomPayload(String,byte[])` 构造器只检查 payload 长度，RIC `PacketReader` 也只是以 `ResourceLocation.toString()` 作为 `HashMap` key；mapped `ResourceLocation` 构造器同样不校验 domain/path 字符。故目前没有证据支持把某种字符集、空路径或 `domain:path` 形状称为“invalid channel name”。本项目现有 channel 继续保持 20 字符内以兼容未应用 RIC 接收侧 mixin 的对端，但**不能据此推出新的发送侧 invalid-name 规则**。
 
 **RIC 不 catch `Packet.apply` 抛出的异常**，异常会 unwind 进 vanilla 包处理。所有 `apply` 实现必须自己 catch `RuntimeException | Error`。注意不要因此变成静默丢弃——`network/operation/MutationTransportPackets` 在 catch 内记 warn（receiver 只可能被已过 codec 的帧触达，故客户端无法用它刷日志）；`network/sync/LoginSyncTransportPackets` 目前仍是完全静默，值得后续统一。
 
@@ -150,7 +152,7 @@ MITE 的 `ChatAllowedCharacters.allowedCharacters` 是 `String`，内容来自�
 - mapped JAR 的 `NetServerHandler.handleCustomPayload(Packet250CustomPayload)V` 与 `NetClientHandler.handleCustomPayload(Packet250CustomPayload)V` 两个方向都存在；载荷类构造器为 `Packet250CustomPayload(String,[B)V`。
 - RIC `PacketReader.registerServerPacketReader(ResourceLocation, PacketSupplier)` 与 `registerClientPacketReader(...)` 分别登记 C2S/S2C reader。其两个 required mixin 在 vanilla handler RETURN 读取 `payload.channel`，构造 `PacketByteBuf` 后调用 `Packet.apply(EntityPlayer)`。
 - RIC `Network.sendToClient(ServerPlayer, Packet)` 和 `Network.sendToServer(Packet)` 提供对应发送路径。
-- `Packet250CustomPayload.readPacketData` 通过 `Packet.readString(input, 20)` 读取 channel，故 channel 全名最多 20 字符。`ProbePackets` 使用 19 字符的 `betterquesting:pc2s` 与 `betterquesting:ps2c`；C2S 收到 nonce 后由服务端回送同 nonce，代码不会信任客户端玩家标识。
+- `Packet250CustomPayload.readPacketData` 在 vanilla 字节码中通过 `Packet.readString(input, 20)` 读取 channel；RIC 的 `Packet250CustomPayLoadMixin` 将该参数改为 32767，因此未应用该 mixin 的对端仍只有 20 字符接收上限。`ProbePackets` 使用 19 字符的 `betterquesting:pc2s` 与 `betterquesting:ps2c`；C2S 收到 nonce 后由服务端回送同 nonce，代码不会信任客户端玩家标识。
 - 探针载荷现使用有版本和严格上限的 `QuestingPacket` envelope；无效版本、ID、长度或非四字节 nonce 会在 RIC supplier 内变成 inert packet，只执行其 no-op `apply`，不能进入有效探针的 apply/echo 路径。
 
 **未完成与限制：** 当前没有生产行为触发探针包，也未完成真实连接回环。`ProbePackets` 只验证 transport 注册和双向发送形状，未演示或保证服务端主线程调度。RIC reader 未在分派前提供长度、线程切换或异常隔离；这些事实意味着它只是 transport seam，不是阶段 4 的安全业务协议。真实业务 handler 禁止照搬该探针：必须先建立主线程调度、载荷长度/字段校验、权限校验和异常隔离。

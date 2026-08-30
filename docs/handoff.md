@@ -653,7 +653,7 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 - **NBT 字段白名单 seam 已落地（本批）**：`network/NbtFieldAllowlist` 是服务端构造的闭集 schema，复用 `BoundedNbtWireCodec`/`NbtBounds` 做有界、完整、 detached 解码，再拒绝未知字段、类型/必填错误、重复或冲突字段、保留的客户端身份/权限字段以及语义谓词失败；`network/operation/NbtMutationPayloadHandler` 在业务 delegate 前执行准入，拒绝时不会进入 delegate，也不会让 dispatcher 的 operation cache 发布结果。生产仍注册零业务 handler，权限仍为 `DENY_ALL`；这只是可复用的第一个 NBT C2S handler 接缝，不是假定已有业务 schema。
 - **限频的默认参数未经真实负载调优**：per-key 3/10s、全局 30/10s、跟踪键 256 是工程判断值，没有真实服务器数据支撑。若日志仍嫌吵或嫌少，先调这三个常量而不要改结构。
 - **客户端侧线程语义未完全闭合**：本批已用 RIC 源码排除「RIC 自身切线程」的可能（两侧 mixin 都是 `@At("RETURN")` 同步调 `apply`），但 MITE `NetClientHandler` 排空点所在线程仍需 javap 确认。
-- **channel 名发送侧长度上限未验证**：只确认了 RIC 把接收侧 `readString` 上限放宽到 32767。
+- **channel 名发送侧长度已验证，但 guard 仍 blocked**：RIC `Packet.toVanilla()` → `Packet250CustomPayload.writePacketData` → `Packet.writeString` 的 sources/javap 证据表明发送侧允许最多 32767 个 UTF-16 code units，`getChannel() == null` 会在 `toString()` 前失败；但 RIC/MITE 均没有 channel 字符语法，无法在不臆造协议的情况下定义并实现“invalid channel name”拒绝规则。现有 channel 仍保持 20 字符内以兼容未应用 RIC 接收侧 mixin 的对端。
 - **无真实连接验证**。所有测试都是纯 JVM 替身，没有跑过客户端连专服的登录同步或变更请求。
 - **`HandshakeCapabilities` 的 feature bits 全为 0**，协商机制存在但还没有任何 feature 用它。
 - **`ProbePackets` 仍在 `CommonBootstrap` 里接线**，它是阶段 0 的 transport 探针，不是业务协议。真实 handler 不得照搬它（无长度校验、无权限校验、无异常隔离）。
@@ -739,7 +739,7 @@ MITE 的 `ChatAllowedCharacters.allowedCharacters` 是 **`String`**，内容来�
 
 完整证据在 `docs/platform-probes.md` 的「Custom payload 长度边界与包处理线程」。三条结论：
 
-1. **`Packet250CustomPayload` 收发侧比较符不对称。** 构造器 `if_icmple 32767`（允许等于），`readPacketData` `if_icmpge 32767`（拒绝等于）。恰好 32767 字节能发出去，但对端跳过 `readFully`、`data` 留 null，**静默丢整个包体**。可用上限是 **32766**。`length` 由有符号 `readShort()` 读取，失败分支不消费声明字节数，所以接收侧必须先判 `data == null` 显式拒绝，否则声明 `length` 为 0/负数/≥32767 即可触发 NPE。
+1. **`Packet250CustomPayload` 收发侧比较符不对称。** 构造器 `if_icmple 32767`（允许等于），`readPacketData` `if_icmpge 32767`（拒绝等于）。恰好 32767 字节能发出去，但对端跳过 `readFully`、`data` 留 null，**静默丢整个包体**。可用上限是 **32766**。`length` 由有符号 `readShort()` 读取，失败分支不消费声明字节数，所以接收侧必须先判 `data == null` 显式拒绝，否则声明 `length` 为 0/负数/≥32767 即可触发 NPE。channel 名的发送侧另有独立上限：`Packet.writeString` 最多 32767 个 UTF-16 code units；当前没有证据支持额外的 invalid-name 字符规则，见 `docs/platform-probes.md` 的 RIC 发送路径条目。
 2. **服务端包处理本就在主线程**（`MinecraftServer` tick → `NetworkListenThread.networkTick()` → `NetServerHandler.networkTick()` → `processReadPackets()` → `handleCustomPayload` → RIC mixin → `Packet.apply`）。上游的 `scheduleServerTask` 是为 netty 网络线程准备的，MITE 上没有这个问题；`MinecraftServer` 也无 `callable`/`FutureTask`/queue 成员、不实现 `IThreadListener`。**不要新建服务端主线程队列。** 仍需确认客户端侧排空点与 RIC 是否自带线程切换。
 3. **上游分片无 transfer ID。** `PacketAssembly.java:35` 的 `bufSize = 20480`，容器只有 `size`/`index`/`end`/`data` 四字段；服务端按玩家单槽、客户端仅一个全局缓冲，登录连发 8 类包时交错即静默串包。
 
