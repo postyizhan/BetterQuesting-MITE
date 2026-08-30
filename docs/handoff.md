@@ -652,7 +652,7 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 - **无真实业务 mutation handler**，生产注册表为空、权限为 `DENY_ALL`。plan.md 第 8 项（编辑/领奖/队伍/提交）未开始。
 - **NBT 字段白名单 seam 已落地（本批）**：`network/NbtFieldAllowlist` 是服务端构造的闭集 schema，复用 `BoundedNbtWireCodec`/`NbtBounds` 做有界、完整、 detached 解码，再拒绝未知字段、类型/必填错误、重复或冲突字段、保留的客户端身份/权限字段以及语义谓词失败；`network/operation/NbtMutationPayloadHandler` 在业务 delegate 前执行准入，拒绝时不会进入 delegate，也不会让 dispatcher 的 operation cache 发布结果。生产仍注册零业务 handler，权限仍为 `DENY_ALL`；这只是可复用的第一个 NBT C2S handler 接缝，不是假定已有业务 schema。
 - **限频的默认参数未经真实负载调优**：per-key 3/10s、全局 30/10s、跟踪键 256 是工程判断值，没有真实服务器数据支撑。若日志仍嫌吵或嫌少，先调这三个常量而不要改结构。
-- **客户端侧线程语义未完全闭合**：本批已用 RIC 源码排除「RIC 自身切线程」的可能（两侧 mixin 都是 `@At("RETURN")` 同步调 `apply`），但 MITE `NetClientHandler` 排空点所在线程仍需 javap 确认。
+- **客户端侧线程语义已由 mapped JAR `javap` 核实**：`Minecraft.runGameLoop()` 每 tick 调 `runTick()`；`runTick()` 的 pending-connection 分支直接调用 `myNetworkManager.processReadPackets()`；`NetClientHandler.processReadPackets()` 只调用 `netManager.processReadPackets()`，未发现额外线程切换或异步队列。结合 RIC 两侧 mixin 在 `handleCustomPayload` 返回点同步调用 `packet.apply(...)`，客户端 reader/apply 与游戏 tick 排空点处于同一客户端线程。该结论仍不是运行时 smoke。
 - **channel 名发送侧长度已验证，但 guard 仍 blocked**：RIC `Packet.toVanilla()` → `Packet250CustomPayload.writePacketData` → `Packet.writeString` 的 sources/javap 证据表明发送侧允许最多 32767 个 UTF-16 code units，`getChannel() == null` 会在 `toString()` 前失败；但 RIC/MITE 均没有 channel 字符语法，无法在不臆造协议的情况下定义并实现“invalid channel name”拒绝规则。现有 channel 仍保持 20 字符内以兼容未应用 RIC 接收侧 mixin 的对端。
 - **无真实连接验证**。所有测试都是纯 JVM 替身，没有跑过客户端连专服的登录同步或变更请求。
 - **`HandshakeCapabilities` 的 feature bits 全为 0**，协商机制存在但还没有任何 feature 用它。
@@ -665,7 +665,7 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 3. ~~**阶段 4 第 7 项：把 `OperationDeduplicator` 接到第一个 C2S mutation handler。**~~ 已完成，见 §4.4「C2S 变更框架」。生产仍是零业务 handler + `DENY_ALL`，这是 plan.md 验收第 3 条的有意范围，**不要**顺手实现真实编辑或领奖（那是阶段 7/9）。
 4. ~~**阶段 4 第 9 项：拒绝请求限频记录。**~~ 已完成，见 §4.4「拒绝请求限频记录」。默认参数（per-key 3/10s、全局 30/10s、跟踪键 256）是工程判断值未经真实负载调优，嫌吵或嫌少就调这三个常量，不要改结构。
 5. ~~**阶段 4 第 5 项余下部分：NBT 字段白名单。**~~ 已建立可复用的 server-authored `NbtFieldAllowlist` + `NbtMutationPayloadHandler` seam（本批）；生产仍无业务 handler，后续真实 mutation 必须提供其明确 schema，不能把本 seam 当作业务实现。
-6. **闭合客户端线程假设**：本批已用 RIC 源码排除 RIC 自身切线程（见 `docs/platform-probes.md`「RustedIronCore 源码级事实」），**只剩**用 `javap` 确认 MITE `NetClientHandler` 排空点所在线程，结论写回 `docs/platform-probes.md`。
+6. ~~**闭合客户端线程假设**：本批已用 mapped JAR `javap` 确认 MITE `NetClientHandler` 排空点与游戏 tick 同线程（见 `docs/platform-probes.md`），RIC 侧也已由源码排除自身切线程。~~ 已完成证据核实；该结论仍需真实客户端运行时 smoke 才能成为端到端验收证据。
 7. **`QuestCache` 与 `IQuestSettings.canUserEdit`**（§4.3 第 9 项）。两者阻塞阶段 5 GUI 与阶段 7 权限，越晚做越贵。`canUserEdit` 现在还多了一个下游：mutation 的 `MutationPermissionPolicy` 生产实现是 `DENY_ALL` 占位，等它落地才能替换。
 
 每个批次的收尾固定为：主 Claude 核实 `javap` owner/字段/descriptor 与测试结果 → 反转法验证关键修复并 1:1 归因 → codex 异源审核 → 自己核实审核结论 → 提交。
