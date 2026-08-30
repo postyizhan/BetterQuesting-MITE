@@ -680,7 +680,7 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 
 `WorldStorage` 的残余风险分两处：§4.2「已知未做」（无 readback 校验、生命周期绑定未接线、符号链接可绕过词法守卫、真实 Minecraft server/save handler 集成未运行验证、POSIX 权限未实测）与 §4.2b「已知未做」（无父目录 fsync、无故障注入测试、同路径并发无内部锁、Linux 异常映射未实测）。`MiteWorldStoragePathTest` 现已覆盖纯路径分流、production adapter 与 mapped overload 类型替身；§4.2 的「纯写侧接口」一条已由 §4.2b 解决。
 
-阶段 4 的残余风险（详见 §4.4「已知未做」）：`OperationDeduplicator` 已接线并有 `maxResultBytes` **aggregate byte budget**；它在回调外预留上界、提交时按当时的 live cache 重算淘汰，并在过期、断线、server close 或淘汰时释放已记账字节。剩余风险是该预算与 sizing 仍是进程内状态，未持久化、未跨进程共享，且真实客户端连专服路径尚未验证；C2S 校验层已建但**目标对象存在性、状态转移与 NBT 字段白名单未做**；生产**零业务 mutation handler** 且权限为 `DENY_ALL` 占位；拒绝请求限频已落地但**默认参数未经真实负载调优**；客户端侧包处理线程语义**只剩 MITE `NetClientHandler` 排空点未确认**（RIC 侧已由源码排除）；整条登录同步与变更链路**从未做真实客户端连专服的端到端验证**。
+阶段 4 的残余风险（详见 §4.4「已知未做」）：`OperationDeduplicator` 已接线并有 `maxResultBytes` **aggregate byte budget**；它在回调外预留上界、提交时按当时的 live cache 重算淘汰，并在过期、断线、server close 或淘汰时释放已记账字节。剩余风险是该预算与 sizing 仍是进程内状态，未持久化、未跨进程共享，且真实客户端连专服路径尚未验证；C2S 校验层已建但**目标对象存在性、状态转移与 NBT 字段白名单未做**；生产**零业务 mutation handler** 且权限为 `DENY_ALL` 占位；拒绝请求限频已落地但**默认参数未经真实负载调优**；客户端侧包处理线程语义已由 mapped JAR `javap` 核实为与游戏 tick 排空点同线程（RIC 侧已由源码排除自身切线程），但仍未做真实客户端运行时 smoke；整条登录同步与变更链路**从未做真实客户端连专服的端到端验证**。
 
 跨阶段的一条：**symlink/reparse 拒绝路径在 Windows 上零测试覆盖**（3 个相关测试被自动跳过，见「当前真实基线」）。存储层与迁移器有多处声称拒绝符号链接，这些声称在当前开发机上没有被验证过。
 
