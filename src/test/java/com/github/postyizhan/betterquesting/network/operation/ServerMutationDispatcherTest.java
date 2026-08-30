@@ -155,6 +155,38 @@ class ServerMutationDispatcherTest {
     }
 
     @Test
+    void totalResultByteBudgetRejectsWithoutCachingAndAllowsRetryAfterExpiry() {
+        OperationDeduplicator bounded = new OperationDeduplicator(
+            new OperationDeduplicationLimits(4, 10L, 3L));
+        ServerMutationDispatcher dispatcher = new ServerMutationDispatcher(
+            bounded, Map.of(TYPE, handler), allowAll(), clock::get);
+        OperationDeduplicator.Session session = bounded.openSession("bounded-connection", ALICE);
+        ServerMutationDispatcher.Connection connection =
+            connection(session, RESOLVED_ALICE, TOKEN);
+
+        handler.response = new byte[] {1, 2};
+        MutationResult first = dispatcher.dispatch(connection, request("operation-1"));
+        handler.response = new byte[] {3, 4};
+        clock.incrementAndGet();
+        MutationResult overBudget = dispatcher.dispatch(connection, request("operation-2"));
+
+        assertEquals(OperationDeduplicator.Outcome.EXECUTED, first.outcome());
+        assertEquals(OperationDeduplicator.Outcome.REJECTED, overBudget.outcome());
+        assertEquals(MutationRejectionReason.RESULT_BYTE_BUDGET_EXCEEDED,
+            overBudget.rejectionReason());
+        assertEquals(1, handler.calls.get(), "budget rejection must not rerun the handler");
+        assertEquals(1, bounded.cachedOperationCount());
+        assertEquals(2L, bounded.cachedResultBytes());
+
+        bounded.expire(10L);
+        clock.set(10L);
+        MutationResult retry = dispatcher.dispatch(connection, request("operation-2"));
+        assertEquals(OperationDeduplicator.Outcome.EXECUTED, retry.outcome());
+        assertEquals(2L, bounded.cachedResultBytes());
+        assertEquals(2, handler.calls.get());
+    }
+
+    @Test
     void nullHandlerResponseIsRejectedAndNotCached() {
         ServerMutationDispatcher dispatcher = dispatcher(allowAll());
         handler.response = null;

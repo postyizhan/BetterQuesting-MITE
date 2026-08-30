@@ -139,19 +139,24 @@ public final class ServerMutationDispatcher {
                 operationId,
                 request.operationType(),
                 nowNanos,
+                Math.min(MutationProtocol.MAX_RESULT_PAYLOAD_BYTES,
+                    deduplicator.limits().maxResultBytes()),
                 () -> invokeHandler(handler, identity, request));
             byte[] payload = result.value().orElse(new byte[0]);
             return switch (result.outcome()) {
                 case EXECUTED -> MutationResult.executed(token, operationId, payload);
                 case DUPLICATE -> MutationResult.duplicate(token, operationId, payload);
                 case REJECTED -> refuse(connection, request, nowNanos,
-                    MutationRejectionReason.OPERATION_ID_CONFLICT);
+                    result.rejectionReason() == OperationDeduplicator.RejectionReason.RESULT_BYTE_BUDGET_EXCEEDED
+                        ? MutationRejectionReason.RESULT_BYTE_BUDGET_EXCEEDED
+                        : MutationRejectionReason.OPERATION_ID_CONFLICT);
             };
         } catch (HandlerFailure failure) {
             return refuse(connection, request, nowNanos, MutationRejectionReason.HANDLER_FAILED);
-        } catch (IllegalStateException closed) {
+        } catch (OperationDeduplicator.ClosedException closed) {
             // Reachable only from the deduplicator's own closed-session and closed-instance guards:
-            // handler exceptions are wrapped in HandlerFailure, and the clock is read before the try.
+            // handler exceptions are wrapped in HandlerFailure, sizing faults are not lifecycle
+            // failures, and the clock is read before the try.
             return refuse(connection, request, nowNanos, MutationRejectionReason.CLOSED);
         } catch (RuntimeException serverFault) {
             throw serverFault;

@@ -19,7 +19,7 @@ import java.util.UUID;
  */
 public final class MutationCodec {
     private static final int MAGIC = 0x42514d31;
-    private static final int WIRE_VERSION = 1;
+    private static final int WIRE_VERSION = MutationProtocol.MUTATION_WIRE_VERSION;
 
     private static final int TYPE_REQUEST = 0;
     private static final int TYPE_RESULT = 1;

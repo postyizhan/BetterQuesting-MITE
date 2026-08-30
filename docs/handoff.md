@@ -19,12 +19,12 @@
 | 项 | 值 | 复现命令 |
 |---|---|---|
 | 提交数 | 79 | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat: 同步全局任务定义登录快照` | `git log -1 --format=%s` |
+| HEAD 提交信息 | `feat: 增加 C2S NBT 字段白名单接缝`（本批待提交） | `git log -1 --format=%s` |
 | 分支与远端 | `main`，与 `origin/main` 同步前需 push | `git status -sb; git log origin/main..HEAD --oneline \| wc -l` |
 | 工作树 | 本批未提交；受保护的 `gradlew` mode-only 变更仍保留 | `git status --porcelain` |
 | 主源码 | 196 个文件 / 24969 行 | `find src/main/java -name '*.java' \| wc -l` |
 | 测试源码 | 100 个文件 / 23437 行（其中 95 个含测试方法，5 个是 fixture/oracle 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1241 个测试，0 failure、0 error、0 skipped**，96 个测试类 | `./gradlew test --rerun-tasks --console=plain` 后汇总 XML；本次完整 test 已由主 Agent 重跑并读取 XML；clean 变体曾在依赖缓存未恢复时失败，依赖恢复后基线 clean test 已通过 |
+| 测试基线 | **1258 个测试，0 failure、0 error、0 skipped**，96 个测试类 | `./gradlew test --rerun-tasks --console=plain` 后汇总 XML；本批修复后的完整 test 已由主 Agent 重跑并读取 XML；clean 变体曾在依赖缓存未恢复时失败，依赖恢复后基线 clean test 已通过 |
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。本次 macOS 基线为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
 - `FishModLoader/` 是本地克隆的参考仓库，已进 `.gitignore`；构建实际用 Maven 坐标 `FishModLoader:3.4.2`，不引用该目录。
@@ -219,7 +219,7 @@ codex 会把被审代码发送到 `~/.codex/config.toml` 里配置的 provider�
 
 ## 3. 当前状态
 
-最近一次实测基线（HEAD = `feat: 同步全局任务定义登录快照`，本批未提交）：**96 个测试类、1241 个测试，0 failure、0 error、0 skipped**。本次完整 `test --rerun-tasks` 已由主 Agent 重跑全部 XML 并读取结果；此前 `clean test` 仅因依赖缓存缺失失败，恢复 `1.6.4-MITE.jar` 后基线 clean test 已通过。
+最近一次实测基线（本批 dedup 字节预算修复，尚未合并）：**96 个测试类、1258 个测试，0 failure、0 error、0 skipped**。本批完整 `test --rerun-tasks` 已由主 Agent 重跑全部 XML 并读取结果；此前 `clean test` 仅因依赖缓存缺失失败，恢复 `1.6.4-MITE.jar` 后基线 clean test 已通过。
 
 取数方式固定为下面两条命令，**不要用 Gradle 退出码或 `BUILD SUCCESSFUL` 当证据**——本项目已出现过全部 task `UP-TO-DATE` 的缓存命中，那种"成功"对当前代码状态零信息量：
 
@@ -601,9 +601,10 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 **协议形状**（改动前先读 `MutationProtocol` 与 `MutationCodec`）：
 
 - 两个 channel：`betterquesting:mc2s` / `betterquesting:ms2c`（各 19 字符，3 参 `ResourceLocation(..., false)`）。
-- 两型帧：`MutationRequest`（C2S）与 `MutationResult`（S2C），各自独立 codec。**方向绑定在方法层面**——`decodeRequest` 只认 C2S 帧、`decodeResult` 只认 S2C 帧，且方向字节仍与类型字节交叉校验，单独翻转任一个都会被拒。
+- 两型帧：`MutationRequest`（C2S）与 `MutationResult`（S2C），各自独立 codec，当前 `MutationProtocol.MUTATION_WIRE_VERSION = 2`。新增拒绝原因或改变帧语义必须递增该版本；decoder 对旧版本 fail closed，不按新 ordinal 猜测。
+- **方向绑定在方法层面**——`decodeRequest` 只认 C2S 帧、`decodeResult` 只认 S2C 帧，且方向字节仍与类型字节交叉校验，单独翻转任一个都会被拒。
 - `MAX_REQUEST_PAYLOAD_BYTES` 由 `PacketLimits.MAX_ENVELOPE_BYTES` **反算**（不手写常量），使最大合法请求帧恰好 32766 字节；`MutationCodecTest` 有一例钉住这个等式。
-- `MAX_RESULT_PAYLOAD_BYTES = 4096`，**故意远小于请求上限**：`OperationDeduplicator` 只有条数上限、**没有字节上限**，所以缓存内存实际由响应大小约束（最坏 1024 × 4096 = 4 MiB）。handler 响应大小检查发生在 commit 回调内、写缓存之前，超限即 `HANDLER_FAILED` 且不缓存。
+- `MAX_RESULT_PAYLOAD_BYTES = 4096`，**故意远小于请求上限**。dispatcher 在进入 handler 前按该上界预留总字节预算；去重器先计算达到 max-entry 所需的最老条目淘汰，但只在 handler 成功且精确 sizing 成功后提交淘汰与新条目。无法保证预算时返回 `RESULT_BYTE_BUDGET_EXCEEDED`，handler 不会被调用；负数、超上界或 sizing 失败是服务端契约错误，不会伪装成可重试的预算拒绝。条目过期、断线、server close 或正常淘汰都会释放已记账字节。
 - operationId / operationType 限于 `[a-zA-Z0-9_.:/-]`（含 `/`，因 operationType 是 `quest/complete` 这种路径形状，与 `QuestingPacket.isPathCharacter` 一致），各 64 字节上限。解码逐字节校验字符集而**不经 charset 解码**——后者会把非法字节静默替换成替换字符而非拒绝整帧。
 
 **校验顺序**（`ServerMutationDispatcher.dispatch`，全部 fail closed）：连接已 bound 且 serverOwner 匹配 → 身份已解析 → login token 存在且与请求 token 相等 → operationType 已注册 → 权限放行 → 才进 `session.execute`。**权限步骤之前不触碰去重缓存**，所以任何拒绝都不消耗缓存配额、不产生可缓存副作用。反转法已 1:1 锁定这一点。
@@ -648,7 +649,6 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 
 #### 已知未做
 
-- **`OperationDeduplicator` 已接线**（第 7 项），但它**只有条数上限、没有字节上限**，缓存内存靠 `MAX_RESULT_PAYLOAD_BYTES` 间接约束。若将来放大响应上限，必须同时给去重器加字节预算。
 - **无真实业务 mutation handler**，生产注册表为空、权限为 `DENY_ALL`。plan.md 第 8 项（编辑/领奖/队伍/提交）未开始。
 - **NBT 字段白名单 seam 已落地（本批）**：`network/NbtFieldAllowlist` 是服务端构造的闭集 schema，复用 `BoundedNbtWireCodec`/`NbtBounds` 做有界、完整、 detached 解码，再拒绝未知字段、类型/必填错误、重复或冲突字段、保留的客户端身份/权限字段以及语义谓词失败；`network/operation/NbtMutationPayloadHandler` 在业务 delegate 前执行准入，拒绝时不会进入 delegate，也不会让 dispatcher 的 operation cache 发布结果。生产仍注册零业务 handler，权限仍为 `DENY_ALL`；这只是可复用的第一个 NBT C2S handler 接缝，不是假定已有业务 schema。
 - **限频的默认参数未经真实负载调优**：per-key 3/10s、全局 30/10s、跟踪键 256 是工程判断值，没有真实服务器数据支撑。若日志仍嫌吵或嫌少，先调这三个常量而不要改结构。
@@ -680,7 +680,7 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 
 `WorldStorage` 的残余风险分两处：§4.2「已知未做」（无 readback 校验、生命周期绑定未接线、符号链接可绕过词法守卫、真实 Minecraft server/save handler 集成未运行验证、POSIX 权限未实测）与 §4.2b「已知未做」（无父目录 fsync、无故障注入测试、同路径并发无内部锁、Linux 异常映射未实测）。`MiteWorldStoragePathTest` 现已覆盖纯路径分流、production adapter 与 mapped overload 类型替身；§4.2 的「纯写侧接口」一条已由 §4.2b 解决。
 
-阶段 4 的残余风险（详见 §4.4「已知未做」）：`OperationDeduplicator` 已接线但**只有条数上限、无字节上限**（靠响应上限间接约束内存）；C2S 校验层已建但**目标对象存在性、状态转移与 NBT 字段白名单未做**；生产**零业务 mutation handler** 且权限为 `DENY_ALL` 占位；拒绝请求限频已落地但**默认参数未经真实负载调优**；客户端侧包处理线程语义**只剩 MITE `NetClientHandler` 排空点未确认**（RIC 侧已由源码排除）；整条登录同步与变更链路**从未做真实客户端连专服的端到端验证**。
+阶段 4 的残余风险（详见 §4.4「已知未做」）：`OperationDeduplicator` 已接线并有 `maxResultBytes` **aggregate byte budget**；它在回调外预留上界、提交时按当时的 live cache 重算淘汰，并在过期、断线、server close 或淘汰时释放已记账字节。剩余风险是该预算与 sizing 仍是进程内状态，未持久化、未跨进程共享，且真实客户端连专服路径尚未验证；C2S 校验层已建但**目标对象存在性、状态转移与 NBT 字段白名单未做**；生产**零业务 mutation handler** 且权限为 `DENY_ALL` 占位；拒绝请求限频已落地但**默认参数未经真实负载调优**；客户端侧包处理线程语义**只剩 MITE `NetClientHandler` 排空点未确认**（RIC 侧已由源码排除）；整条登录同步与变更链路**从未做真实客户端连专服的端到端验证**。
 
 跨阶段的一条：**symlink/reparse 拒绝路径在 Windows 上零测试覆盖**（3 个相关测试被自动跳过，见「当前真实基线」）。存储层与迁移器有多处声称拒绝符号链接，这些声称在当前开发机上没有被验证过。
 

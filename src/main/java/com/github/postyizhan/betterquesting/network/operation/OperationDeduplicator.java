@@ -7,13 +7,18 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.function.LongSupplier;
 
 /**
  * Keeps successful mutation results for in-process connection sessions.
  *
- * <p>The commit callback runs while the state lock is held. A result is inserted only after the
- * callback returns, so concurrent requests for one operation cannot commit twice. This is an
- * in-memory, single-process guard; it is not persisted or shared across processes.</p>
+ * <p>Admission is reserved under the state lock, while the mutation and result sizing callbacks
+ * run outside it. A callback can therefore reenter this instance safely; the final commit
+ * recalculates eviction against the state that actually exists at commit time. Byte-array results
+ * use their array length by default; callers with another result type can provide a
+ * {@link ResultSizer}. This is an in-memory, single-process guard; it is not persisted or shared
+ * across processes.</p>
  */
 public final class OperationDeduplicator implements AutoCloseable {
     private final Object lock = new Object();
@@ -21,7 +26,11 @@ public final class OperationDeduplicator implements AutoCloseable {
     private final Map<String, SessionState> sessions = new HashMap<String, SessionState>();
     private final LinkedHashMap<CacheKey, CompletedOperation> completed =
         new LinkedHashMap<CacheKey, CompletedOperation>();
+    private final Map<CacheKey, PendingOperation> pending =
+        new HashMap<CacheKey, PendingOperation>();
 
+    private long cachedResultBytes;
+    private long reservedResultBytes;
     private long lastObservedNanos;
     private boolean hasObservedTime;
     private boolean closed;
@@ -61,6 +70,13 @@ public final class OperationDeduplicator implements AutoCloseable {
         }
     }
 
+    /** Returns the total result bytes currently retained by the cache. */
+    public long cachedResultBytes() {
+        synchronized (lock) {
+            return cachedResultBytes;
+        }
+    }
+
     public boolean isClosed() {
         synchronized (lock) {
             return closed;
@@ -78,6 +94,12 @@ public final class OperationDeduplicator implements AutoCloseable {
             }
             sessions.clear();
             completed.clear();
+            cachedResultBytes = 0L;
+            for (PendingOperation operation : pending.values()) {
+                operation.complete();
+            }
+            pending.clear();
+            reservedResultBytes = 0L;
             closed = true;
         }
     }
@@ -92,32 +114,220 @@ public final class OperationDeduplicator implements AutoCloseable {
         validateIdentifier(operationId, "operation ID");
         validateIdentifier(operationType, "operation type");
         Objects.requireNonNull(mutation, "mutation");
+        return executeReserved(state, operationId, operationType, nowNanos,
+            () -> limits.maxResultBytes(), mutation, OperationDeduplicator::defaultResultBytes);
+    }
 
-        synchronized (lock) {
-            ensureOpen();
-            ensureSessionOpen(state);
-            maintainAt(nowNanos);
+    private <T> Result<T> execute(
+        SessionState state,
+        String operationId,
+        String operationType,
+        long nowNanos,
+        long resultBytesUpperBound,
+        OperationMutation<T> mutation
+    ) throws Exception {
+        validateIdentifier(operationId, "operation ID");
+        validateIdentifier(operationType, "operation type");
+        Objects.requireNonNull(mutation, "mutation");
+        return executeReserved(state, operationId, operationType, nowNanos,
+            () -> resultBytesUpperBound, mutation, OperationDeduplicator::defaultResultBytes);
+    }
 
-            CacheKey key = new CacheKey(state, operationId);
-            CompletedOperation existing = completed.get(key);
-            if (existing != null) {
-                if (!existing.operationType.equals(operationType)
-                    || !existing.playerIdentity.equals(state.playerIdentity)) {
-                    return Result.rejected(RejectionReason.OPERATION_ID_OWNERSHIP_CONFLICT);
+    private <T> Result<T> execute(
+        SessionState state,
+        String operationId,
+        String operationType,
+        long nowNanos,
+        OperationMutation<T> mutation,
+        ResultSizer<? super T> resultSizer
+    ) throws Exception {
+        validateIdentifier(operationId, "operation ID");
+        validateIdentifier(operationType, "operation type");
+        Objects.requireNonNull(mutation, "mutation");
+        Objects.requireNonNull(resultSizer, "resultSizer");
+        return executeReserved(state, operationId, operationType, nowNanos,
+            resultSizer::upperBound, mutation, resultSizer);
+    }
+
+    private <T> Result<T> execute(
+        SessionState state,
+        String operationId,
+        String operationType,
+        long nowNanos,
+        long resultBytesUpperBound,
+        OperationMutation<T> mutation,
+        ResultSizer<? super T> resultSizer
+    ) throws Exception {
+        validateIdentifier(operationId, "operation ID");
+        validateIdentifier(operationType, "operation type");
+        Objects.requireNonNull(mutation, "mutation");
+        Objects.requireNonNull(resultSizer, "resultSizer");
+        return executeReserved(state, operationId, operationType, nowNanos,
+            () -> resultBytesUpperBound, mutation, resultSizer);
+    }
+
+    private <T> Result<T> executeReserved(
+        SessionState state,
+        String operationId,
+        String operationType,
+        long nowNanos,
+        LongSupplier resultBytesUpperBoundSupplier,
+        OperationMutation<T> mutation,
+        ResultSizer<? super T> resultSizer
+    ) throws Exception {
+        CacheKey key = new CacheKey(state, operationId);
+        PendingOperation operation;
+        while (true) {
+            boolean owner = false;
+            synchronized (lock) {
+                ensureOpen();
+                ensureSessionOpen(state);
+                maintainAt(nowNanos);
+
+                CompletedOperation existing = completed.get(key);
+                if (existing != null) {
+                    if (!existing.operationType.equals(operationType)
+                        || !existing.playerIdentity.equals(state.playerIdentity)) {
+                        return Result.rejected(RejectionReason.OPERATION_ID_OWNERSHIP_CONFLICT);
+                    }
+                    @SuppressWarnings("unchecked")
+                    T value = (T) existing.value;
+                    return Result.duplicate(value);
                 }
-                @SuppressWarnings("unchecked")
-                T value = (T) existing.value;
-                return Result.duplicate(value);
+
+                operation = pending.get(key);
+                if (operation == null) {
+                    operation = new PendingOperation(Thread.currentThread());
+                    pending.put(key, operation);
+                    owner = true;
+                } else if (operation.owner == Thread.currentThread()) {
+                    // A callback cannot wait for its own result; reject only this recursive
+                    // duplicate so the owning business callback still runs exactly once.
+                    return Result.rejected(RejectionReason.OPERATION_IN_PROGRESS);
+                }
             }
 
-            // Do not put anything in completed until the callback has returned successfully.
+            if (owner) {
+                break;
+            }
+            operation.await();
+        }
+
+        long resultBytesUpperBound;
+        try {
+            resultBytesUpperBound = resultBytesUpperBoundSupplier.getAsLong();
+            if (resultBytesUpperBound == Long.MAX_VALUE) {
+                resultBytesUpperBound = limits.maxResultBytes();
+            }
+            if (resultBytesUpperBound < 0L) {
+                throw new IllegalArgumentException("result byte upper bound must not be negative");
+            }
+
+            synchronized (lock) {
+                ensureOpen();
+                ensureSessionOpen(state);
+                Reservation reservation = reserve(resultBytesUpperBound);
+                if (!reservation.available) {
+                    finishPending(key, operation);
+                    return Result.rejected(RejectionReason.RESULT_BYTE_BUDGET_EXCEEDED);
+                }
+                operation.reservedBytes = resultBytesUpperBound;
+                operation.reserved = true;
+                reservedResultBytes += resultBytesUpperBound;
+            }
+
             T value = mutation.commit();
-            ensureOpen();
-            ensureSessionOpen(state);
-            completed.put(key, new CompletedOperation(
-                state.playerIdentity, operationType, value, nowNanos));
-            trimToLimit();
-            return Result.executed(value);
+            long resultBytes = resultSizer.bytes(value);
+            if (resultBytes < 0L) {
+                throw new IllegalArgumentException("result byte count must not be negative");
+            }
+            if (resultBytes > resultBytesUpperBound) {
+                throw new IllegalArgumentException(
+                    "result byte count exceeded its preflight upper bound");
+            }
+
+            synchronized (lock) {
+                ensureOpen();
+                ensureSessionOpen(state);
+                long commitTime = hasObservedTime ? Math.max(nowNanos, lastObservedNanos) : nowNanos;
+                maintainAt(commitTime);
+                commitCompleted(key, state.playerIdentity, operationType, value,
+                    commitTime, resultBytes);
+                finishPending(key, operation);
+                return Result.executed(value);
+            }
+        } catch (Exception failure) {
+            abortPending(key, operation);
+            throw failure;
+        } catch (Error failure) {
+            abortPending(key, operation);
+            throw failure;
+        }
+    }
+
+    /** Computes whether this upper bound can be admitted without mutating committed cache state. */
+    private Reservation reserve(long resultBytesUpperBound) {
+        if (resultBytesUpperBound > limits.maxResultBytes()) {
+            return Reservation.unavailable();
+        }
+
+        long requiredEvictions = Math.max(0L,
+            (long) completed.size() + pending.size() - limits.maxEntries());
+        int evictionCount = (int) Math.min((long) completed.size(), requiredEvictions);
+        long bytesAfterEviction = cachedResultBytes;
+        Iterator<CacheKey> entries = completed.keySet().iterator();
+        for (int index = 0; index < evictionCount; index++) {
+            CacheKey oldest = entries.next();
+            bytesAfterEviction -= completed.get(oldest).resultBytes;
+        }
+        if (reservedResultBytes > limits.maxResultBytes() - resultBytesUpperBound
+            || bytesAfterEviction > limits.maxResultBytes()
+                - reservedResultBytes - resultBytesUpperBound) {
+            return Reservation.unavailable();
+        }
+        return Reservation.available();
+    }
+
+    private void commitCompleted(
+        CacheKey key,
+        PlayerIdentity playerIdentity,
+        String operationType,
+        Object value,
+        long completedAtNanos,
+        long resultBytes
+    ) {
+        CompletedOperation replaced = completed.remove(key);
+        if (replaced != null) {
+            releaseResultBytes(replaced);
+        }
+
+        // Evict before adding so cachedResultBytes never overflows while making room for a result.
+        while (completed.size() >= limits.maxEntries()
+            || cachedResultBytes > limits.maxResultBytes() - resultBytes) {
+            CacheKey oldest = completed.keySet().iterator().next();
+            CompletedOperation evicted = completed.remove(oldest);
+            if (evicted != null) {
+                releaseResultBytes(evicted);
+            }
+        }
+        completed.put(key, new CompletedOperation(
+            playerIdentity, operationType, value, completedAtNanos, resultBytes));
+        cachedResultBytes += resultBytes;
+    }
+
+    private void finishPending(CacheKey key, PendingOperation operation) {
+        if (pending.remove(key, operation)) {
+            if (operation.reserved) {
+                reservedResultBytes -= operation.reservedBytes;
+                operation.reserved = false;
+            }
+            operation.complete();
+        }
+    }
+
+    private void abortPending(CacheKey key, PendingOperation operation) {
+        synchronized (lock) {
+            finishPending(key, operation);
         }
     }
 
@@ -128,10 +338,26 @@ public final class OperationDeduplicator implements AutoCloseable {
             }
             state.closed = true;
             sessions.remove(state.connectionSessionId, state);
-            Iterator<CacheKey> entries = completed.keySet().iterator();
+            Iterator<Map.Entry<CacheKey, CompletedOperation>> entries = completed.entrySet().iterator();
             while (entries.hasNext()) {
-                if (entries.next().session == state) {
+                Map.Entry<CacheKey, CompletedOperation> entry = entries.next();
+                if (entry.getKey().session == state) {
+                    CompletedOperation operation = entry.getValue();
+                    releaseResultBytes(operation);
                     entries.remove();
+                }
+            }
+            Iterator<Map.Entry<CacheKey, PendingOperation>> pendingEntries = pending.entrySet().iterator();
+            while (pendingEntries.hasNext()) {
+                Map.Entry<CacheKey, PendingOperation> entry = pendingEntries.next();
+                if (entry.getKey().session == state) {
+                    PendingOperation operation = entry.getValue();
+                    if (operation.reserved) {
+                        reservedResultBytes -= operation.reservedBytes;
+                        operation.reserved = false;
+                    }
+                    operation.complete();
+                    pendingEntries.remove();
                 }
             }
         }
@@ -149,6 +375,7 @@ public final class OperationDeduplicator implements AutoCloseable {
         while (entries.hasNext()) {
             CompletedOperation operation = entries.next().getValue();
             if (hasElapsed(nowNanos, operation.completedAtNanos)) {
+                releaseResultBytes(operation);
                 entries.remove();
                 expired++;
             }
@@ -161,21 +388,23 @@ public final class OperationDeduplicator implements AutoCloseable {
         return elapsed < 0L || elapsed >= limits.expiryNanos();
     }
 
-    private void trimToLimit() {
-        while (completed.size() > limits.maxEntries()) {
-            completed.remove(completed.keySet().iterator().next());
-        }
+    private void releaseResultBytes(CompletedOperation operation) {
+        cachedResultBytes -= operation.resultBytes;
+    }
+
+    private static long defaultResultBytes(Object value) {
+        return value instanceof byte[] ? ((byte[]) value).length : 0L;
     }
 
     private void ensureOpen() {
         if (closed) {
-            throw new IllegalStateException("operation deduplicator is closed");
+            throw new ClosedException("operation deduplicator is closed");
         }
     }
 
     private static void ensureSessionOpen(SessionState state) {
         if (state.closed) {
-            throw new IllegalStateException("operation session is closed");
+            throw new ClosedException("operation session is closed");
         }
     }
 
@@ -205,23 +434,83 @@ public final class OperationDeduplicator implements AutoCloseable {
         private final String operationType;
         private final Object value;
         private final long completedAtNanos;
+        private final long resultBytes;
 
         private CompletedOperation(
             PlayerIdentity playerIdentity,
             String operationType,
             Object value,
-            long completedAtNanos
+            long completedAtNanos,
+            long resultBytes
         ) {
             this.playerIdentity = playerIdentity;
             this.operationType = operationType;
             this.value = value;
             this.completedAtNanos = completedAtNanos;
+            this.resultBytes = resultBytes;
+        }
+    }
+
+    private static final class Reservation {
+        private final boolean available;
+
+        private Reservation(boolean available) {
+            this.available = available;
+        }
+
+        private static Reservation unavailable() {
+            return new Reservation(false);
+        }
+
+        private static Reservation available() {
+            return new Reservation(true);
+        }
+    }
+
+    private static final class PendingOperation {
+        private final Thread owner;
+        private final CountDownLatch completed = new CountDownLatch(1);
+        private long reservedBytes;
+        private boolean reserved;
+
+        private PendingOperation(Thread owner) {
+            this.owner = owner;
+        }
+
+        private void await() throws InterruptedException {
+            completed.await();
+        }
+
+        private void complete() {
+            completed.countDown();
+        }
+    }
+
+    static final class ClosedException extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+
+        private ClosedException(String message) {
+            super(message);
         }
     }
 
     @FunctionalInterface
     public interface OperationMutation<T> {
         T commit() throws Exception;
+    }
+
+    @FunctionalInterface
+    public interface ResultSizer<T> {
+        long bytes(T value);
+
+        /**
+         * Returns the maximum result size guaranteed before business code is entered. A plain
+         * lambda uses the configured per-cache maximum as a conservative bound; callers can use
+         * the overload that accepts an explicit upper bound for tighter admission.
+         */
+        default long upperBound() {
+            return Long.MAX_VALUE;
+        }
     }
 
     public final class Session implements AutoCloseable {
@@ -255,6 +544,41 @@ public final class OperationDeduplicator implements AutoCloseable {
                 state, operationId, operationType, nowNanos, mutation);
         }
 
+        public <T> Result<T> execute(
+            String operationId,
+            String operationType,
+            long nowNanos,
+            long resultBytesUpperBound,
+            OperationMutation<T> mutation
+        ) throws Exception {
+            return OperationDeduplicator.this.execute(
+                state, operationId, operationType, nowNanos, resultBytesUpperBound, mutation);
+        }
+
+        public <T> Result<T> execute(
+            String operationId,
+            String operationType,
+            long nowNanos,
+            OperationMutation<T> mutation,
+            ResultSizer<? super T> resultSizer
+        ) throws Exception {
+            return OperationDeduplicator.this.execute(
+                state, operationId, operationType, nowNanos, mutation, resultSizer);
+        }
+
+        public <T> Result<T> execute(
+            String operationId,
+            String operationType,
+            long nowNanos,
+            long resultBytesUpperBound,
+            OperationMutation<T> mutation,
+            ResultSizer<? super T> resultSizer
+        ) throws Exception {
+            return OperationDeduplicator.this.execute(
+                state, operationId, operationType, nowNanos, resultBytesUpperBound,
+                mutation, resultSizer);
+        }
+
         public void disconnect() {
             close();
         }
@@ -273,7 +597,9 @@ public final class OperationDeduplicator implements AutoCloseable {
 
     public enum RejectionReason {
         NONE,
-        OPERATION_ID_OWNERSHIP_CONFLICT
+        OPERATION_ID_OWNERSHIP_CONFLICT,
+        RESULT_BYTE_BUDGET_EXCEEDED,
+        OPERATION_IN_PROGRESS
     }
 
     public record Result<T>(Outcome outcome, RejectionReason rejectionReason, Optional<T> value) {

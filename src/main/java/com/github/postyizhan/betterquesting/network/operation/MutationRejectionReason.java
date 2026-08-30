@@ -3,10 +3,11 @@ package com.github.postyizhan.betterquesting.network.operation;
 /**
  * Why a client-to-server mutation request was refused.
  *
- * <p>Every value except {@link #NONE} means no handler side effect was committed and nothing was
- * written to the deduplication cache. {@link #HANDLER_FAILED} differs only in how far execution
- * got: the handler was entered but threw, so {@link OperationDeduplicator} left the cache untouched
- * and the same operation ID may be retried.</p>
+ * <p>Every refusal leaves the deduplication cache untouched. Validation refusals happen before the
+ * handler is entered. {@link #HANDLER_FAILED} means the handler was entered but threw or returned an
+ * invalid response; {@link #RESULT_BYTE_BUDGET_EXCEEDED} means the preflight result-size bound could
+ * not fit in the aggregate cache budget, so the handler was not entered. Both leave the operation ID
+ * unreserved so a retry remains possible.</p>
  *
  * <p>This is a top-level enum rather than a nested one because it is shared by the wire value type
  * ({@link MutationResult}), the codec, and the dispatcher. Nesting it in the dispatcher would make
@@ -40,5 +41,7 @@ public enum MutationRejectionReason {
     /** The handler threw. Nothing was cached; the operation ID may be retried. */
     HANDLER_FAILED,
     /** The session or the deduplicator was closed. */
-    CLOSED
+    CLOSED,
+    /** The preflight result-size bound could not fit in the deduplicator's total byte budget. */
+    RESULT_BYTE_BUDGET_EXCEEDED
 }

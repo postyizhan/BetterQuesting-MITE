@@ -92,9 +92,26 @@ class MutationCodecTest {
     @Test
     void unknownWireVersionIsRefused() {
         byte[] frame = MutationCodec.encodeRequest(request());
-        frame[VERSION_OFFSET] = 2;
+        frame[VERSION_OFFSET] = (byte) (MutationProtocol.MUTATION_WIRE_VERSION + 1);
 
         assertTrue(MutationCodec.decodeRequest(frame).isEmpty());
+    }
+
+    @Test
+    void mutationWireVersionBumpedAndLegacyFramesAreRefused() {
+        byte[] requestFrame = MutationCodec.encodeRequest(request());
+        byte[] resultFrame = MutationCodec.encodeResult(
+            MutationResult.executed(TOKEN, OPERATION_ID, new byte[] {1}));
+
+        assertEquals(MutationProtocol.MUTATION_WIRE_VERSION,
+            Byte.toUnsignedInt(requestFrame[VERSION_OFFSET]));
+        assertEquals(MutationProtocol.MUTATION_WIRE_VERSION,
+            Byte.toUnsignedInt(resultFrame[VERSION_OFFSET]));
+
+        requestFrame[VERSION_OFFSET] = 1;
+        resultFrame[VERSION_OFFSET] = 1;
+        assertTrue(MutationCodec.decodeRequest(requestFrame).isEmpty());
+        assertTrue(MutationCodec.decodeResult(resultFrame).isEmpty());
     }
 
     @Test

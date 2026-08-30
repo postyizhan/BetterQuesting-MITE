@@ -8,13 +8,14 @@ import com.github.postyizhan.betterquesting.network.PacketLimits;
  * <p>Payload bounds are derived from {@link PacketLimits#MAX_ENVELOPE_BYTES} rather than written as
  * literals, so a change to the envelope bound cannot silently leave a frame unable to fit.</p>
  *
- * <p>Request and result payloads have <em>different</em> bounds on purpose.
- * {@link OperationDeduplicator} caps the cache by entry <em>count</em> only and has no byte budget,
- * so the cached value size is what actually bounds retained memory: worst case is
- * {@code MAX_CACHED_OPERATIONS * MAX_RESULT_PAYLOAD_BYTES}. Requests may be large because they are
- * not retained; results are kept until expiry, so they are held to a much smaller bound.</p>
+ * <p>Request and result payloads have <em>different</em> bounds on purpose. Requests may be large
+ * because they are not retained; results are kept until expiry, so they are held to a much smaller
+ * per-result and total cache bound.</p>
  */
 public final class MutationProtocol {
+    /** Mutation frame wire version. Bump when enum ordinals or frame semantics change. */
+    public static final int MUTATION_WIRE_VERSION = 2;
+
     /** Operation IDs and types are ASCII, so byte length equals character length. */
 
     public static final int MAX_OPERATION_ID_BYTES = 64;
@@ -37,17 +38,18 @@ public final class MutationProtocol {
      */
     public static final int MAX_RESULT_PAYLOAD_BYTES = 4096;
 
-    /**
-     * Cache bound shared by every connection on this server: {@link OperationDeduplicator} keeps one
-     * global map, so this is not a per-player budget. Worst-case retained payload bytes are
-     * {@code 1024 * 4096} = 4 MiB.
-     */
+    /** Cache entry bound shared by every connection on this server, not a per-player budget. */
     public static final int MAX_CACHED_OPERATIONS = 1024;
+
+    /** Total result bytes retained by the shared deduplication cache. */
+    public static final long MAX_CACHED_RESULT_BYTES =
+        MAX_CACHED_OPERATIONS * (long) MAX_RESULT_PAYLOAD_BYTES;
 
     public static final long OPERATION_EXPIRY_NANOS = 300_000_000_000L;
 
     public static final OperationDeduplicationLimits DEDUPLICATION_LIMITS =
-        new OperationDeduplicationLimits(MAX_CACHED_OPERATIONS, OPERATION_EXPIRY_NANOS);
+        new OperationDeduplicationLimits(
+            MAX_CACHED_OPERATIONS, OPERATION_EXPIRY_NANOS, MAX_CACHED_RESULT_BYTES);
 
     private MutationProtocol() {
     }
