@@ -18,15 +18,15 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 78 | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat: 为拒绝请求加入有界限频记录` | `git log -1 --format=%s` |
+| 提交数 | 79 | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat: 同步全局任务定义登录快照` | `git log -1 --format=%s` |
 | 分支与远端 | `main`，与 `origin/main` 同步前需 push | `git status -sb; git log origin/main..HEAD --oneline \| wc -l` |
-| 工作树 | 干净 | `git status --porcelain` |
-| 主源码 | 191 个文件 / 23542 行 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 95 个文件 / 22365 行（其中 91 个含测试方法，4 个是 fixture/oracle 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1215 个测试，0 failure、0 error、3 skipped**，91 个测试类 | 见 §3 |
+| 工作树 | 本批未提交；受保护的 `gradlew` mode-only 变更仍保留 | `git status --porcelain` |
+| 主源码 | 196 个文件 / 24969 行 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 100 个文件 / 23437 行（其中 95 个含测试方法，5 个是 fixture/oracle 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1241 个测试，0 failure、0 error、0 skipped**，96 个测试类 | `./gradlew test --rerun-tasks --console=plain` 后汇总 XML；本次完整 test 已由主 Agent 重跑并读取 XML；clean 变体曾在依赖缓存未恢复时失败，依赖恢复后基线 clean test 已通过 |
 
-- 3 个 skipped 全部是符号链接拒绝路径（`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，`QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`）。Windows 无权限创建符号链接故自动跳过，**这意味着 symlink/reparse 拒绝逻辑在 Windows 上没有任何测试覆盖**，只有在能建 symlink 的平台上跑才算验证过。不要把它们当成已验证。
+- Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。本次 macOS 基线为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
 - `FishModLoader/` 是本地克隆的参考仓库，已进 `.gitignore`；构建实际用 Maven 坐标 `FishModLoader:3.4.2`，不引用该目录。
 - 不要把具体易变化的 HEAD hash 写入交接文档，提交信息可以记录。
 
@@ -219,7 +219,7 @@ codex 会把被审代码发送到 `~/.codex/config.toml` 里配置的 provider�
 
 ## 3. 当前状态
 
-最近一次实测基线（HEAD = `feat: 为拒绝请求加入有界限频记录`）：**91 个测试类、1215 个测试，0 failure、0 error、3 skipped**。3 个 skipped 的成因与影响见「当前真实基线」。
+最近一次实测基线（HEAD = `feat: 同步全局任务定义登录快照`，本批未提交）：**96 个测试类、1241 个测试，0 failure、0 error、0 skipped**。本次完整 `test --rerun-tasks` 已由主 Agent 重跑全部 XML 并读取结果；此前 `clean test` 仅因依赖缓存缺失失败，恢复 `1.6.4-MITE.jar` 后基线 clean test 已通过。
 
 取数方式固定为下面两条命令，**不要用 Gradle 退出码或 `BUILD SUCCESSFUL` 当证据**——本项目已出现过全部 task `UP-TO-DATE` 的缓存命中，那种"成功"对当前代码状态零信息量：
 
@@ -650,7 +650,7 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 
 - **`OperationDeduplicator` 已接线**（第 7 项），但它**只有条数上限、没有字节上限**，缓存内存靠 `MAX_RESULT_PAYLOAD_BYTES` 间接约束。若将来放大响应上限，必须同时给去重器加字节预算。
 - **无真实业务 mutation handler**，生产注册表为空、权限为 `DENY_ALL`。plan.md 第 8 项（编辑/领奖/队伍/提交）未开始。
-- **载荷无字段白名单**。框架只保证大小与信封完整性，不解释语义。§8 明确「大小受限的 NBT 仍可携带服务端不该接受的字段」，所以第一个真实 handler 落地时必须同时建白名单。**这是阶段 4 剩余的主要工作项**（第 5 项余下部分）。
+- **NBT 字段白名单 seam 已落地（本批）**：`network/NbtFieldAllowlist` 是服务端构造的闭集 schema，复用 `BoundedNbtWireCodec`/`NbtBounds` 做有界、完整、 detached 解码，再拒绝未知字段、类型/必填错误、重复或冲突字段、保留的客户端身份/权限字段以及语义谓词失败；`network/operation/NbtMutationPayloadHandler` 在业务 delegate 前执行准入，拒绝时不会进入 delegate，也不会让 dispatcher 的 operation cache 发布结果。生产仍注册零业务 handler，权限仍为 `DENY_ALL`；这只是可复用的第一个 NBT C2S handler 接缝，不是假定已有业务 schema。
 - **限频的默认参数未经真实负载调优**：per-key 3/10s、全局 30/10s、跟踪键 256 是工程判断值，没有真实服务器数据支撑。若日志仍嫌吵或嫌少，先调这三个常量而不要改结构。
 - **客户端侧线程语义未完全闭合**：本批已用 RIC 源码排除「RIC 自身切线程」的可能（两侧 mixin 都是 `@At("RETURN")` 同步调 `apply`），但 MITE `NetClientHandler` 排空点所在线程仍需 javap 确认。
 - **channel 名发送侧长度上限未验证**：只确认了 RIC 把接收侧 `readString` 上限放宽到 32767。
@@ -664,7 +664,7 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 2. **跑 codex 烟测**（§2），确认异源审核通路可用，命令必须带 `< /dev/null`。同时 `cat ~/.codex/config.toml` 核对 provider 是否仍是 §2 记录的那个——换了就要重新向用户取外发授权。通路坏了先告知用户，不要静默跳过审核。
 3. ~~**阶段 4 第 7 项：把 `OperationDeduplicator` 接到第一个 C2S mutation handler。**~~ 已完成，见 §4.4「C2S 变更框架」。生产仍是零业务 handler + `DENY_ALL`，这是 plan.md 验收第 3 条的有意范围，**不要**顺手实现真实编辑或领奖（那是阶段 7/9）。
 4. ~~**阶段 4 第 9 项：拒绝请求限频记录。**~~ 已完成，见 §4.4「拒绝请求限频记录」。默认参数（per-key 3/10s、全局 30/10s、跟踪键 256）是工程判断值未经真实负载调优，嫌吵或嫌少就调这三个常量，不要改结构。
-5. **阶段 4 第 5 项余下部分：NBT 字段白名单。** 这是阶段 4 剩下的主要工作。复用已有的 `NbtBounds` / `BoundedNbtWireCodec`，不要新写一套上限体系。注意 §8：大小受限的 NBT 仍可携带服务端不该接受的字段，所以第一个吃 NBT 载荷的真实 handler 必须同时带白名单；当前 mutation 载荷是不透明字节，框架不解释语义。
+5. ~~**阶段 4 第 5 项余下部分：NBT 字段白名单。**~~ 已建立可复用的 server-authored `NbtFieldAllowlist` + `NbtMutationPayloadHandler` seam（本批）；生产仍无业务 handler，后续真实 mutation 必须提供其明确 schema，不能把本 seam 当作业务实现。
 6. **闭合客户端线程假设**：本批已用 RIC 源码排除 RIC 自身切线程（见 `docs/platform-probes.md`「RustedIronCore 源码级事实」），**只剩**用 `javap` 确认 MITE `NetClientHandler` 排空点所在线程，结论写回 `docs/platform-probes.md`。
 7. **`QuestCache` 与 `IQuestSettings.canUserEdit`**（§4.3 第 9 项）。两者阻塞阶段 5 GUI 与阶段 7 权限，越晚做越贵。`canUserEdit` 现在还多了一个下游：mutation 的 `MutationPermissionPolicy` 生产实现是 `DENY_ALL` 占位，等它落地才能替换。
 
