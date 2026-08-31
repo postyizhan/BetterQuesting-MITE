@@ -34,8 +34,44 @@ public final class CanvasModel {
         return detached.isEmpty() ? EMPTY : new CanvasModel(detached);
     }
 
+    /** Composes immutable models in their supplied order. */
+    public static CanvasModel compose(CanvasModel... models) {
+        return CanvasCommandComposition.compose(models).model();
+    }
+
+    /** Composes immutable models in their supplied order. */
+    public static CanvasModel compose(List<? extends CanvasModel> models) {
+        return CanvasCommandComposition.compose(models).model();
+    }
+
+    public static CanvasModel composeAndClip(CanvasRect clip, CanvasModel... models) {
+        return CanvasCommandComposition.composeAndClip(clip, models).model();
+    }
+
     public List<CanvasCommand> commands() {
         return commands;
+    }
+
+    /** Returns a new model containing only commands visible in a positive-area clip. */
+    public CanvasModel clippedTo(CanvasRect clip) {
+        return CanvasCommandComposition.of(this).clippedTo(clip).model();
+    }
+
+    public CanvasModel clip(CanvasRect clip) {
+        return clippedTo(clip);
+    }
+
+    public CanvasModel filter(CanvasRect clip) {
+        return clippedTo(clip);
+    }
+
+    /** Returns a new model filtered after applying a content-to-screen transform. */
+    public CanvasModel clippedTo(CanvasRect clip, CanvasScrollTransform transform) {
+        return CanvasCommandComposition.of(this).clippedTo(clip, transform).model();
+    }
+
+    public CanvasModel clippedTo(CanvasScrollTransform transform, CanvasRect clip) {
+        return clippedTo(clip, transform);
     }
 
     public Builder toBuilder() {
