@@ -204,3 +204,278 @@ BQ 主动把可派生身份的输入收窄为 `[A-Za-z0-9_]{1,16}`。其中 1 �
 - 发布元数据为 `environment: "*"`，main entrypoint `fi.dy.masa.malilib.ManyLib` 会加载 `ManyLibConfig`。
 - `manylib.mixins.json` 是 `required: true`，列出的 7 个目标全部为客户端 GUI/Minecraft 类：`GuiIngameMenu`、`GuiIngame`、`GuiMainMenu`、`GuiScreen`、`GuiTextField`、`Minecraft`、`SlotCreativeInventory`。
 - 这些静态证据构成显著风险，但本次 `runServer` 已实际选择并准备 ManyLib 的 7 个 required mixin，随后专服成功到达 `Done`；因此当前 FML merged-jar 开发运行方式下已证明能够加载到明确阶段。尚未验证生产发布组合、正常停止以及无开发 merged client classes 的严格服务端分发环境，发布门槛仍未完全关闭。工程按产品要求固定接入独立 2.3.1 并声明 `many-lib >=2.3.1`；没有复制源码，也没有无 ManyLib 降级路径。
+
+## 2026-09-01 阶段五绘制 API 探针（只读字节码取证）
+
+本节只回答一个问题：将来在 1.6.4-MITE 上实现 `client/gui/CanvasDrawTarget` 的四个操作（`beginClip`/`endClip`/`fillRectangle`/`drawText`）时，真实可用的 API 面是什么。**本批没有写任何绘制代码，没有跑 `runClient`，没有观察过一帧画面。** 每条断言后面都附了产生它的 `javap` 命令，可直接重跑；靠推理得出的和仍需运行时确认的都单独标注。
+
+### 探针基线与 jar 定位
+
+按硬规则第 3 条不手打路径（hash 段随构建变化）：
+
+```sh
+JAR=$(find ~/.gradle/caches/fml-loom/minecraftMaven -name '*.jar' | grep intermediate | grep -v intermediary | head -1)
+```
+
+本次解析到：
+
+```text
+~/.gradle/caches/fml-loom/minecraftMaven/net/minecraft/minecraft-merged-empty-intermediate/
+  1.6.4-MITE-loom.mappings.1_6_4_MITE.layered+hash.1350036330-v2/
+  minecraft-merged-empty-intermediate-1.6.4-MITE-loom.mappings.1_6_4_MITE.layered+hash.1350036330-v2.jar
+```
+
+sha256 `996d7006ff132b099c33032e54bc499ac1a62c483cf9f9d92256dfde26621cf5`，1868 个 class，mtime 2026-08-26 14:55。
+
+两点定位陷阱，下次别再踩：
+
+- **`grep -v intermediary` 是必须的。** 同级目录下 `minecraft-merged-empty-intermediate-intermediary-...jar` 名字里也含 `intermediate`，但它是 intermediary（混淆名）产物：`unzip -l` 里 `net/minecraft/Gui.class`、`FontRenderer.class` 等**零命中**，javap 无从下手。
+- **本文 §「证据基线」记的 `minecraft-merged-676ab05589` 路径已失效**（`docs/handoff.md:461` 已就此提醒过）。现在主仓库工作树里是 `minecraft-merged-0687817424`，且有两个 hash 变体（`1350036330-v2` 2026-08-26、`153736656-v2` 2026-08-15）。三个已命名映射 jar 的 sha256 互不相同。本批取 fml-loom 的 intermediate 产物（硬规则第 3 条指定的那个），它与主仓库的 `1350036330-v2` 同属最新一次构建。
+
+### 方法学：零命中结论必须带正对照
+
+判断「某 API 全 jar 未被使用」时，本批按类文件常量池的 UTF-8 方法名搜索，并在**同一条命令里**跑已知会命中的对照项，否则零命中无法区分「真的没有」和「手法失效」——这正是硬规则第 3 条警告过的坑：
+
+```sh
+D=$(mktemp -d /tmp/mcprobe.XXXXXX); unzip -q "$JAR" -d "$D"
+grep -rl 'glBlendFunc' "$D/net/minecraft" | head -5    # 正对照
+grep -rl 'glEnable'    "$D/net/minecraft" | wc -l      # 正对照
+grep -rl 'glScissor'   "$D" | wc -l                    # 待证项
+```
+
+结果：`glBlendFunc` 命中 `RenderCreeper`、`GuiMainMenu`、`EntityRenderer`、`RenderLightningBolt`、`EffectRenderer` 等；`glEnable` 命中 **71** 个类；`glScissor` 命中 **0**。正对照成立，故零命中是事实而非工具失效。
+
+### 1. 矩形填充：`Gui.drawRect` 是 public static，且参数是两个角点
+
+```sh
+javap -p -s -classpath "$JAR" net.minecraft.Gui
+javap -p -c -classpath "$JAR" net.minecraft.Gui        # 颜色分解与 GL 状态
+javap -p -classpath "$JAR" net.minecraft.GuiScreen     # 继承链
+```
+
+| 项 | 事实 |
+|---|---|
+| owner | `net/minecraft/Gui` |
+| 名称 | `drawRect` |
+| descriptor | `(IIIII)V` |
+| access | `public static` |
+| 继承链 | `GuiScreen extends Gui`，`GuiScreen` 自身不覆写 `drawRect` |
+
+因为是 `static`，platform 层的实现**不必**继承 `GuiScreen` 就能调用；`GuiScreenCanvasAdapter` 作为 `GuiScreen` 子类则本来就继承得到。同类中另外两个可选项：`drawGradientRect(IIIIII)V` 是 `protected`（需实例，故必须在 `Gui` 子类里），`drawHorizontalLine(IIII)V` / `drawVerticalLine(IIII)V` 也是 `protected`。
+
+**参数语义与 `CanvasDrawTarget` 不一致，必须换算。** `drawRect` 收的是 `(x1, y1, x2, y2, argb)` 两个角点，不是 `(x, y, width, height, argb)`。字节码开头即两段条件交换（`iload_0; iload_2; if_icmpge 13` 与 `iload_1; iload_3; if_icmpge 26`），因此**传入顺序不影响覆盖区域**——它内部先归一化。所以 `fillRectangle(x,y,w,h,argb)` 映射为 `drawRect(x, y, x+w, y+h, argb)`。
+
+**颜色恰好是打包 ARGB，主题常量可直接搬。** 字节码分解为 `alpha=(c>>>24)&255`（`bipush 24; ishr; sipush 255; iand`）、`red=(c>>16)&255`、`green=(c>>8)&255`、`blue=c&255`，各自 `/255.0f`，随后 `glColor4f(red, green, blue, alpha)`（局部变量读取顺序 7→8→9→6）。与 `CanvasDrawTarget` 的 javadoc 所述打包方式一致。
+
+**alpha 真的生效。** 方法内 `glEnable(3042 /*GL_BLEND*/)`、`glDisable(3553 /*GL_TEXTURE_2D*/)`、`glBlendFunc(770 /*GL_SRC_ALPHA*/, 771 /*GL_ONE_MINUS_SRC_ALPHA*/)`。故全透明色画不出可见像素，符合接口「alpha 透传、如何混合由实现决定」的措辞。
+
+**两条会咬人的副作用：**
+
+- **GL 状态出入不对称。** 结尾无条件 `glEnable(3553)` + `glDisable(3042)`，**不保存也不恢复**进入时的状态。连续多次填充没问题，但它会把调用方已开的 blend 关掉。这会不会影响紧随其后的文本/物品绘制，**字节码只能证明状态被改写，改写后的视觉后果未观察**。
+- **`drawRect` 忽略 `Gui.zLevel`，恒在 z=0 绘制。** 四个 `addVertex` 的第三参都是 `dconst_0`。对照 `drawTexturedModalRect` 在同一个类里三处 `getfield zLevel`（`Gui` 内共 16 处 `Field zLevel` 引用）。所以将来若要用 zLevel 做层叠，`drawRect` 帮不上，得改走 Tessellator（见第 5 项）。
+
+**推理（非字节码直证）**：顶点为 `(x1,y2) (x2,y2) (x2,y1) (x1,y1)`，在 GUI 正交投影下对应像素区间 `[x1,x2) × [y1,y2)`，与 `CanvasDrawTarget#fillRectangle` 承诺的半开区间吻合。**「恰好半开、缩放下无半像素缝」属像素级性质，字节码不能证明，须运行时目视确认。**
+
+### 2. 文本：三个 `drawString` 重载，alpha 语义与填充**不一致**
+
+```sh
+javap -p -s -classpath "$JAR" net.minecraft.FontRenderer
+javap -p -c -classpath "$JAR" net.minecraft.FontRenderer    # renderString 的颜色处理
+```
+
+owner 一律 `net/minecraft/FontRenderer`，全部 `public`，**返回 `int` 而非 `void`**：
+
+| 名称 | descriptor | 说明 |
+|---|---|---|
+| `drawString` | `(Ljava/lang/String;III)I` | `(text, x, y, argb)`，无阴影 |
+| `drawString` | `(Ljava/lang/String;IIIZ)I` | 第 5 参是 `dropShadow` |
+| `drawStringWithShadow` | `(Ljava/lang/String;III)I` | 等价于上一个传 `true` |
+| `getStringWidth` | `(Ljava/lang/String;)I` | 量字形宽度 |
+| `FONT_HEIGHT` | 字段 `I`，`public` **实例**字段（非 static） | 行高 |
+
+三者都委派到 `private int renderString(Ljava/lang/String;IIIZ)I`。**返回值是渲染后的笔位 x（`getfield posX; f2i; ireturn`），不是字符串宽度**；要宽度用 `getStringWidth`。上游也忽略该返回值。
+
+**BLOCKER 级语义差异——低 alpha 被强制为不透明。** `renderString` 开头：
+
+```text
+iload 4; ldc_w -67108864 (0xFC000000); iand; ifne 23
+iload 4; ldc_w -16777216 (0xFF000000); ior; istore 4
+```
+
+即 `if ((argb & 0xFC000000) == 0) argb |= 0xFF000000;`。0xFC000000 只覆盖 alpha 的**高 6 位**，所以 **alpha ∈ [0,3] 全部被改写成 255**。后果是同一个 `argb`：`fillRectangle` 画出不可见矩形，`drawText` 画出**完全不透明**的字。
+
+`CanvasDrawTarget` 的措辞（「alpha 透传、如何混合由实现决定」）容得下这个差异，但实现者必须知道两条路径不对称。若将来要求一致，实现需**显式丢弃 alpha < 4 的文本命令**——那是后续设计决定，本批不做。
+
+**通道字段名 green/blue 互换，但最终送进 GL 的顺序是对的——不要「修正」它。** 字节码：`(c>>16)&255 → putfield red`、`(c>>8)&255 → putfield **blue**`、`c&255 → putfield **green**`、`(c>>>24)&255 → putfield alpha`；随后 `glColor4f` 依次读 `red, blue, green, alpha`。两处错位相消，实际送入 GL 的是 `(位16-23, 位8-15, 位0-7, 位24-31)` = 正确的 ARGB。这是 vanilla/MCP 沿用已久的命名错位，属硬规则第 14 条「不要顺手改回去」的同类情形。
+
+**阴影色**：`dropShadow` 为真时 `argb = (argb & 0x00FCFCFC) >> 2 | (argb & 0xFF000000)`（`ldc_w 16579836` = 0xFCFCFC），即 RGB 降到约 1/4 亮度、alpha 保留；`drawString(...,Z)` 先在 `(x+1, y+1)` 渲染阴影再在 `(x, y)` 渲染正文，返回两次笔位的 `Math.max`。
+
+两条超出 `CanvasDrawTarget` 当前需求但已核实、值得记的：`unicodeFlag` 是 `private boolean`，配 `public void setUnicodeFlag(Z)V` / `public boolean getUnicodeFlag()Z`；`bidiFlag` 为真时 `drawString` 先走 `private bidiReorder(Ljava/lang/String;)Ljava/lang/String;` 重排。
+
+### 3. 取得 `FontRenderer`：两条路径，都不需要 access widener
+
+```sh
+javap -p -s -classpath "$JAR" net.minecraft.GuiScreen
+javap -p -s -classpath "$JAR" net.minecraft.Minecraft
+javap -p -c -classpath "$JAR" net.minecraft.GuiScreen     # setWorldAndResolution
+```
+
+| owner | 成员 | descriptor | access |
+|---|---|---|---|
+| `net/minecraft/GuiScreen` | `fontRenderer` | `Lnet/minecraft/FontRenderer;` | `protected` |
+| `net/minecraft/GuiScreen` | `mc` | `Lnet/minecraft/Minecraft;` | `protected` |
+| `net/minecraft/GuiScreen` | `width` / `height` | `I` | `public` |
+| `net/minecraft/Minecraft` | `fontRenderer` | `Lnet/minecraft/FontRenderer;` | `public`（实例字段） |
+| `net/minecraft/Minecraft` | `getMinecraft()` | `()Lnet/minecraft/Minecraft;` | `public static` |
+| `net/minecraft/Minecraft` | `theMinecraft` | `Lnet/minecraft/Minecraft;` | `public static` |
+| `net/minecraft/Minecraft` | `displayWidth` / `displayHeight` | `I` | `public` |
+| `net/minecraft/Minecraft` | `gameSettings` | `Lnet/minecraft/GameSettings;` | `public` |
+
+选哪条取决于实现类落在哪：`GuiScreen` 子类内部直接用 `protected fontRenderer`；独立的 platform 类则走全 public 的 `Minecraft.getMinecraft().fontRenderer`。**两条都无需新增 access widener 项**（对照本文 §Access Widener 状态：目前只开了 `SaveHandler.getWorldDirectory`）。
+
+`GuiScreen.fontRenderer` 的来源已核实：`setWorldAndResolution(Lnet/minecraft/Minecraft;II)V` 内 `fontRenderer = mc.fontRenderer`，同时 `width = arg1`、`height = arg2`。
+
+**坐标空间因此闭合到 `CanvasDrawTarget` 的契约上。** `Minecraft.displayGuiScreen` 的字节码链：`new ScaledResolution(gameSettings, displayWidth, displayHeight)` → `getScaledWidth()` / `getScaledHeight()` → `GuiScreen.setWorldAndResolution(this, scaledW, scaledH)`。所以 `GuiScreen.width/height` **就是 scaled GUI 空间**的尺寸，与 `CanvasDrawTarget` 声明的「platform 的 scaled GUI 空间、y 向下、原点屏幕左上」一致。
+
+### 4. 裁剪：BLOCKER —— MITE 全 jar 无任何 scissor 设施，必须自建
+
+**证据（含正对照，见上文「方法学」）：`glScissor` 在整个 mapped jar 中 0 命中。** 唯一名字相关的两个类与 2D 无关：
+
+```sh
+javap -p -s -classpath "$JAR" net.minecraft.ClippingHelper net.minecraft.ClippingHelperImpl
+```
+
+`ClippingHelper` 的字段是 `frustum[][]`、`projectionMatrix[]`、`modelviewMatrix[]`、`clippingMatrix[]` 及 `frustum_0_0`…—— 是**视锥剔除**（frustum culling），不是 GUI 裁剪。
+
+**结论：没有可复用的平台 helper。`beginClip`/`endClip` 必须自己实现 GL scissor 并自带嵌套栈**——这与 `CanvasDrawTarget#endClip` javadoc 要求的「恢复外层 scope 而不是直接关掉裁剪」正好对应。以下逐项确认自建所需的每块料都在。
+
+**GL 侧**（LWJGL，非游戏 jar）：
+
+```sh
+GL2=$(find ~/.gradle/caches/modules-2/files-2.1/org.lwjgl.lwjgl/lwjgl -name 'lwjgl-2*.jar' | grep -v sources | grep -v natives | head -1)
+javap -p -s -classpath "$GL2" org.lwjgl.opengl.GL11 | grep -A2 -E 'glScissor|glGetFloat|glEnable\(|glDisable\('
+javap -constants -classpath "$GL2" org.lwjgl.opengl.GL11 | grep -E 'GL_SCISSOR_TEST|GL_SCISSOR_BOX|GL_MODELVIEW_MATRIX'
+```
+
+`glScissor(IIII)V`、`glEnable(I)V`、`glDisable(I)V`、`glGetFloat(ILjava/nio/FloatBuffer;)V` 全为 `public static`；常量 `GL_SCISSOR_TEST=3089`、`GL_SCISSOR_BOX=3088`、`GL_MODELVIEW_MATRIX=2982`。2.9.1-nightly 与 2.9.4-nightly 两份缓存 jar 上结果一致。
+
+**缩放侧**：`net/minecraft/ScaledResolution`，全 `public`：
+
+```sh
+javap -p -s -classpath "$JAR" net.minecraft.ScaledResolution
+javap -p -c -classpath "$JAR" net.minecraft.ScaledResolution     # scaleFactor 算法
+```
+
+| 成员 | descriptor |
+|---|---|
+| 构造器 | `(Lnet/minecraft/GameSettings;II)V` |
+| `getScaledWidth` / `getScaledHeight` | `()I` |
+| `getScaledWidth_double` / `getScaledHeight_double` | `()D` |
+| `getScaleFactor` | `()I` |
+
+**构造器首参是 `GameSettings`，不是 `Minecraft`**（1.7.10 是 `Minecraft`）——这是上游代码不能逐字复用的第一处，见第 6 项。
+
+`scaleFactor` 算法（字节码逐句）：置 1 → 读 `GameSettings.guiScale`（`public int`），为 0（auto）则当作 1000 → `while (scaleFactor < guiScale && scaledWidth/(scaleFactor+1) >= 320 && scaledHeight/(scaleFactor+1) >= 240) scaleFactor++` → `scaledWidthD = scaledWidth/scaleFactor`，再 `MathHelper.ceiling_double_int` 回写 `scaledWidth`/`scaledHeight`。
+
+**MITE 没有 unicode 修正分支**：构造器在两次 ceiling 后即 `return`（1.7.10 有 `if (mc.isUnicode() && scaleFactor % 2 != 0 && scaleFactor != 1) scaleFactor--`）。且 `javap -p net.minecraft.Minecraft | grep -ic isUnicode` = **0**，`Minecraft` 根本没有 `isUnicode()`。移植 scissor 算术时**不要**照搬那一步。
+
+**运行时链接的是 LWJGL 2，这点有决定性字节码证据：**
+
+```sh
+javap -p -c -classpath "$JAR" net.minecraft.ClippingHelperImpl | grep -E 'GL11\.'
+```
+
+游戏自己调用 `org/lwjgl/opengl/GL11.glGetFloat:(ILjava/nio/FloatBuffer;)V`。**该签名在 LWJGL 3.4.1 中不存在**（3.x 只有 `glGetFloatv(ILjava/nio/FloatBuffer;)V` 与 `glGetFloat(I)F`），故运行时必须提供 LWJGL 2。与版本清单相互吻合：
+
+```sh
+python3 -c "import json;d=json.load(open('$HOME/.gradle/caches/fml-loom/1.6.4-MITE/minecraft-info.json'));[print(l['name']) for l in d['libraries'] if 'lwjgl' in l['name'].lower()]"
+```
+
+只声明 `org.lwjgl.lwjgl:lwjgl:2.9.0`、`lwjgl_util:2.9.0`、`lwjgl-platform:2.9.0` 及同名 `2.9.1-nightly-20130708-debug3`，**无任何 3.x**。缓存里的 `lwjgl3ify 3.0.10` 与 `org.lwjgl:*:3.4.1` 来自本机其他工程：本项目 `build.gradle` 未声明，`RustedIronCore` 与 `ManyLib` 的 pom 依赖也只有 FishModLoader / PinIn-Lib / fabric-loader，均不引入它。
+
+**可绕开 `lwjgl_util` 的 `Matrix4f`。** 上游用 `org.lwjgl.util.vector.Matrix4f` 承接 MODELVIEW 矩阵；它在 lwjgl_util 2.9.1/2.9.4 里都有（`org/lwjgl/util/vector/Matrix4f.class`），但**在 LWJGL 3.4.1 里不存在**，且**游戏 jar 自身零引用** `org/lwjgl/util/vector`（同批 grep，与正对照同法），所以「它在 mod 编译 classpath 上」这点未被字节码证明。不必赌：
+
+```sh
+L2U=$(find ~/.gradle/caches/modules-2/files-2.1/org.lwjgl.lwjgl/lwjgl_util -name 'lwjgl_util-2*.jar' | grep -v sources | head -1)
+javap -p -c -classpath "$L2U" org.lwjgl.util.vector.Matrix4f    # load(FloatBuffer) 的索引顺序
+```
+
+`load(Ljava/nio/FloatBuffer;)Lorg/lwjgl/util/vector/Matrix;`（注意返回 `Matrix` 而非 `Matrix4f`）用相对 `get()` 顺序读入，索引映射逐条确认为 `0→m00, 1→m01, 2→m02, 3→m03, 4→m10, 5→m11, …, 12→m30, 13→m31, 14→m32, 15→m33`。故上游用到的四个量等价于 `buf.get(0)=m00`、`buf.get(5)=m11`、`buf.get(12)=m30`、`buf.get(13)=m31`，**直接读 FloatBuffer 即可，无需 `Matrix4f`**。
+
+缓冲区分配也有游戏内现成路径，可替代 `org.lwjgl.BufferUtils`：`net/minecraft/GLAllocation.createDirectFloatBuffer` 为 `public static (I)Ljava/nio/FloatBuffer;`（`ClippingHelperImpl` 正是用它）。
+
+### 5. Tessellator：可用，但 `fillRectangle` 目前不需要它
+
+```sh
+javap -p -s -classpath "$JAR" net.minecraft.Tessellator
+javap -p -s -classpath "$JAR" net.minecraft.OpenGlHelper
+```
+
+owner `net/minecraft/Tessellator`，本批用到的成员全 `public`：
+
+| 成员 | descriptor | 备注 |
+|---|---|---|
+| `instance` | `Lnet/minecraft/Tessellator;` | `public static` 单例 |
+| `startDrawingQuads` | `()V` | `public final` |
+| `addVertex` | `(DDD)V` | |
+| `addVertexWithUV` | `(DDDDD)V` | `public final` |
+| `draw` | `()I` | |
+| `setColorRGBA_F` | `(FFFF)V` | 可代 `glColor4f` |
+| `setColorRGBA` | `(IIII)V` | |
+| `setColorOpaque_F` | `(FFF)V` / `setColorOpaque(III)V` / `setColorOpaque_I(I)V` | |
+
+1.6.4 是立即模式，**没有** 1.9+ 的 `VertexBuffer`/`BufferBuilder`；`Tessellator` 就是唯一的顶点缓冲类型。而 `Gui.drawRect` 本身已是它的薄封装（第 1 项字节码里可见 `Tessellator.instance` → `startDrawingQuads` → 4×`addVertex(DDD)` → `draw`），所以 `fillRectangle` **无须**直接碰 Tessellator。只有两种情形才需要绕开 `drawRect`：需要非零 z 深度（`drawRect` 恒 z=0），或需要逐顶点颜色（渐变）。两者都不在 `CanvasDrawTarget` 当前的四个操作里。
+
+**顺带记一处 API 缺口**：MITE 的 `net/minecraft/OpenGlHelper` 只有 `defaultTexUnit`、`lightmapTexUnit`、`initializeTextures()V`、`setActiveTexture(I)V`、`setClientActiveTexture(I)V`、`setLightmapTextureCoords(IFF)V`、`restorePreviousLightmapTextureCoords()V`，**没有 `glBlendFunc`**。上游 `RenderUtils.drawColoredRect`（`RenderUtils.java:438`）与 `drawGradientRect`（`:1370`）都调 `OpenGlHelper.glBlendFunc(int,int,int,int)`，将来若要移植这两个方法，得换成 `GL11.glBlendFunc(II)V`。
+
+### 6. 上游 `RenderUtils` 的 scissor 算术能否逐字复用：不能，但核心几何可以
+
+上游实现在 `BetterQuesting-master/src/main/java/betterquesting/api/utils/RenderUtils.java`：`startScissor` 在 `:455-498`，`endScissor` 在 `:503-512`，共用 `private static final Stack<IGuiRect> scissorStack`（`:47`）。
+
+**四处必须改写**（都由上文字节码事实直接推出）：
+
+| 上游行 | 上游写法 | MITE 事实 |
+|---|---|---|
+| `:462` | `new ScaledResolution(mc, mc.displayWidth, mc.displayHeight)` | 构造器是 `(GameSettings,II)V`，须传 `mc.gameSettings` |
+| `:12-28` | `net.minecraft.client.gui.ScaledResolution` 等 1.7.10 包路径 | MITE 是扁平 `net.minecraft.*` |
+| `:469-473` | `BufferUtils.createFloatBuffer(16)` + `Matrix4f.load(fb)` | `Matrix4f` 未证在编译 classpath 上；改用 `GLAllocation.createDirectFloatBuffer(16)` 并按索引 0/5/12/13 直读 |
+| `:476-480` | BQ 自有 `GuiRectangle`/`IGuiRect` | 本移植没有这两个类型 |
+
+**`:470` 的 `GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, fb)` 在 LWJGL 2 上成立**（游戏自己就这么调，见第 4 项），但**若哪天运行时换成 LWJGL 3 就会断**，因为 3.x 只有 `glGetFloatv`。记下来以免误判为「上游写错了」。
+
+**核心几何算术本身是版本无关的，可以照搬**（`:477-480`）：
+
+```text
+sx = (int)(rect.x * f * m00 + m30 * f)
+sy = (scaledHeight - (int)((rect.y + rect.h) * m11 + m31)) * f
+sw = (int)(rect.w * f * m00)
+sh = (int)(rect.h * f * m11)
+```
+
+其中 `f = ScaledResolution.getScaleFactor()`。三个要点与 MITE 事实一致：`glScissor` 不受 `glScale`/`glTranslate` 影响故须自行换算；y 轴要用 `getScaledHeight()` 翻转（GL 原点在左下，`CanvasDrawTarget` 原点在左上）；尺寸要乘 `scaleFactor` 回到设备像素。嵌套时与父框求交并把宽高 `Math.max(0, ...)` 夹到非负（`:484-489`）也应保留——负值会触发 GL 错误。
+
+**两处不要照搬的判断：**
+
+- **scissor 框不能用 `CanvasRect` 承载。** 它按设备像素计算（乘了 `scaleFactor`），高分屏下可以轻易超过 `CanvasRect.MAX_COORDINATE = 16384`（见 `docs/handoff.md` §12.3）。这与 §12.4 那次「投影裁剪越界几何」是同一类坑的另一侧。
+- **`:456` 的 255 层嵌套上限是上游的设计选择，不是硬件限制。** `CanvasRenderAdapter` 当前每次绘制最多开一个 scope（§12.3），所需深度远低于此。
+
+顺带（不影响本移植，但避免将来照抄）：`RenderUtils.drawHighlightBox`（`:392-397`）的两个交换条件写反了（`if (left < right) swap` 之后 `left > right`）。在 vanilla 路径上无害，因为 `Gui.drawRect` 内建归一化，但它不是可参考的实现。
+
+### 本批结论汇总：四个操作各自的落点
+
+| `CanvasDrawTarget` 操作 | 平台落点 | 状态 |
+|---|---|---|
+| `fillRectangle(x,y,w,h,argb)` | `Gui.drawRect(x, y, x+w, y+h, argb)`，`(IIIII)V` `public static` | 可用；须角点换算；ARGB 直通；忽略 zLevel；改写 blend 状态 |
+| `drawText(x,y,text,argb)` | `FontRenderer.drawString(text, x, y, argb)`，`(Ljava/lang/String;III)I` `public` | 可用；**alpha < 4 被强制不透明**，与填充不对称 |
+| `beginClip` / `endClip` | 无平台设施 | **BLOCKER**：须自建 `GL11.glScissor` + 嵌套栈 + `ScaledResolution` 换算 |
+
+### 仍然只能靠运行时确认的
+
+**不要把下面任何一条写成已完成**（与 `docs/handoff.md` §12.6 的缺口清单叠加）：
+
+- **像素级性质全部未观察**：scissor 是否真的挡住字形、缩放下有无半像素缝、`drawRect` 的半开区间是否精确落在像素边界。
+- **`Gui.drawRect` 结尾 `glDisable(GL_BLEND)` 的可见后果**：字节码只证明状态被改写，对后续文本/物品绘制的实际影响未观察。接线 `CanvasDrawTarget` 前应先看一眼。
+- **构建实际解析到 2.9.1 还是 2.9.4**：本批只证明两者 API 面一致且都满足需求，未确定 resolved 版本；`lwjgl_util` 是否在 mod 编译 classpath 上同样未证（已给出不依赖它的写法）。
+- **ManyLib 2.3.1 的 required mixin 覆盖 `GuiScreen` 与 `Minecraft`**（见本文 §ManyLib 2.3.1 专服风险）。它们是否改动绘制或分辨率路径，本批未检查。
+- **本批是纯只读探针**：没有改 `src/`，没跑测试（基线不变，仍为 `docs/handoff.md` §12.5 记录的 `tests=1360, failures=0, errors=0, skipped=0`），也未过硬规则第 6 条的异源审核。
+
