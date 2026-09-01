@@ -1,0 +1,63 @@
+package com.github.postyizhan.betterquesting.client.gui;
+
+/**
+ * Pure logical draw-primitive seam for the canvas stack.
+ *
+ * <p>This is the whole vocabulary a {@link CanvasModel} needs: a bounded rectangle fill and a text
+ * run at an anchor, plus a clip scope. It is deliberately declared in terms of {@code int}
+ * coordinates and packed colours only, so this package keeps no dependency on the platform's
+ * rendering classes. The single implementation that talks to real graphics belongs in the platform
+ * layer; everything in {@code client/gui} stays testable without a game client.</p>
+ *
+ * <h2>Coordinate contract</h2>
+ * <p>All coordinates are <em>already-resolved</em> draw coordinates in the platform's scaled GUI
+ * space, y-down, origin at the top-left of the screen. {@link CanvasRenderAdapter} performs no
+ * coordinate arithmetic: it dispatches exactly the geometry the supplied model carries. Values stay
+ * within {@code ±}{@link CanvasRect#MAX_COORDINATE} because every command is built from
+ * {@link CanvasRect} and {@link CanvasTextCommand}, which validate that range at construction.</p>
+ *
+ * <h2>Colour contract</h2>
+ * <p>Colours are packed ARGB: alpha in bits 24-31, red 16-23, green 8-15, blue 0-7. This matches the
+ * upstream colour value (see {@code GuiColorStatic}, which packs
+ * {@code (a&255)<<24 | (r&255)<<16 | (g&255)<<8 | b&255}), so existing theme constants carry over
+ * unchanged. Alpha is passed through rather than pre-multiplied or dropped; a fully transparent
+ * colour is still dispatched, and how it blends is the implementation's decision.</p>
+ *
+ * <h2>Protocol</h2>
+ * <p>An implementation may assume, and a caller must guarantee:</p>
+ * <ul>
+ *   <li>{@code width} and {@code height} are strictly positive for both fills and clips — a
+ *       zero-area command is dropped before it reaches this interface;</li>
+ *   <li>{@code text} is non-null and non-empty;</li>
+ *   <li>{@link #beginClip} and {@link #endClip} are balanced, including when a primitive throws.</li>
+ * </ul>
+ * <p>Clip scopes are not nested by {@link CanvasRenderAdapter} — it opens at most one per draw —
+ * but an implementation backed by a scissor stack may still receive nesting from other callers and
+ * should restore the enclosing scope on {@link #endClip} rather than disabling clipping outright.</p>
+ */
+public interface CanvasDrawTarget {
+    /**
+     * Restricts subsequent primitives to this rectangle until the matching {@link #endClip}.
+     *
+     * <p>Text is clipped here rather than by the model: {@link CanvasCommandComposition} selects a
+     * text command by its anchor point alone, because measuring a glyph run needs font metrics that
+     * only the platform has. A run whose anchor is inside the clip can therefore still overflow it,
+     * and this scope is what keeps it inside.</p>
+     */
+    void beginClip(int x, int y, int width, int height);
+
+    /** Restores the clip state that was in effect before the matching {@link #beginClip}. */
+    void endClip();
+
+    /**
+     * Fills the half-open rectangle {@code [x, x+width) × [y, y+height)} with a packed ARGB colour.
+     */
+    void fillRectangle(int x, int y, int width, int height, int argb);
+
+    /**
+     * Draws one text run whose anchor {@code (x, y)} is the top-left of its glyph box, in a packed
+     * ARGB colour. Line breaking, shadow, and glyph metrics are the implementation's concern; this
+     * seam carries no formatting state.
+     */
+    void drawText(int x, int y, String text, int argb);
+}
