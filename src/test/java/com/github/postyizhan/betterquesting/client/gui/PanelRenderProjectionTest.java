@@ -22,6 +22,13 @@ class PanelRenderProjectionTest {
     private static final CanvasTextCommand DETAILS = new CanvasTextCommand(2, 2, "details", 2);
     private static final CanvasTextCommand OTHER = new CanvasTextCommand(2, 3, "other", 3);
     private static final CanvasTextCommand EDGE = new CanvasTextCommand(90, 5, "edge", 4);
+    /**
+     * {@link #OTHER} as it must be published: it lives in the {@code other} child, whose viewport
+     * starts at screen x=20, so its content anchor (2,3) resolves to the draw coordinate (22,3).
+     * {@link #ROOT}, {@link #DETAILS}, and {@link #EDGE} belong to panels whose viewport origin is
+     * (0,0) at scale 1, so their content and draw coordinates coincide.
+     */
+    private static final CanvasTextCommand OTHER_ON_SCREEN = new CanvasTextCommand(22, 3, "other", 3);
 
     @Test
     void projectsRootThenChildrenInPaintOrderMatchingClippedComposition() {
@@ -31,10 +38,12 @@ class PanelRenderProjectionTest {
         PanelRenderProjection projection = PanelRenderProjection.of(state);
 
         assertEquals(Optional.of(BOUNDS), projection.clip());
-        assertEquals(List.of(ROOT, DETAILS, EDGE, OTHER), projection.commands());
+        assertEquals(List.of(ROOT, DETAILS, EDGE, OTHER_ON_SCREEN), projection.commands());
+        // The composition still owns which commands are selected and in what order; it publishes
+        // them in content space, so only the labels — not the geometry — may be compared with it.
         assertEquals(
-            CanvasCommandComposition.composeAndClip(layout, BOUNDS).commands(),
-            projection.commands());
+            CanvasCommandLabels.of(CanvasCommandComposition.composeAndClip(layout, BOUNDS).commands()),
+            CanvasCommandLabels.of(projection.commands()));
         assertEquals(List.of(ROOT), projection.rootCommands());
         assertEquals(List.of("details", "other"), ids(projection.entries()));
         assertEquals(projection.commands(), flattened(projection));
@@ -49,7 +58,7 @@ class PanelRenderProjectionTest {
         PanelRenderProjection projection = PanelRenderProjection.of(state());
 
         assertEquals(List.of(DETAILS, EDGE), projection.entry("details").orElseThrow().commands());
-        assertEquals(List.of(OTHER), projection.entry("other").orElseThrow().commands());
+        assertEquals(List.of(OTHER_ON_SCREEN), projection.entry("other").orElseThrow().commands());
         assertEquals(1, count(projection.commands(), EDGE));
 
         PanelRenderProjection narrow = PanelRenderProjection.of(state(), new CanvasRect(0, 0, 2, 2));
@@ -61,6 +70,103 @@ class PanelRenderProjectionTest {
         assertEquals(List.of(), narrow.entry("details").orElseThrow().commands());
         assertEquals(List.of(), narrow.entry("other").orElseThrow().commands());
         assertFalse(narrow.isEmpty());
+    }
+
+    @Test
+    void publishesEveryCommandInResolvedScreenDrawCoordinates() {
+        PanelRenderProjection projection = PanelRenderProjection.of(state());
+
+        // "other" is a child whose viewport starts at screen x=20, so its content anchor (2,3) must
+        // be published at (22,3). Publishing (2,3) would draw it over "details" instead.
+        assertEquals(List.of(OTHER_ON_SCREEN), projection.entry("other").orElseThrow().commands());
+        assertEquals(List.of(ROOT, DETAILS, EDGE, OTHER_ON_SCREEN), projection.commands());
+        assertEquals(projection.commands(), flattened(projection));
+        // Child bounds are already the screen-space viewport, so they are not translated again.
+        assertEquals(
+            new CanvasRect(20, 0, 20, 20), projection.entry("other").orElseThrow().bounds());
+    }
+
+    @Test
+    void appliesScaleAndScrollFromEachPanelsOwnTransform() {
+        CanvasRectCommand content = new CanvasRectCommand(new CanvasRect(10, 4, 6, 3), 7);
+        CanvasScrollTransform scaled = CanvasScrollTransform.of(
+            new CanvasRect(20, 0, 40, 40), 40, 40, 2.0, 5.0, 0.0);
+        PanelLayoutSnapshot layout = PanelLayoutSnapshot.builder(BOUNDS)
+            .addChild("scaled", new CanvasRect(20, 0, 40, 40), CanvasModel.of(List.of(content)), scaled)
+            .build();
+
+        PanelRenderProjection projection = PanelRenderProjection.of(
+            new PanelInteractionState(new PanelFocusModel(layout, List.of("scaled")), history()));
+
+        // left=(10-5)*2+20=30, top=(4-0)*2+0=8, right=(16-5)*2+20=42, bottom=(7-0)*2+0=14.
+        assertEquals(
+            List.of(new CanvasRectCommand(new CanvasRect(30, 8, 12, 6), 7)), projection.commands());
+    }
+
+    @Test
+    void excludesCommandsWhoseTranslatedGeometryLeavesTheBoundedDrawRange() {
+        CanvasRectCommand content = new CanvasRectCommand(new CanvasRect(0, 0, 20, 20), 7);
+        CanvasScrollTransform magnified = CanvasScrollTransform.of(
+            new CanvasRect(0, 0, 20, 20), 20, 20, 1_000.0);
+        PanelLayoutSnapshot layout = PanelLayoutSnapshot.builder(BOUNDS)
+            .addChild("huge", new CanvasRect(0, 0, 20, 20), CanvasModel.of(List.of(content)), magnified)
+            .build();
+        PanelInteractionState state = new PanelInteractionState(
+            new PanelFocusModel(layout, List.of("huge")), history());
+
+        // The selection keeps it: 0..20000 does overlap the clip in unrounded arithmetic.
+        assertEquals(
+            List.of(content),
+            CanvasCommandComposition.composeAndClip(layout, BOUNDS).commands());
+
+        PanelRenderProjection projection = PanelRenderProjection.of(state);
+
+        // 20 content units at scale 1000 is 20000 draw units, past CanvasRect's bound, so the
+        // command is dropped rather than published untranslated or thrown from a render path.
+        assertEquals(List.of(), projection.commands());
+        assertEquals(List.of(), projection.entry("huge").orElseThrow().commands());
+        assertEquals(Optional.of(BOUNDS), projection.clip());
+        assertTrue(projection.isEmpty());
+    }
+
+    @Test
+    void excludesCommandsThatRoundAwayToNoDrawableArea() {
+        CanvasRectCommand content = new CanvasRectCommand(new CanvasRect(0, 0, 20, 20), 7);
+        CanvasScrollTransform shrunk = CanvasScrollTransform.of(
+            new CanvasRect(0, 0, 20, 20), 20, 20, 0.01);
+        PanelLayoutSnapshot layout = PanelLayoutSnapshot.builder(BOUNDS)
+            .addChild("tiny", new CanvasRect(0, 0, 20, 20), CanvasModel.of(List.of(content)), shrunk)
+            .build();
+
+        PanelRenderProjection projection = PanelRenderProjection.of(
+            new PanelInteractionState(new PanelFocusModel(layout, List.of("tiny")), history()));
+
+        // 20 content units at scale 0.01 is 0.2 draw units, which rounds to no area at all. The
+        // draw seam is promised strictly positive extents, so nothing is published for it.
+        assertEquals(List.of(), projection.commands());
+        assertEquals(List.of(), projection.entry("tiny").orElseThrow().commands());
+    }
+
+    @Test
+    void translatesThePanelsOwnCanvasWhenItsBoundsDoNotStartAtTheScreenOrigin() {
+        CanvasRect offset = new CanvasRect(30, 20, 60, 40);
+        PanelLayoutSnapshot layout = PanelLayoutSnapshot.builder(offset)
+            .canvas(CanvasModel.of(List.of(ROOT)))
+            .addChild("details", new CanvasRect(35, 25, 20, 20), CanvasModel.of(List.of(DETAILS)))
+            .build();
+
+        PanelRenderProjection projection = PanelRenderProjection.of(
+            new PanelInteractionState(new PanelFocusModel(layout, List.of("details")), history()));
+
+        assertEquals(Optional.of(offset), projection.clip());
+        assertEquals(List.of(new CanvasTextCommand(31, 21, "root", 1)), projection.rootCommands());
+        assertEquals(
+            List.of(new CanvasTextCommand(37, 27, "details", 2)),
+            projection.entry("details").orElseThrow().commands());
+        assertEquals(
+            List.of(new CanvasTextCommand(31, 21, "root", 1),
+                new CanvasTextCommand(37, 27, "details", 2)),
+            projection.commands());
     }
 
     @Test

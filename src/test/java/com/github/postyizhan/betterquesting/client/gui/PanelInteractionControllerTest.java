@@ -26,6 +26,14 @@ class PanelInteractionControllerTest {
     private static final CanvasTextCommand OTHER = new CanvasTextCommand(2, 3, "other", 3);
     private static final CanvasTextCommand DECOR = new CanvasTextCommand(5, 5, "decor", 4);
     private static final CanvasTextCommand EDGE = new CanvasTextCommand(90, 5, "edge", 5);
+    /**
+     * {@link #OTHER} and {@link #DECOR} as they must be published. Their panels' viewports start at
+     * screen x=20 and x=40, so the projection resolves their content anchors to (22,3) and (45,5).
+     * {@link #ROOT}, {@link #DETAILS}, and {@link #EDGE} sit in panels whose viewport origin is
+     * (0,0) at scale 1, so their content and draw coordinates coincide.
+     */
+    private static final CanvasTextCommand OTHER_ON_SCREEN = new CanvasTextCommand(22, 3, "other", 3);
+    private static final CanvasTextCommand DECOR_ON_SCREEN = new CanvasTextCommand(45, 5, "decor", 4);
     private static final CanvasModel MODEL = CanvasModel.empty();
     /**
      * One shared layout value: {@link CanvasModel} compares by identity, so fixtures that rebuild a
@@ -52,10 +60,15 @@ class PanelInteractionControllerTest {
         assertTrue(controller.isAttached());
         assertEquals(Optional.of(SCREEN), controller.clip());
         assertEquals(state(), controller.state());
+        // The composition still decides which commands are published and in what order; it selects
+        // them in content space, so only the labels — not the geometry — may be compared with it.
         assertEquals(
-            CanvasCommandComposition.composeAndClip(layout(), SCREEN).commands(),
+            CanvasCommandLabels.of(
+                CanvasCommandComposition.composeAndClip(layout(), SCREEN).commands()),
+            CanvasCommandLabels.of(controller.projection().commands()));
+        assertEquals(
+            List.of(ROOT, DETAILS, EDGE, OTHER_ON_SCREEN, DECOR_ON_SCREEN),
             controller.projection().commands());
-        assertEquals(List.of(ROOT, DETAILS, EDGE, OTHER, DECOR), controller.projection().commands());
         assertEquals(List.of(ROOT), controller.projection().rootCommands());
         assertEquals(List.of("details", "other", "decor"), ids(controller.projection()));
         assertEquals(Optional.of("home"), controller.projection().panelId());
@@ -89,8 +102,9 @@ class PanelInteractionControllerTest {
 
         assertEquals(Optional.of(NARROW), controller.clip());
         assertEquals(
-            CanvasCommandComposition.composeAndClip(layout(), NARROW).commands(),
-            controller.projection().commands());
+            CanvasCommandLabels.of(
+                CanvasCommandComposition.composeAndClip(layout(), NARROW).commands()),
+            CanvasCommandLabels.of(controller.projection().commands()));
         assertEquals(List.of(ROOT), controller.projection().commands());
         assertEquals(List.of("details", "other", "decor"), ids(controller.projection()));
         assertEquals(List.of(), controller.projection().entry("details").orElseThrow().commands());
@@ -195,7 +209,9 @@ class PanelInteractionControllerTest {
 
         controller.onInit(MODEL, 100, 80);
         assertTrue(controller.isAttached());
-        assertEquals(List.of(ROOT, DETAILS, EDGE, OTHER, DECOR), controller.projection().commands());
+        assertEquals(
+            List.of(ROOT, DETAILS, EDGE, OTHER_ON_SCREEN, DECOR_ON_SCREEN),
+            controller.projection().commands());
     }
 
     @Test

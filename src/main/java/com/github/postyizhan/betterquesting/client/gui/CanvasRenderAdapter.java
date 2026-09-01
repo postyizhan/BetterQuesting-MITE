@@ -33,11 +33,12 @@ import java.util.Optional;
  * real platform bug — it propagates after the clip scope is closed.</p>
  *
  * <p><strong>Coordinate scope.</strong> This class applies no transform: it dispatches the geometry
- * the model carries. A model is therefore expected to already hold resolved draw coordinates. Note
- * that {@link PanelRenderProjection} currently publishes each child panel's commands in that panel's
- * own content space without translating them, so a child whose bounds do not start at the layout
- * origin is not yet drawn where its transform says it belongs. Supplying that translation is the
- * projection layer's job and is still outstanding.</p>
+ * the model carries, so a model must already hold resolved draw coordinates. Supplying that is the
+ * projection layer's job, and {@link PanelRenderProjection} does it — every command it publishes has
+ * been mapped through its own panel's content-to-screen transform, so a child whose bounds do not
+ * start at the layout origin is drawn where its transform says it belongs. A raw
+ * {@link CanvasModel} handed straight to {@link #draw(CanvasModel)} is still in the caller's own
+ * coordinate space; nothing here rewrites it.</p>
  */
 public final class CanvasRenderAdapter implements CanvasAdapterListener {
     private final CanvasDrawTarget target;

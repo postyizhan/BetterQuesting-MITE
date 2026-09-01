@@ -16,6 +16,24 @@ import java.util.Optional;
  * screen-space clip. Every child also carries an explicit {@link VisualState} so a renderer marks
  * focus and activation without consulting live state.</p>
  *
+ * <h2>Coordinate contract</h2>
+ * <p>Published commands carry <em>resolved draw coordinates</em>, which is what
+ * {@link CanvasDrawTarget} and {@link CanvasRenderAdapter} require: a panel's commands are authored
+ * in that panel's own content space, and this projection maps each surviving command through that
+ * same panel's {@link CanvasScrollTransform#contentToScreen} before publishing it. A child whose
+ * bounds do not start at the layout origin is therefore drawn where its transform says it belongs.
+ * Selection is unchanged and stays owned by {@link CanvasCommandComposition} — positive-area
+ * intersection for rectangles, anchor containment for text, half-open right and bottom edges — so
+ * translation only rewrites the geometry of commands the clip already kept, never their order.</p>
+ *
+ * <p>Because commands are integer-typed and bounded, a translated coordinate is rounded to the
+ * nearest draw unit, and a command is dropped when its screen geometry cannot be expressed as one:
+ * non-finite arithmetic, a coordinate or extent outside {@link CanvasRect}'s bound, and a rectangle
+ * that rounds away to no area are all excluded individually rather than published untranslated.</p>
+ *
+ * <p>A child's {@link Entry#bounds()} is <em>not</em> translated, because a panel's bounds are its
+ * transform viewport, which {@link CanvasScrollTransform} already defines in screen coordinates.</p>
+ *
  * <p>This value never draws and never touches a renderer, resources, network, or permissions.
  * Because a render path must not throw, null, stale, and invalid input fail closed to
  * {@link #empty()}; that includes a clipped result exceeding the composition command bound.</p>
@@ -105,25 +123,32 @@ public final class PanelRenderProjection {
         String activatedNodeId = presentChild(
             layout, state.activationIntent().targetNodeId().orElse(null));
         try {
-            CanvasCommandComposition rootComposition =
-                CanvasCommandComposition.of(layout.canvas()).clippedTo(clip, layout.transform());
-            CanvasCommandComposition composition = rootComposition;
+            List<CanvasCommand> rootCommands = toDrawSpace(
+                CanvasCommandComposition.of(layout.canvas())
+                    .clippedTo(clip, layout.transform())
+                    .commands(),
+                layout.transform());
+            CanvasCommandComposition composition =
+                CanvasCommandComposition.ofCommands(rootCommands);
             List<Entry> entries = new ArrayList<>(layout.children().size());
             for (PanelLayoutSnapshot.Node child : layout.children()) {
-                CanvasCommandComposition childComposition =
-                    CanvasCommandComposition.of(child.canvas()).clippedTo(clip, child.transform());
-                composition = composition.append(childComposition.model());
+                List<CanvasCommand> childCommands = toDrawSpace(
+                    CanvasCommandComposition.of(child.canvas())
+                        .clippedTo(clip, child.transform())
+                        .commands(),
+                    child.transform());
+                composition = composition.append(CanvasModel.of(childCommands));
                 entries.add(new Entry(
                     child.id(),
                     child.bounds(),
                     VisualState.of(
                         child.id().equals(focusedNodeId), child.id().equals(activatedNodeId)),
-                    childComposition.commands()));
+                    childCommands));
             }
             return new PanelRenderProjection(
                 clip,
                 composition,
-                rootComposition.commands(),
+                rootCommands,
                 entries,
                 state.historySnapshot().currentPanel().orElse(null),
                 focusedNodeId,
@@ -136,6 +161,77 @@ public final class PanelRenderProjection {
 
     private static String presentChild(PanelLayoutSnapshot layout, String nodeId) {
         return nodeId != null && layout.childrenById().containsKey(nodeId) ? nodeId : null;
+    }
+
+    /**
+     * Maps one panel's already-selected commands from its content space into resolved draw
+     * coordinates, keeping their order. A command that cannot be expressed as a bounded integer
+     * draw command is left out instead of being published where it does not belong.
+     */
+    private static List<CanvasCommand> toDrawSpace(
+        List<CanvasCommand> commands, CanvasScrollTransform transform
+    ) {
+        List<CanvasCommand> drawCommands = new ArrayList<>(commands.size());
+        for (CanvasCommand command : commands) {
+            CanvasCommand drawCommand = toDrawSpace(command, transform);
+            if (drawCommand != null) {
+                drawCommands.add(drawCommand);
+            }
+        }
+        return drawCommands;
+    }
+
+    /** Returns the screen-space command, or null when it has no drawable representation. */
+    private static CanvasCommand toDrawSpace(
+        CanvasCommand command, CanvasScrollTransform transform
+    ) {
+        try {
+            if (command instanceof CanvasRectCommand rectangleCommand) {
+                CanvasRect rectangle = rectangleCommand.rectangle();
+                CanvasPoint topLeft = transform.contentToScreen(rectangle.x(), rectangle.y());
+                CanvasPoint bottomRight = transform.contentToScreen(
+                    (double) rectangle.x() + rectangle.width(),
+                    (double) rectangle.y() + rectangle.height());
+                int left = drawCoordinate(topLeft.x());
+                int top = drawCoordinate(topLeft.y());
+                int right = drawCoordinate(bottomRight.x());
+                int bottom = drawCoordinate(bottomRight.y());
+                if (right <= left || bottom <= top) {
+                    // Sub-draw-unit after rounding: the draw seam is promised positive extents, and
+                    // a zero-area fill is invisible anyway, so publish nothing for it.
+                    return null;
+                }
+                return new CanvasRectCommand(
+                    new CanvasRect(left, top, right - left, bottom - top),
+                    rectangleCommand.color());
+            }
+            if (command instanceof CanvasTextCommand textCommand) {
+                CanvasPoint anchor = transform.contentToScreen(textCommand.x(), textCommand.y());
+                return new CanvasTextCommand(
+                    drawCoordinate(anchor.x()),
+                    drawCoordinate(anchor.y()),
+                    textCommand.text(),
+                    textCommand.color());
+            }
+        } catch (RuntimeException undrawableGeometry) {
+            // Overflowing transform arithmetic and an unrepresentable rectangle both drop the one
+            // command rather than escaping from a render path or blanking the whole panel.
+            return null;
+        }
+        // A command kind with no known geometry is dropped rather than published unchanged.
+        return null;
+    }
+
+    /** Rounds a transformed coordinate onto the integer draw grid, rejecting unbounded results. */
+    private static int drawCoordinate(double value) {
+        if (!Double.isFinite(value)) {
+            throw new IllegalArgumentException("non-finite draw coordinate: " + value);
+        }
+        long rounded = Math.round(value);
+        if (rounded < -CanvasRect.MAX_COORDINATE || rounded > CanvasRect.MAX_COORDINATE) {
+            throw new IllegalArgumentException("draw coordinate outside canvas bounds: " + value);
+        }
+        return (int) rounded;
     }
     /** Returns the screen-space clip, or empty for the projection that draws nothing. */
     public Optional<CanvasRect> clip() {

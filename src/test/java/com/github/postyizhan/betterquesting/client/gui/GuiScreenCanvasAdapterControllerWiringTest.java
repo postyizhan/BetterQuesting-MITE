@@ -27,6 +27,13 @@ class GuiScreenCanvasAdapterControllerWiringTest {
     private static final CanvasTextCommand ROOT = new CanvasTextCommand(1, 1, "root", 1);
     private static final CanvasTextCommand DETAILS = new CanvasTextCommand(2, 2, "details", 2);
     private static final CanvasTextCommand OTHER = new CanvasTextCommand(2, 3, "other", 3);
+    /**
+     * {@link #OTHER} as the projection must publish it: its panel's viewport starts at screen x=20,
+     * so the content anchor (2,3) resolves to the draw coordinate (22,3). {@link #ROOT} and
+     * {@link #DETAILS} sit in panels whose viewport origin is (0,0) at scale 1, so their content and
+     * draw coordinates coincide.
+     */
+    private static final CanvasTextCommand OTHER_ON_SCREEN = new CanvasTextCommand(22, 3, "other", 3);
     /** The character the platform reports alongside key code 1, kept as a plain scan-code value. */
     private static final char ESCAPE_CHARACTER = (char) 27;
     /** The screen's own input model, deliberately unrelated to what the controller publishes. */
@@ -59,10 +66,13 @@ class GuiScreenCanvasAdapterControllerWiringTest {
         assertTrue(controller.isAttached());
         assertEquals(Optional.of(SCREEN), controller.clip());
         assertSame(controller.canvasModel(), screen.drawModel());
-        assertEquals(List.of(ROOT, DETAILS, OTHER), screen.drawModel().commands());
+        assertEquals(List.of(ROOT, DETAILS, OTHER_ON_SCREEN), screen.drawModel().commands());
+        // The composition still decides which commands reach the draw model and in what order; it
+        // selects them in content space, so only the labels may be compared with it.
         assertEquals(
-            CanvasCommandComposition.composeAndClip(LAYOUT, SCREEN).commands(),
-            screen.drawModel().commands());
+            CanvasCommandLabels.of(
+                CanvasCommandComposition.composeAndClip(LAYOUT, SCREEN).commands()),
+            CanvasCommandLabels.of(screen.drawModel().commands()));
         assertEquals(List.of("init:100x80"), renderer.events());
         assertSame(INPUT, renderer.lastModel());
 
@@ -70,7 +80,7 @@ class GuiScreenCanvasAdapterControllerWiringTest {
 
         assertEquals(List.of("init:100x80", "draw:5:6"), renderer.events());
         assertSame(controller.canvasModel(), renderer.lastModel());
-        assertEquals(List.of(ROOT, DETAILS, OTHER), renderer.lastModel().commands());
+        assertEquals(List.of(ROOT, DETAILS, OTHER_ON_SCREEN), renderer.lastModel().commands());
 
         screen.updateScreen();
         assertEquals("update", renderer.lastEvent());
@@ -88,8 +98,9 @@ class GuiScreenCanvasAdapterControllerWiringTest {
         assertEquals(Optional.of(NARROW), controller.clip());
         assertEquals(List.of(ROOT), screen.drawModel().commands());
         assertEquals(
-            CanvasCommandComposition.composeAndClip(LAYOUT, NARROW).commands(),
-            screen.drawModel().commands());
+            CanvasCommandLabels.of(
+                CanvasCommandComposition.composeAndClip(LAYOUT, NARROW).commands()),
+            CanvasCommandLabels.of(screen.drawModel().commands()));
 
         screen.drawScreen(0, 0, 0.0F);
         assertEquals(List.of(ROOT), renderer.lastModel().commands());
@@ -246,7 +257,7 @@ class GuiScreenCanvasAdapterControllerWiringTest {
 
         assertEquals(Optional.of(controller), screen.controller());
         assertTrue(controller.isAttached());
-        assertEquals(List.of(ROOT, DETAILS, OTHER), screen.drawModel().commands());
+        assertEquals(List.of(ROOT, DETAILS, OTHER_ON_SCREEN), screen.drawModel().commands());
 
         screen.invokeMouseDown(5, 5, 0);
         assertEquals(Optional.of("details"), controller.state().focusModel().focusedNodeId());
@@ -280,7 +291,7 @@ class GuiScreenCanvasAdapterControllerWiringTest {
 
         assertSame(REPLACEMENT, screen.model());
         assertSame(controller.canvasModel(), screen.drawModel());
-        assertEquals(List.of(ROOT, DETAILS, OTHER), screen.drawModel().commands());
+        assertEquals(List.of(ROOT, DETAILS, OTHER_ON_SCREEN), screen.drawModel().commands());
 
         screen.updateScreen();
         assertSame(REPLACEMENT, renderer.lastModel());
