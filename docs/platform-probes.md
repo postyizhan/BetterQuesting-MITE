@@ -478,4 +478,3 @@ sh = (int)(rect.h * f * m11)
 - **构建实际解析到 2.9.1 还是 2.9.4**：本批只证明两者 API 面一致且都满足需求，未确定 resolved 版本；`lwjgl_util` 是否在 mod 编译 classpath 上同样未证（已给出不依赖它的写法）。
 - **ManyLib 2.3.1 的 required mixin 覆盖 `GuiScreen` 与 `Minecraft`**（见本文 §ManyLib 2.3.1 专服风险）。它们是否改动绘制或分辨率路径，本批未检查。
 - **本批是纯只读探针**：没有改 `src/`，没跑测试（基线不变，仍为 `docs/handoff.md` §12.5 记录的 `tests=1360, failures=0, errors=0, skipped=0`），也未过硬规则第 6 条的异源审核。
-
