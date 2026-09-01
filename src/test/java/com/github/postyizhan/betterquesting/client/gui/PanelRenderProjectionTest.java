@@ -104,29 +104,99 @@ class PanelRenderProjectionTest {
     }
 
     @Test
-    void excludesCommandsWhoseTranslatedGeometryLeavesTheBoundedDrawRange() {
-        CanvasRectCommand content = new CanvasRectCommand(new CanvasRect(0, 0, 20, 20), 7);
+    void clampsTranslatedGeometryThatLeavesTheBoundedDrawRangeIntoTheClip() {
+        CanvasRectCommand background = new CanvasRectCommand(new CanvasRect(0, 0, 20, 20), 7);
         CanvasScrollTransform magnified = CanvasScrollTransform.of(
             new CanvasRect(0, 0, 20, 20), 20, 20, 1_000.0);
         PanelLayoutSnapshot layout = PanelLayoutSnapshot.builder(BOUNDS)
-            .addChild("huge", new CanvasRect(0, 0, 20, 20), CanvasModel.of(List.of(content)), magnified)
+            .addChild(
+                "huge", new CanvasRect(0, 0, 20, 20), CanvasModel.of(List.of(background)), magnified)
             .build();
         PanelInteractionState state = new PanelInteractionState(
             new PanelFocusModel(layout, List.of("huge")), history());
 
         // The selection keeps it: 0..20000 does overlap the clip in unrounded arithmetic.
         assertEquals(
-            List.of(content),
+            List.of(background),
             CanvasCommandComposition.composeAndClip(layout, BOUNDS).commands());
 
         PanelRenderProjection projection = PanelRenderProjection.of(state);
 
-        // 20 content units at scale 1000 is 20000 draw units, past CanvasRect's bound, so the
-        // command is dropped rather than published untranslated or thrown from a render path.
-        assertEquals(List.of(), projection.commands());
-        assertEquals(List.of(), projection.entry("huge").orElseThrow().commands());
+        // 20 content units at scale 1000 is 20000 draw units, past CanvasRect's bound. Dropping the
+        // command would erase a fill that covers the entire clip; clamping the edges into the clip
+        // the renderer scissors to anyway keeps exactly the pixels the oversized fill would cover.
+        CanvasRectCommand clamped = new CanvasRectCommand(BOUNDS, 7);
+        assertEquals(List.of(clamped), projection.commands());
+        assertEquals(List.of(clamped), projection.entry("huge").orElseThrow().commands());
         assertEquals(Optional.of(BOUNDS), projection.clip());
-        assertTrue(projection.isEmpty());
+        assertFalse(projection.isEmpty());
+    }
+
+    @Test
+    void clampsToTheClipsOwnOriginRatherThanTheGlobalCoordinateBound() {
+        CanvasRect farBounds = new CanvasRect(16_000, 0, 384, 80);
+        CanvasRect clip = new CanvasRect(16_000, 0, 200, 80);
+        // A background fill authored around the content origin, 3000 content units wide, seen from a
+        // viewport at screen x=16000: its right edge resolves to 18000, past CanvasRect's bound.
+        CanvasRectCommand background =
+            new CanvasRectCommand(new CanvasRect(-1_000, -1_000, 3_000, 3_000), 7);
+        CanvasScrollTransform far = CanvasScrollTransform.of(farBounds, 1_000, 1_000, 1.0);
+        PanelLayoutSnapshot layout = PanelLayoutSnapshot.builder(farBounds, CanvasModel.empty(), far)
+            .addChild("far", farBounds, CanvasModel.of(List.of(background)), far)
+            .build();
+        PanelInteractionState state = new PanelInteractionState(
+            new PanelFocusModel(layout, List.of("far")), history());
+
+        PanelRenderProjection projection = PanelRenderProjection.of(state, clip);
+
+        // Each edge is clamped to the clip: 15000 -> 16000, -1000 -> 0, 18000 -> 16200, 2000 -> 80.
+        // Clamping to +-CanvasRect.MAX_COORDINATE instead would publish a 384-wide fill reaching
+        // 16384, which is 184 units past the right edge of the clip this projection reports.
+        assertEquals(List.of(new CanvasRectCommand(clip, 7)), projection.commands());
+        assertEquals(
+            List.of(new CanvasRectCommand(clip, 7)),
+            projection.entry("far").orElseThrow().commands());
+        assertEquals(Optional.of(clip), projection.clip());
+    }
+
+    @Test
+    void clampsRoundedRectangleEdgesThatWouldLeaveTheProjectionsOwnClip() {
+        // At scale 1.2 every edge of this content rectangle rounds away from the clip: left and top
+        // from -1.2 to -1, right from 100.8 to 101, bottom from 81.6 to 82.
+        CanvasRectCommand overhang = new CanvasRectCommand(new CanvasRect(-1, -1, 85, 69), 7);
+        CanvasScrollTransform zoomed = CanvasScrollTransform.of(BOUNDS, 200, 200, 1.2);
+        PanelLayoutSnapshot layout = PanelLayoutSnapshot.builder(BOUNDS)
+            .addChild("zoomed", BOUNDS, CanvasModel.of(List.of(overhang)), zoomed)
+            .build();
+
+        PanelRenderProjection projection = PanelRenderProjection.of(
+            new PanelInteractionState(new PanelFocusModel(layout, List.of("zoomed")), history()));
+
+        // Publishing CanvasRect(-1,-1,102,83) would hand the renderer a fill one unit left of and
+        // above the clip, one past its right edge and two past its bottom edge.
+        assertEquals(List.of(new CanvasRectCommand(BOUNDS, 7)), projection.commands());
+        assertEquals(Optional.of(BOUNDS), projection.clip());
+    }
+
+    @Test
+    void publishesATextAnchorAtItsNearestDrawUnitEvenOnTheClipsHalfOpenEdge() {
+        // (83,66) at scale 1.2 resolves to (99.6, 79.2), inside the half-open clip, so the
+        // composition keeps it; its nearest draw unit is (100, 79) and x=100 is the first column
+        // outside the clip. Rounding a text anchor is documented as tolerated to within half a draw
+        // unit rather than dropped, because the renderer's clip scope already bounds glyph pixels.
+        CanvasTextCommand edgeText = new CanvasTextCommand(83, 66, "edge", 4);
+        CanvasScrollTransform zoomed = CanvasScrollTransform.of(BOUNDS, 200, 200, 1.2);
+        PanelLayoutSnapshot layout = PanelLayoutSnapshot.builder(BOUNDS)
+            .addChild("zoomed", BOUNDS, CanvasModel.of(List.of(edgeText)), zoomed)
+            .build();
+
+        PanelRenderProjection projection = PanelRenderProjection.of(
+            new PanelInteractionState(new PanelFocusModel(layout, List.of("zoomed")), history()));
+
+        assertEquals(List.of(new CanvasTextCommand(100, 79, "edge", 4)), projection.commands());
+        assertEquals(
+            List.of(edgeText),
+            CanvasCommandComposition.composeAndClip(layout, BOUNDS).commands());
     }
 
     @Test

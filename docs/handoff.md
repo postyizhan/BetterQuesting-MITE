@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `feat: 为拒绝请求加入有界限频记录`（78 个提交）时。若 `git log --oneline | wc -l` 已明显大于 78，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `fix: 投影发布已解析屏幕绘制坐标`（100 个提交）加上一批未提交的投影裁剪修复时。若 `git log --oneline | wc -l` 已明显大于 100，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 79 | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat: 增加 C2S NBT 字段白名单接缝`（本批待提交） | `git log -1 --format=%s` |
-| 分支与远端 | `main`，与 `origin/main` 同步前需 push | `git status -sb; git log origin/main..HEAD --oneline \| wc -l` |
-| 工作树 | 本批未提交；受保护的 `gradlew` mode-only 变更仍保留 | `git status --porcelain` |
-| 主源码 | 196 个文件 / 24969 行 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 100 个文件 / 23437 行（其中 95 个含测试方法，5 个是 fixture/oracle 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1258 个测试，0 failure、0 error、0 skipped**，96 个测试类 | `./gradlew test --rerun-tasks --console=plain` 后汇总 XML；本批修复后的完整 test 已由主 Agent 重跑并读取 XML；clean 变体曾在依赖缓存未恢复时失败，依赖恢复后基线 clean test 已通过 |
+| 提交数 | 100 | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `fix: 投影发布已解析屏幕绘制坐标`；投影裁剪修复（§12.4）本批未提交 | `git log -1 --format=%s` |
+| 分支与远端 | 本批在隔离工作树分支 `wt/bqmite-stage5-projection-clamp-fix` 上，**未合回 `main`、未 push** | `git status -sb; git rev-parse --abbrev-ref HEAD` |
+| 工作树 | 本批未提交，仅 `PanelRenderProjection.java`、`PanelRenderProjectionTest.java`、本文三个文件被改 | `git status --porcelain` |
+| 主源码 | 219 个文件 / 29956 行 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 119 个文件 / 26740 行（其中 113 个含测试方法，6 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1360 个测试，0 failure、0 error、0 skipped**，113 个测试类 | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令与数字均为本轮实测，见 §12.5）；clean 变体曾在依赖缓存未恢复时失败，依赖恢复后基线 clean test 已通过 |
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。本次 macOS 基线为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
 - `FishModLoader/` 是本地克隆的参考仓库，已进 `.gitignore`；构建实际用 Maven 坐标 `FishModLoader:3.4.2`，不引用该目录。
@@ -902,3 +902,111 @@ grep -rln -i "eferred\|TODO" src/main/java
 用户已在 `plan.md` 把 EMI 集成标为高优先级，替代原 NEI 集成，参考代码在 `retroEMI-MITE-master/`（不提交）。
 
 但这属于阶段 10 可选兼容模块，**不要提前动**。plan.md §3.2 和 §6 阶段 10 的约束仍然有效：独立 feature flag、运行时模组存在性检查、核心代码无静态引用、缺失不阻止数据库加载和服务器启动。
+
+---
+
+## 12. 阶段 5：客户端 GUI 逻辑层（`client/gui`）
+
+`ea55d27`..`d252b0b` 共 16 个提交建起了这一层，本文档此前**完全没有提到它**——这是本文第二次成规模落后（第一次漏掉阶段 4）。
+
+范围界定：这 16 个提交交付的是**纯逻辑层加一个平台适配壳**，全部由 JVM 单元测试覆盖。**没有任何运行时或视觉验证发生过**：没跑 `runClient`、没在游戏内看过一帧、`CanvasDrawTarget` 至今没有接真实图形的实现。下面每条都是从源码和测试读出来的，不是从运行中观察到的。
+
+### 12.1 分层清单（按提交顺序）
+
+| 提交 | 新增/修改 | 职责 |
+|---|---|---|
+| `ea55d27` | `GuiScreenCanvasAdapter`、`CanvasAdapterListener`、`CanvasModel`、`CanvasCommand`、`CanvasRect`、`CanvasRectCommand`、`CanvasTextCommand` | Screen/Canvas 适配层与命令值类型；`CanvasModel` 上限 `MAX_COMMANDS = 256`，`CanvasRect` 上限 `MAX_COORDINATE = MAX_DIMENSION = 16384` |
+| `ec5cefc` | `CanvasScrollTransform`、`CanvasPoint` | 有界滚动/缩放变换，内容↔局部↔屏幕三空间互转；坐标上限 `MAX_COORDINATE = 1e9` |
+| `bad22dd` | `PanelLayoutSnapshot` | 不可变面板布局：自身 canvas + 变换 + 至多 `MAX_CHILDREN = 256` 个直接子节点，子节点变换的 viewport 必须等于其 bounds |
+| `596c80d` | `PanelInputHitRoute`、`PanelInputEvent` | 纯命中路由：绝对屏幕坐标，插入顺序即绘制顺序，最后插入者为最上层目标 |
+| `f447885` | `CanvasCommandComposition`（改 `CanvasModel`） | 命令合成与裁剪选择：矩形按正面积相交、文本按锚点包含、右/下边半开 |
+| `ce1faf7` | `PanelFocusModel` | 不可变焦点状态，给定顺序即导航顺序，畸形请求原值返回 |
+| `1a7f424` | `PanelActivationIntent` | 只记录激活意图，不派发 handler、不改焦点 |
+| `0facfc1` | `PanelNavigationModel` | 导航意图与当前面板分离，只记录 back/forward/switch 请求 |
+| `9aa868c` | `PanelHistoryModel` | 有界历史 + 游标，回退后新增会丢弃前向分支（浏览器语义） |
+| `9847a6e` | `PanelHistorySnapshotAdapter` | 只读历史快照 + 受保护的纯导航跃迁 |
+| `c0df0e4` | `PanelInteractionState` | 聚合焦点/激活/导航/历史四个值模型 |
+| `4865911` | `PanelRenderProjection` | 从一个 state 派生只读绘制命令投影，带每个子节点的 `VisualState` |
+| `e961851` | `PanelInteractionController` | 把监听器回调映射为 state 跃迁并发布投影；持有唯一一个 `volatile Snapshot` 可变格 |
+| `d70dc96` | 改 `GuiScreenCanvasAdapter` | 把 controller 与 renderer 两个角色接线，输入先给 controller、再给 renderer，都不消费才落到父类 |
+| `1802be9` | `CanvasDrawTarget`、`CanvasRenderAdapter` | 绘制接缝（int 坐标 + 打包 ARGB）与最薄渲染适配器 |
+| `d252b0b` | 改 `PanelRenderProjection`、`CanvasRenderAdapter` | 投影改为发布**已解析屏幕绘制坐标**，渲染器自身不做任何坐标运算 |
+
+### 12.2 平台依赖边界
+
+`client/gui` 里**只有一个文件**碰平台：`GuiScreenCanvasAdapter.java` 第 5 行 `import net.minecraft.GuiScreen`（`extends GuiScreen`）。其余 22 个文件零 `net.minecraft` / `org.lwjgl` / `GL11` / `FontRenderer` / `Tessellator` 引用，因此不需要游戏客户端就能测。复现：
+
+```sh
+grep -rn 'net\.minecraft\|org\.lwjgl\|GL11\|FontRenderer\|Tessellator' \
+  src/main/java/com/github/postyizhan/betterquesting/client/gui/
+```
+
+`CanvasDrawTarget` 是绘制接缝：只有 `beginClip`/`endClip`/`fillRectangle`/`drawText` 四个方法，全 int 坐标 + 打包 ARGB（与上游 `GuiColorStatic` 的打包一致，主题常量可直接搬）。**真正说话给图形 API 的实现属于 platform 层，现在还不存在**——这是阶段 5 剩下的主要缺口之一。
+
+`ClientPackageIsolationTest` 反向锁死边界：`src/main/java` 里非 `client/`、非 `mixin/` 的源码不得出现 `GuiScreenCanvasAdapter`、`client.gui` 包名、`net.minecraft.GuiScreen`、`org.lwjgl.opengl` 等字样。
+
+### 12.3 坐标契约
+
+三个坐标空间：**content**（未缩放画布空间，命令的作者空间）→ **local**（相对 viewport 左上角）→ **screen**（绝对屏幕，y 向下，原点屏幕左上）。
+
+**两套上限不同，这一点是坑的根源**：
+
+| 层 | 上限 | 用途 |
+|---|---|---|
+| `CanvasRect.MAX_COORDINATE` / `MAX_DIMENSION` | `16384` | 整数绘制网格能表达的范围 |
+| `CanvasScrollTransform.MAX_COORDINATE` | `1e9` | 变换与选择阶段的浮点算术范围 |
+
+职责划分：
+
+- **选择**归 `CanvasCommandComposition`，且只归它——矩形正面积相交、文本锚点包含、右/下边半开。投影不改变哪些命令被选中，只重写几何。
+- **投影**（`PanelRenderProjection`）负责把命令从各自面板的 content 空间经**该面板自己的** `contentToScreen` 映射成已解析绘制坐标。子节点的 `Entry.bounds()` **不再平移**，因为面板 bounds 本身就是变换 viewport，已是屏幕坐标。
+- **渲染**（`CanvasRenderAdapter`）不做任何坐标运算，只按模型自带顺序派发，并为同一个 clip 开**至多一个** scissor scope，`finally` 关闭。
+- 文本裁剪归 scissor 而不归模型：选择只看锚点，因为量字形需要字体度量，而那只有平台有。
+
+### 12.4 投影裁剪决策（本批未提交的修复）
+
+`d252b0b` 之后一次独立只读审核（外部代理）报出三个问题，本批修的就是它们。**结论要记住的是决策，不是过程**：
+
+**缺陷**：`toDrawSpace` 对平移后的四条边逐个取整并校验 `CanvasRect` 的 `±16384`，任一边越界就抛异常、丢掉**整个矩形**。但选择层用的是 `1e9`。于是"确实与 clip 相交、只是延伸到 16384 之外"的几何被整块抹掉——典型表现是**满视口背景填充静默消失**：viewport 不在原点，或 `内容宽 × scale > 16384`（比如缩放后的任务地图）就会触发。
+
+**决策：先裁剪到当前 clip，再取整，顺序不能反。**
+
+- 为什么视觉等价：clip 自身就是合法 `CanvasRect`（故裁剪后必然落在 `±16384` 内），而 `CanvasRenderAdapter` 本来就为**同一个** clip 开 scissor，所以裁剪后的填充覆盖的像素与超大填充完全一致。
+- clip 要**传进平移步骤**（`toDrawSpace(commands, transform, clip)`），不能就地用全局边界代替：裁到 `±MAX_COORDINATE` 会发布 `(0,0,16384,16384)`、`(15000,-1000,1384,3000)` 这类远超 clip 的几何，已由测试锁死（见 §12.5 反转 2）。
+- **仍然丢弃**的唯一情形：裁剪并取整后没有面积（整体不足一个绘制单位，如 scale 0.01 下 20 内容单位 = 0.2 绘制单位）。绘制接缝承诺严格正的宽高。
+
+**文本锚点不裁剪**，这是有意的取舍。锚点是字形盒原点而不是延伸量，移动它会让整行**重排**而不是被裁短；取整因此可能把锚点留在 clip 半开右/下边外**至多半个绘制单位**。这个容差已在 `PanelRenderProjection` 类 javadoc 里明写，与 `CanvasDrawTarget#beginClip` 早就写明的"锚点在 clip 内、字形仍可溢出、由 clip scope 兜住"是同一个容差——半个单位严格小于它。备选方案（取整后重新判 clip、越界即丢）会让 `commands()` 与合成层的选择结果发生分歧，而"选择只归合成层"是这一层的基本不变量，代价大于收益。
+
+两条连带的文档更正：
+
+- `drawCoordinate` 的非有限与越界两个 guard 现在都是**不可达的纵深防御**：`CanvasScrollTransform` 只返回有限坐标；矩形边已裁到 clip 内、文本锚点由选择保证在 clip 内，而 clip 是 `CanvasRect`。保留它们是为了将来哪天这两个性质被破坏时**响亮地丢一条命令**而不是静默发布垃圾。同理 `toDrawSpace` 的 `catch`：选择层用同一个变换算同样的角点，已经排除了会溢出的几何。
+- 合成命令上限（256）现在约束的是**平移后存活**的命令数：平移发生在 `append` 之前，所以在平移里被丢掉的命令不计入上限。类 javadoc 原先说"裁剪结果超上限则失败关闭为 `empty()`"，措辞已改为按已发布命令计。
+
+### 12.5 本批验证记录
+
+改动文件只有三个：`client/gui/PanelRenderProjection.java`、`client/gui/PanelRenderProjectionTest.java`、本文。命令与数字都是实测：
+
+```sh
+bash ./gradlew --no-daemon test --rerun-tasks --console=plain
+grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' \
+  build/test-results/test/*.xml | awk -F'"' '{s[$1]+=$2} END{for(k in s) printf "%s%s\n", k, s[k]}'
+```
+
+- **先写测试（RED）**：3 个失败，实际值分别是 `[]`（满 clip 背景整块消失）、`[]`（viewport 在 x=16000 时同样整块消失）、`CanvasRect[x=-1,y=-1,width=102,height=83]`（scale 1.2 下四条边全部向外取整、越出 clip）。期望值分别是 `CanvasRect[0,0,100,80]`、`CanvasRect[16000,0,200,80]`、`CanvasRect[0,0,100,80]`。
+- **修复后（GREEN）**：`tests=1360, failures=0, errors=0, skipped=0`，113 个测试类；`client/gui` 占 102 个测试。
+- **反转 1**（把 `confined` 改成恒等，即退回缺陷行为）：恰好那 3 个测试失败，无其他连带失败 → 测试确实锁住了裁剪行为。
+- **反转 2**（裁到 `±CanvasRect.MAX_COORDINATE` 而非 clip）：同样 3 个失败，实际值 `CanvasRect[0,0,16384,16384]`、`CanvasRect[15000,-1000,1384,3000]`、`CanvasRect[-1,-1,102,83]` → 测试锁的是"裁到 clip"，不是"裁到全局边界"。
+- 反转后均用 Edit 精确恢复并核实过文件真实内容（不用 `sed` 改多行 Java，硬规则第 4 条）。
+
+`PanelRenderProjectionTest` 现有 14 个测试。其中 `publishesATextAnchorAtItsNearestDrawUnitEvenOnTheClipsHalfOpenEdge` 是**特征化测试**（characterization test）：它在修复前后都通过，锁的是 §12.4 那条被选择为"文档化容差"而非"越界即丢"的行为，不要把它当成回归证据。
+
+### 12.6 阶段 5 尚未做的验证与缺口
+
+**不要把下面任何一条写成已完成**：
+
+- **零运行时验证**：没跑过 `runClient`，没在 1.6.4-MITE 客户端里加载过任何一个 GUI，没观察过一帧画面。整层的正确性目前只有 JVM 单元测试支撑。
+- **零视觉验证**：scissor 是否真的把字形挡住、裁剪后的填充是否与预期像素一致、缩放下是否有半像素缝，全部未观察。
+- **`CanvasDrawTarget` 没有真实实现**：platform 层的图形实现还没写，所以"渲染适配器把命令派发到真实屏幕"这条链路端到端从未跑通过。
+- **本批未过异源审核**：硬规则第 6 条要求每批过 codex 审核。本批是对一次外部只读审核结论的**修复**，修复本身还没有被独立审核过；合并回 `main` 前应补 `codex exec review --uncommitted`。
+- **本批未提交**：仍在隔离工作树分支 `wt/bqmite-stage5-projection-clamp-fix` 上，未合回 `main`、未 push。
+- 阶段 5 与 `plan.md` 的验收标准对齐情况没有逐条核对过；接手时以 `plan.md` 为权威重新对表。

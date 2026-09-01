@@ -27,16 +27,29 @@ import java.util.Optional;
  * translation only rewrites the geometry of commands the clip already kept, never their order.</p>
  *
  * <p>Because commands are integer-typed and bounded, a translated coordinate is rounded to the
- * nearest draw unit, and a command is dropped when its screen geometry cannot be expressed as one:
- * non-finite arithmetic, a coordinate or extent outside {@link CanvasRect}'s bound, and a rectangle
- * that rounds away to no area are all excluded individually rather than published untranslated.</p>
+ * nearest draw unit. A rectangle is confined to the clip <em>before</em> it is rounded, in that
+ * order: the selection layer works to {@link CanvasScrollTransform#MAX_COORDINATE} while a draw
+ * coordinate is bounded by {@link CanvasRect}, so an edge reaching far outside the clip still
+ * belongs to a fill the clip keeps, and confining it is what lets that fill be published at all.
+ * Since {@link CanvasRenderAdapter} opens one clip scope for this same clip, the confined rectangle
+ * covers exactly the pixels the unconfined one would. A rectangle left with no area after that —
+ * one whose whole extent is below a single draw unit — is dropped, because the draw seam is
+ * promised positive extents.</p>
+ *
+ * <p>A text anchor is <em>not</em> confined, because it is a glyph-box origin rather than an extent
+ * and moving it would reflow the run instead of trimming it. Rounding may therefore leave an anchor
+ * up to half a draw unit outside the clip, on its half-open right or bottom edge. That tolerance is
+ * deliberate, and it is the same one {@link CanvasDrawTarget#beginClip} already documents for a
+ * glyph run whose anchor is inside the clip: the clip scope, not the anchor, bounds the pixels.</p>
  *
  * <p>A child's {@link Entry#bounds()} is <em>not</em> translated, because a panel's bounds are its
  * transform viewport, which {@link CanvasScrollTransform} already defines in screen coordinates.</p>
  *
  * <p>This value never draws and never touches a renderer, resources, network, or permissions.
  * Because a render path must not throw, null, stale, and invalid input fail closed to
- * {@link #empty()}; that includes a clipped result exceeding the composition command bound.</p>
+ * {@link #empty()}; that includes a set of <em>published</em> commands exceeding the composition
+ * command bound. Commands are translated before they are appended, so the bound applies to what
+ * survives translation and a command dropped there does not count towards it.</p>
  */
 public final class PanelRenderProjection {
     private static final PanelRenderProjection EMPTY = new PanelRenderProjection(
@@ -127,7 +140,8 @@ public final class PanelRenderProjection {
                 CanvasCommandComposition.of(layout.canvas())
                     .clippedTo(clip, layout.transform())
                     .commands(),
-                layout.transform());
+                layout.transform(),
+                clip);
             CanvasCommandComposition composition =
                 CanvasCommandComposition.ofCommands(rootCommands);
             List<Entry> entries = new ArrayList<>(layout.children().size());
@@ -136,7 +150,8 @@ public final class PanelRenderProjection {
                     CanvasCommandComposition.of(child.canvas())
                         .clippedTo(clip, child.transform())
                         .commands(),
-                    child.transform());
+                    child.transform(),
+                    clip);
                 composition = composition.append(CanvasModel.of(childCommands));
                 entries.add(new Entry(
                     child.id(),
@@ -165,15 +180,15 @@ public final class PanelRenderProjection {
 
     /**
      * Maps one panel's already-selected commands from its content space into resolved draw
-     * coordinates, keeping their order. A command that cannot be expressed as a bounded integer
-     * draw command is left out instead of being published where it does not belong.
+     * coordinates against {@code clip}, keeping their order. A command that cannot be expressed as a
+     * bounded integer draw command is left out instead of being published where it does not belong.
      */
     private static List<CanvasCommand> toDrawSpace(
-        List<CanvasCommand> commands, CanvasScrollTransform transform
+        List<CanvasCommand> commands, CanvasScrollTransform transform, CanvasRect clip
     ) {
         List<CanvasCommand> drawCommands = new ArrayList<>(commands.size());
         for (CanvasCommand command : commands) {
-            CanvasCommand drawCommand = toDrawSpace(command, transform);
+            CanvasCommand drawCommand = toDrawSpace(command, transform, clip);
             if (drawCommand != null) {
                 drawCommands.add(drawCommand);
             }
@@ -183,7 +198,7 @@ public final class PanelRenderProjection {
 
     /** Returns the screen-space command, or null when it has no drawable representation. */
     private static CanvasCommand toDrawSpace(
-        CanvasCommand command, CanvasScrollTransform transform
+        CanvasCommand command, CanvasScrollTransform transform, CanvasRect clip
     ) {
         try {
             if (command instanceof CanvasRectCommand rectangleCommand) {
@@ -192,13 +207,19 @@ public final class PanelRenderProjection {
                 CanvasPoint bottomRight = transform.contentToScreen(
                     (double) rectangle.x() + rectangle.width(),
                     (double) rectangle.y() + rectangle.height());
-                int left = drawCoordinate(topLeft.x());
-                int top = drawCoordinate(topLeft.y());
-                int right = drawCoordinate(bottomRight.x());
-                int bottom = drawCoordinate(bottomRight.y());
+                double clipRight = (double) clip.x() + clip.width();
+                double clipBottom = (double) clip.y() + clip.height();
+                // Confine each edge to the clip first, then round. Selection works to 1e9 while a
+                // draw coordinate is bounded by CanvasRect, so an edge far outside the clip would
+                // otherwise take the whole fill with it; the renderer scissors to this same clip, so
+                // the confined fill covers exactly the pixels the unconfined one would.
+                int left = drawCoordinate(confined(topLeft.x(), clip.x(), clipRight));
+                int top = drawCoordinate(confined(topLeft.y(), clip.y(), clipBottom));
+                int right = drawCoordinate(confined(bottomRight.x(), clip.x(), clipRight));
+                int bottom = drawCoordinate(confined(bottomRight.y(), clip.y(), clipBottom));
                 if (right <= left || bottom <= top) {
-                    // Sub-draw-unit after rounding: the draw seam is promised positive extents, and
-                    // a zero-area fill is invisible anyway, so publish nothing for it.
+                    // Sub-draw-unit after confining and rounding: the draw seam is promised positive
+                    // extents, and a zero-area fill is invisible anyway, so publish nothing for it.
                     return null;
                 }
                 return new CanvasRectCommand(
@@ -206,6 +227,10 @@ public final class PanelRenderProjection {
                     rectangleCommand.color());
             }
             if (command instanceof CanvasTextCommand textCommand) {
+                // An anchor is deliberately not confined: it is a glyph-box origin rather than an
+                // extent, so moving it would reflow the run instead of trimming it. Rounding may
+                // leave it up to half a draw unit outside the clip's half-open edge, the tolerance
+                // CanvasDrawTarget#beginClip already carries for glyph runs.
                 CanvasPoint anchor = transform.contentToScreen(textCommand.x(), textCommand.y());
                 return new CanvasTextCommand(
                     drawCoordinate(anchor.x()),
@@ -214,15 +239,24 @@ public final class PanelRenderProjection {
                     textCommand.color());
             }
         } catch (RuntimeException undrawableGeometry) {
-            // Overflowing transform arithmetic and an unrepresentable rectangle both drop the one
-            // command rather than escaping from a render path or blanking the whole panel.
+            // Defence in depth: selection evaluates the same corners through the same transform, so
+            // it already excluded geometry whose arithmetic overflows. If that ever stops holding,
+            // this drops the one command rather than escaping a render path or blanking the panel.
             return null;
         }
         // A command kind with no known geometry is dropped rather than published unchanged.
         return null;
     }
 
-    /** Rounds a transformed coordinate onto the integer draw grid, rejecting unbounded results. */
+    /**
+     * Rounds a transformed coordinate onto the integer draw grid, rejecting unbounded results.
+     *
+     * <p>Both guards are unreachable defence in depth rather than live filters:
+     * {@link CanvasScrollTransform} only ever returns finite coordinates, and every value handed
+     * here is either an edge already confined to the clip or a text anchor selection placed inside
+     * it, so it lies within a {@link CanvasRect}'s own bound. They stay so that a future change
+     * which breaks either property drops one command loudly instead of publishing nonsense.</p>
+     */
     private static int drawCoordinate(double value) {
         if (!Double.isFinite(value)) {
             throw new IllegalArgumentException("non-finite draw coordinate: " + value);
@@ -232,6 +266,16 @@ public final class PanelRenderProjection {
             throw new IllegalArgumentException("draw coordinate outside canvas bounds: " + value);
         }
         return (int) rounded;
+    }
+
+    /**
+     * Confines one translated edge to the clip so a bounded draw command can carry it.
+     *
+     * <p>A non-finite input propagates rather than being silently pinned to an edge, so
+     * {@link #drawCoordinate} stays the single place that rejects it.</p>
+     */
+    private static double confined(double value, double minimum, double maximum) {
+        return Math.max(minimum, Math.min(maximum, value));
     }
     /** Returns the screen-space clip, or empty for the projection that draws nothing. */
     public Optional<CanvasRect> clip() {
