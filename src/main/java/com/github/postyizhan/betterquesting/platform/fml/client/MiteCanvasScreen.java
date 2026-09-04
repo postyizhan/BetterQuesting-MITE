@@ -35,8 +35,8 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         this.target = Objects.requireNonNull(target, "target");
     }
 
-    /** Returns the target owned by this screen. */
-    public CanvasDrawTarget target() {
+    /** Returns the target owned by this screen for package-local wiring assertions. */
+    CanvasDrawTarget target() {
         return target;
     }
 
