@@ -14,39 +14,31 @@
 
 ## 当前真实基线
 
-本节数字由 2026-12-01 在 **Linux aarch64 载体**（`carrier`，仓库已从 Mac 迁到 `~/code/BetterQuesting-MITE`）实测，每条都给了复现命令。**接手后第一件事是重跑这些命令核对**，不要假设它们仍然成立。
+本节数字由 2026-12-02 在 **Linux aarch64 载体**（`carrier`，仓库已从 Mac 迁到 `~/code/BetterQuesting-MITE`）实测，每条都给了复现命令。**接手后第一件事是重跑这些命令核对**，不要假设它们仍然成立。
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 108 | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `style: 恢复 gradlew 可执行位`（其前一个是 `docs: 添加 AGENTS.md 项目规范`；两者都是仓库迁入载体后的整理提交，**不碰 `src/`**。最后一个功能提交是 `feat: 增加只读任务列表 Canvas 模型与 Screen 初始内容`） | `git log -3 --format=%s` |
-| 分支与远端 | `main`，领先 `origin/main` **30 个提交**（`e228d18` 之后未 push）；阶段 5 全部提交已在 `main` 上，没有待合并的工作树分支 | `git status -sb; git rev-list --count origin/main..main` |
-| 工作树 | 干净（`AGENTS.md` 已于 2026-12-02 入库；`gradlew` 可执行位已提交）。本次对表只改 `docs/handoff.md` 与 `plan.md`，两者待提交 | `git status --porcelain` |
+| 提交数 | 111 | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `docs: 同步 handoff 基线到 1403/0 并关闭已知失败小节`（其前一个是 `test: 修复会话拆除测试的时序竞态断言`；最后一个功能提交仍是 `feat: 增加只读任务列表 Canvas 模型与 Screen 初始内容`） | `git log -3 --format=%s` |
+| 分支与远端 | `main`，领先 `origin/main` **33 个提交**（`e228d18` 之后未 push）；阶段 5 全部提交已在 `main` 上，没有待合并的工作树分支 | `git status -sb; git rev-list --count origin/main..main` |
+| 工作树 | 干净（本次对 `docs/handoff.md` 的基线更新随 `2ab60bf` 之后的 docs 提交入库） | `git status --porcelain` |
 | 主源码 | 228 个文件 / 30659 行 | `find src/main/java -name '*.java' \| wc -l` |
 | 测试源码 | 125 个文件 / 27529 行（其中 118 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1403 个测试、1 failure、0 error、0 skipped**，119 个测试类。唯一失败是 `LoginSyncBulkSyncOrchestratorTest.bulkPublicationCallbackCanWaitForConcurrentSessionTeardown`（第 340 行）。**定性：负载敏感的时序竞态，不是稳定失败** —— 并发负载下两次全量重跑复现，但单独 `--tests` 连跑 3 次全过、轻载全量重跑也全过（斑夏 2026-12-02 00:1x 实测）。详见下方「基线上的一个已知失败」 | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令见 §3）。**在载体上跑之前先读 §9「载体（Linux aarch64）」**：JDK 不在 PATH，且 `1.6.4-MITE.jar` 必须手工预置 |
+| 测试基线 | **1403 个测试、0 failure、0 error、0 skipped**，119 个测试类（2026-12-02 载体实测，`--rerun-tasks` 连续 3 次，负载 10→17）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令见 §3）。**在载体上跑之前先读 §9「载体（Linux aarch64）」**：JDK 不在 PATH，且 `1.6.4-MITE.jar` 必须手工预置 |
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
 - `FishModLoader/` 是本地克隆的参考仓库，已进 `.gitignore`；构建实际用 Maven 坐标 `FishModLoader:3.4.2`，不引用该目录。
 - 不要把具体易变化的 HEAD hash 写入交接文档，提交信息可以记录。
 
-#### 基线上的一个已知失败（未处理）
+#### 已修复：会话拆除测试的时序竞态（提交 `2ab60bf`，2026-12-02）
 
-`LoginSyncBulkSyncOrchestratorTest.bulkPublicationCallbackCanWaitForConcurrentSessionTeardown` 是一处**负载敏感的时序竞态**：并发跑（多个 worker + 构建同时占用 CPU）时两次全量 `--rerun-tasks` 均命中同一行；单独 `--tests` 连跑 3 次全过、轻载全量也全过。
+`LoginSyncBulkSyncOrchestratorTest.bulkPublicationCallbackCanWaitForConcurrentSessionTeardown` 曾是载体上唯一的失败：`assertFalse(teardown.get().isAlive())`（第 340 行）间歇性 `expected false, was true`，第 338 行 outcome 断言通过、第 341 行因此未执行。**负载相关性是概率性的，不是单调的**：实测在负载 2.4 单独跑该类即复现，负载 17 单独跑却通过；修复前反转 6 次中 1 次命中。
 
-```
-org.opentest4j.AssertionFailedError at LoginSyncBulkSyncOrchestratorTest.java:340
-  assertFalse(teardown.get().isAlive());   // expected false, was true
-```
+测试结构：publication 回调里起一个 daemon 线程执行 `clientSession.close()`，**返回后**再 `countDown()`；回调用 `closeFinished.await(1, SECONDS)` 等它。`countDown()` 到 `await()` 返回之间只有单向 happens-before，线程在 `countDown()` 之后还要真正退出；因此「回调已返回 ⇒ teardown 线程已 `isAlive()==false`」是没有同步保证的假设。
 
-测试结构：publication 回调里起一个 daemon 线程执行 `clientSession.close()` 并 `countDown`，回调用 `closeFinished.await(1, SECONDS)` 等它，然后依次断言 outcome 为 `CLOSED`（第 338 行）、teardown 线程已终止（第 340 行）、orchestrator 已关闭（第 341 行）。**第 338 行通过，第 340 行失败，第 341 行因此未执行**。
+归因为**测试缺陷而非产品缺陷**的依据：`accept()` 返回 `CLOSED` 由 `LoginSyncSession.lifecycleLock` 保护（`close()` 在锁内写 `state=CLOSED`，`accept()` 在同一锁内读），与线程终止是两件事；修复后在 `join(1000)` 之后断言，连续 8 次运行（类 5 次 + 全量 3 次）都没有出现 join 后仍存活——若是 `close()` 路径的可见性问题，join 后仍会 alive。codex（`-s read-only`）异源审核同样结论。
 
-原因判断（读码得出，未经反转验证）：latch 在 `clientSession.close()` **返回之前**释放，回调随即从 `await` 返回、`publishCompleted` 返回、`accept` 返回，此时 teardown 线程可能还在执行 `LoginSyncSession.close()` 尾部的 `synchronized` 退出与线程收尾。`CountDownLatch.countDown()` 到 `await()` 返回之间有 happens-before，但**反向没有**，所以「回调已返回 ⇒ teardown 线程已 `isAlive()==false`」是一个没有同步保证的假设。该测试自 `955c514`（2026-08-16）起在 macOS 上一直绿，迁到 Linux aarch64 后首次运行即暴露。
-
-处置原则：
-- **这是测试的竞态假设，不是已证实的产品缺陷**；但也不能排除 `close()` 路径在弱内存模型下真的有可见性问题。要分清两者，已建 Kanban 卡 `t_01ff811c`：先在 Mac 上重跑确认仍绿，再把第 340 行改成 `teardown.get().join(1000)` 后断言——若 join 后仍 alive 才是产品问题。
-- 在修复前，**不得把 1403/0 当作基线宣称**，也不得用 `--tests` 排除该类来"凑绿"。
-- 它不影响 §12 阶段 5 的任何结论：该测试属 `network/sync`（阶段 4）。
+修法只动测试：在 `assertFalse(isAlive())` 前 `teardown.get().join(1000L)`，断言本身不变（仍要求 1 秒内终止且随后 `isAlive()==false`），无 sleep、无放宽、无排除。修复后载体全量 `--rerun-tasks` 连续 3 次 **1403/0/0/0**。该测试属 `network/sync`（阶段 4），不影响 §12 阶段 5 的任何结论。**未做的一步**：原计划「先在 Mac 上重跑确认仍绿」没有执行（本轮无 Mac 访问），修复只改测试同步点、不改产品代码，Mac 上应仍绿，但这是推断不是实测——下次在 Mac 上跑全量时顺手核对。
 
 ---
 
@@ -237,7 +229,7 @@ codex 会把被审代码发送到 `~/.codex/config.toml` 里配置的 provider�
 
 ## 3. 当前状态
 
-最近一次实测基线（2026-12-01，载体 Linux aarch64，HEAD 为任务列表 Canvas 模型批次）：**119 个测试类、1403 个测试，1 failure、0 error、0 skipped**；唯一失败是阶段 4 的 `LoginSyncBulkSyncOrchestratorTest.bulkPublicationCallbackCanWaitForConcurrentSessionTeardown`，详见「当前真实基线」末尾的「基线上的一个已知失败」。在 macOS 上同一套代码此前为 1360/0（阶段 5 投影裁剪批次），1403 比 1360 多出的 43 个全部来自 §12.7 的三个批次。
+最近一次实测基线（2026-12-02，载体 Linux aarch64）：**119 个测试类、1403 个测试，0 failure、0 error、0 skipped**（`--rerun-tasks` 连续 3 次）。2026-12-01 时曾有 1 个失败——阶段 4 的 `LoginSyncBulkSyncOrchestratorTest.bulkPublicationCallbackCanWaitForConcurrentSessionTeardown`，已在 `2ab60bf` 修复，详见「当前真实基线」末尾的「已修复：会话拆除测试的时序竞态」。在 macOS 上同一套代码此前为 1360/0（阶段 5 投影裁剪批次），1403 比 1360 多出的 43 个全部来自 §12.7 的三个批次。
 
 取数方式固定为下面两条命令，**不要用 Gradle 退出码或 `BUILD SUCCESSFUL` 当证据**——本项目已出现过全部 task `UP-TO-DATE` 的缓存命中，那种"成功"对当前代码状态零信息量：
 
@@ -684,7 +676,7 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 
 ### 4.5 下一会话首轮动作
 
-1. **核对基线**：`git status`、`git log -1 --format=%s`，然后按 §3 的两条命令实测测试数。不要相信本文档写的数字。在载体上预期 **1403/1**，那 1 个失败是「当前真实基线」末尾记录的已知时序断言；若失败数不是恰好 1 或失败的换了别的测试，先查清再动手。
+1. **核对基线**：`git status`、`git log -1 --format=%s`，然后按 §3 的两条命令实测测试数。不要相信本文档写的数字。在载体上预期 **1403/0**（2026-12-02 起；此前长期存在的 1 个时序失败已在 `2ab60bf` 修复）；若出现任何失败，先查清再动手，不要默认它是「已知失败」。
 2. **跑 codex 烟测**（§2），确认异源审核通路可用，命令必须带 `< /dev/null`。同时 `cat ~/.codex/config.toml` 核对 provider 是否仍是 §2 记录的那个——换了就要重新向用户取外发授权。通路坏了先告知用户，不要静默跳过审核。
 3. ~~**阶段 4 第 7 项：把 `OperationDeduplicator` 接到第一个 C2S mutation handler。**~~ 已完成，见 §4.4「C2S 变更框架」。生产仍是零业务 handler + `DENY_ALL`，这是 plan.md 验收第 3 条的有意范围，**不要**顺手实现真实编辑或领奖（那是阶段 7/9）。
 4. ~~**阶段 4 第 9 项：拒绝请求限频记录。**~~ 已完成，见 §4.4「拒绝请求限频记录」。默认参数（per-key 3/10s、全局 30/10s、跟踪键 256）是工程判断值未经真实负载调优，嫌吵或嫌少就调这三个常量，不要改结构。
@@ -692,7 +684,7 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 6. ~~**闭合客户端线程假设**：本批已用 mapped JAR `javap` 确认 MITE `NetClientHandler` 排空点与游戏 tick 同线程（见 `docs/platform-probes.md`），RIC 侧也已由源码排除自身切线程。~~ 已完成证据核实；该结论仍需真实客户端运行时 smoke 才能成为端到端验收证据。
 7. **`QuestCache` 与 `IQuestSettings.canUserEdit`**（§4.3 第 9 项）。两者阻塞阶段 5 GUI 与阶段 7 权限，越晚做越贵。`canUserEdit` 现在还多了一个下游：mutation 的 `MutationPermissionPolicy` 生产实现是 `DENY_ALL` 占位，等它落地才能替换。
 8. **阶段 5 的下一步**（§12.6 对表后最紧的缺口，按依赖顺序）：(a) 先在载体/Mac 上跑一次 `runClient`，把 `MiteCanvasDrawTarget` 的 GL 调用真正执行一次——它至今零执行，后面所有视觉工作都压在「它能不能跑」上；(b) 把 `MiteCanvasScreen` + `QuestListScreenContent` 接到一个真实入口（ManyLib `openQuests` 热键，`plan.md` 工作 2e/6），这是第一次让 Screen 真的显示出来；(c) 补 §12 阶段 5 全部提交的异源审核（§12.6 末尾）。**不要**先做 theme/资源迁移——那是在没验证过渲染链路之前先堆工作量。
-9. **修掉「基线上的一个已知失败」**（「当前真实基线」末尾，Kanban 卡 `t_01ff811c`）：先在 Mac 上重跑确认仍绿，再把 `LoginSyncBulkSyncOrchestratorTest:340` 的 `isAlive()` 断言改成 `join(1000)` 后断言，用反转法区分「测试竞态假设」与「`close()` 真有可见性问题」。修好之前载体上的全量测试恒为退出码 1。
+9. ~~**修掉「基线上的一个已知失败」**（`LoginSyncBulkSyncOrchestratorTest:340` 时序断言）。~~ 已完成（`2ab60bf`，2026-12-02）：归因为测试竞态（非产品可见性问题），只改测试（`join(1000)` 后原断言不变），反转法 6 次中 1 次命中，修复后全量 1403/0 连续 3 次；codex 异源审核通过。记录见「当前真实基线」末尾。
 
 每个批次的收尾固定为：主 Claude 核实 `javap` owner/字段/descriptor 与测试结果 → 反转法验证关键修复并 1:1 归因 → codex 异源审核 → 自己核实审核结论 → 提交。
 
@@ -909,7 +901,7 @@ grep -rln -i "eferred\|TODO" src/main/java
   ```
   取回后校验：sha1 `071c5084458ace97b767a7cb48699765b4b736b4`（与 maven ETag 一致），6225997 字节，2757 个条目 / 1868 个 class，其中 1561 个是 `a.class`/`aa.class` 形态的混淆名——按名搜 `NBTTagCompound` 零命中是**正常**的，这正是硬规则第 3 条说的那个混淆 jar，不是下错了文件。
 - 预置后首次构建会重建 loom 缓存并重映射中间 jar（`Found existing cache lock file, rebuilding loom cache`），约 1 分钟；之后全量 `test --rerun-tasks` 约 40 秒。
-- **有一个负载敏感的时序测试**，与载体平台相关而非环境坑，见「当前真实基线」末尾「基线上的一个已知失败」。它只在并发负载下失败，因此**不能靠一次绿就跑**：判定修复是否有效，必须在同等负载下复跑。
+- ~~**有一个负载敏感的时序测试**，与载体平台相关而非环境坑。~~ 已修复（`2ab60bf`，见「当前真实基线」末尾）。但它留下的教训仍成立：**并发时序测试不能靠一次绿就算过**——那个测试实测在负载 2.4 单独跑会失败、负载 17 单独跑却通过，负载相关性是概率性的，判定修复是否有效必须反复跑并用反转法对照。
 - `strings`、`docker`（当前用户不在 docker 组）在本机不可用；需要看 class 常量池时用 python 的 `re.findall(rb'[\x20-\x7e]{6,}', data)` 代替 `strings`。
 
 **Gradle**：
