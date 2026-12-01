@@ -303,7 +303,7 @@ class LoginSyncBulkSyncOrchestratorTest {
     }
 
     @Test
-    void bulkPublicationCallbackCanWaitForConcurrentSessionTeardown() {
+    void bulkPublicationCallbackCanWaitForConcurrentSessionTeardown() throws InterruptedException {
         CountDownLatch closeFinished = new CountDownLatch(1);
         AtomicReference<Thread> teardown = new AtomicReference<>();
         LoginSyncSession clientSession = new LoginSyncSession(
@@ -337,6 +337,10 @@ class LoginSyncBulkSyncOrchestratorTest {
 
         assertEquals(LoginSyncBulkSyncOrchestrator.Outcome.CLOSED,
             client.accept(fragment, 0L).outcome());
+        // countDown() runs after close() returns but before the teardown thread exits, so the
+        // callback finishing does not guarantee that thread has terminated; join to make the
+        // check deterministic (the assertion itself is unchanged).
+        teardown.get().join(1000L);
         assertFalse(teardown.get().isAlive());
         assertTrue(client.isClosed());
     }
