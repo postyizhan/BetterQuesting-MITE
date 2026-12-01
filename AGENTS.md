@@ -23,7 +23,7 @@ BetterQuesting 从 Minecraft 1.7.10 Forge 移植到 **1.6.4-MITE + FishModLoader
      | awk -F'"' '{s[$1]+=$2} END{for(k in s) printf "%s%s\n", k, s[k]}'
    ```
    不加 `--rerun-tasks` 会读到旧产物。`BUILD SUCCESSFUL` 和退出码都不是证据。
-6. **每个批次必须过异源审核**，用 codex（GPT 家族）审 Codex 写的代码：
+6. **每个批次必须过异源审核：审稿模型必须与写稿模型不同源。** Codex 写的代码用 Claude 或 Gemini 审，Claude 写的代码用 codex 审；同一模型家族自审不算审核（2026-12-02 修正：本文件此前写成「用 codex 审 Codex 写的代码」，属自审漏洞，已改回）。
    ```sh
    codex exec -s read-only --ephemeral -o /tmp/codex-smoke.md "只回复 OK"   # 先烟测通路
    codex exec review --uncommitted --title "<批次名>"
