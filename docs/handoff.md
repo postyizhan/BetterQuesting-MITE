@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `fix: 投影发布已解析屏幕绘制坐标`（100 个提交）加上一批未提交的投影裁剪修复时。若 `git log --oneline | wc -l` 已明显大于 100，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `style: 恢复 gradlew 可执行位`（108 个提交；最后一个功能提交是「只读任务列表 Canvas 模型与 Screen 初始内容」）。若 `git log --oneline | wc -l` 已明显大于 108，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -14,21 +14,39 @@
 
 ## 当前真实基线
 
-本节数字由本轮会话实测，每条都给了复现命令。**接手后第一件事是重跑这些命令核对**，不要假设它们仍然成立。
+本节数字由 2026-12-01 在 **Linux aarch64 载体**（`carrier`，仓库已从 Mac 迁到 `~/code/BetterQuesting-MITE`）实测，每条都给了复现命令。**接手后第一件事是重跑这些命令核对**，不要假设它们仍然成立。
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 100 | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `fix: 投影发布已解析屏幕绘制坐标`；投影裁剪修复（§12.4）本批未提交 | `git log -1 --format=%s` |
-| 分支与远端 | 本批在隔离工作树分支 `wt/bqmite-stage5-projection-clamp-fix` 上，**未合回 `main`、未 push** | `git status -sb; git rev-parse --abbrev-ref HEAD` |
-| 工作树 | 本批未提交，仅 `PanelRenderProjection.java`、`PanelRenderProjectionTest.java`、本文三个文件被改 | `git status --porcelain` |
-| 主源码 | 219 个文件 / 29956 行 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 119 个文件 / 26740 行（其中 113 个含测试方法，6 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1360 个测试，0 failure、0 error、0 skipped**，113 个测试类 | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令与数字均为本轮实测，见 §12.5）；clean 变体曾在依赖缓存未恢复时失败，依赖恢复后基线 clean test 已通过 |
+| 提交数 | 108 | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `style: 恢复 gradlew 可执行位`（其前一个是 `docs: 添加 AGENTS.md 项目规范`；两者都是仓库迁入载体后的整理提交，**不碰 `src/`**。最后一个功能提交是 `feat: 增加只读任务列表 Canvas 模型与 Screen 初始内容`） | `git log -3 --format=%s` |
+| 分支与远端 | `main`，领先 `origin/main` **30 个提交**（`e228d18` 之后未 push）；阶段 5 全部提交已在 `main` 上，没有待合并的工作树分支 | `git status -sb; git rev-list --count origin/main..main` |
+| 工作树 | 干净（`AGENTS.md` 已于 2026-12-02 入库；`gradlew` 可执行位已提交）。本次对表只改 `docs/handoff.md` 与 `plan.md`，两者待提交 | `git status --porcelain` |
+| 主源码 | 228 个文件 / 30659 行 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 125 个文件 / 27529 行（其中 118 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1403 个测试、1 failure、0 error、0 skipped**，119 个测试类。唯一失败是 `LoginSyncBulkSyncOrchestratorTest.bulkPublicationCallbackCanWaitForConcurrentSessionTeardown`（第 340 行）。**定性：负载敏感的时序竞态，不是稳定失败** —— 并发负载下两次全量重跑复现，但单独 `--tests` 连跑 3 次全过、轻载全量重跑也全过（斑夏 2026-12-02 00:1x 实测）。详见下方「基线上的一个已知失败」 | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令见 §3）。**在载体上跑之前先读 §9「载体（Linux aarch64）」**：JDK 不在 PATH，且 `1.6.4-MITE.jar` 必须手工预置 |
 
-- Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。本次 macOS 基线为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
+- Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
 - `FishModLoader/` 是本地克隆的参考仓库，已进 `.gitignore`；构建实际用 Maven 坐标 `FishModLoader:3.4.2`，不引用该目录。
 - 不要把具体易变化的 HEAD hash 写入交接文档，提交信息可以记录。
+
+#### 基线上的一个已知失败（未处理）
+
+`LoginSyncBulkSyncOrchestratorTest.bulkPublicationCallbackCanWaitForConcurrentSessionTeardown` 是一处**负载敏感的时序竞态**：并发跑（多个 worker + 构建同时占用 CPU）时两次全量 `--rerun-tasks` 均命中同一行；单独 `--tests` 连跑 3 次全过、轻载全量也全过。
+
+```
+org.opentest4j.AssertionFailedError at LoginSyncBulkSyncOrchestratorTest.java:340
+  assertFalse(teardown.get().isAlive());   // expected false, was true
+```
+
+测试结构：publication 回调里起一个 daemon 线程执行 `clientSession.close()` 并 `countDown`，回调用 `closeFinished.await(1, SECONDS)` 等它，然后依次断言 outcome 为 `CLOSED`（第 338 行）、teardown 线程已终止（第 340 行）、orchestrator 已关闭（第 341 行）。**第 338 行通过，第 340 行失败，第 341 行因此未执行**。
+
+原因判断（读码得出，未经反转验证）：latch 在 `clientSession.close()` **返回之前**释放，回调随即从 `await` 返回、`publishCompleted` 返回、`accept` 返回，此时 teardown 线程可能还在执行 `LoginSyncSession.close()` 尾部的 `synchronized` 退出与线程收尾。`CountDownLatch.countDown()` 到 `await()` 返回之间有 happens-before，但**反向没有**，所以「回调已返回 ⇒ teardown 线程已 `isAlive()==false`」是一个没有同步保证的假设。该测试自 `955c514`（2026-08-16）起在 macOS 上一直绿，迁到 Linux aarch64 后首次运行即暴露。
+
+处置原则：
+- **这是测试的竞态假设，不是已证实的产品缺陷**；但也不能排除 `close()` 路径在弱内存模型下真的有可见性问题。要分清两者，已建 Kanban 卡 `t_01ff811c`：先在 Mac 上重跑确认仍绿，再把第 340 行改成 `teardown.get().join(1000)` 后断言——若 join 后仍 alive 才是产品问题。
+- 在修复前，**不得把 1403/0 当作基线宣称**，也不得用 `--tests` 排除该类来"凑绿"。
+- 它不影响 §12 阶段 5 的任何结论：该测试属 `network/sync`（阶段 4）。
 
 ---
 
@@ -219,7 +237,7 @@ codex 会把被审代码发送到 `~/.codex/config.toml` 里配置的 provider�
 
 ## 3. 当前状态
 
-最近一次实测基线（本批 dedup 字节预算修复，尚未合并）：**96 个测试类、1258 个测试，0 failure、0 error、0 skipped**。本批完整 `test --rerun-tasks` 已由主 Agent 重跑全部 XML 并读取结果；此前 `clean test` 仅因依赖缓存缺失失败，恢复 `1.6.4-MITE.jar` 后基线 clean test 已通过。
+最近一次实测基线（2026-12-01，载体 Linux aarch64，HEAD 为任务列表 Canvas 模型批次）：**119 个测试类、1403 个测试，1 failure、0 error、0 skipped**；唯一失败是阶段 4 的 `LoginSyncBulkSyncOrchestratorTest.bulkPublicationCallbackCanWaitForConcurrentSessionTeardown`，详见「当前真实基线」末尾的「基线上的一个已知失败」。在 macOS 上同一套代码此前为 1360/0（阶段 5 投影裁剪批次），1403 比 1360 多出的 43 个全部来自 §12.7 的三个批次。
 
 取数方式固定为下面两条命令，**不要用 Gradle 退出码或 `BUILD SUCCESSFUL` 当证据**——本项目已出现过全部 task `UP-TO-DATE` 的缓存命中，那种"成功"对当前代码状态零信息量：
 
@@ -229,6 +247,8 @@ ls build/test-results/test/*.xml | wc -l
 grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' build/test-results/test/*.xml \
   | awk -F'"' '{s[$1]+=$2} END{for(k in s) printf "%s%s\n", k, s[k]}'
 ```
+
+在载体上还要先 `export JAVA_HOME=~/.local/opt/jdk-17.0.21.1+2 PATH=$JAVA_HOME/bin:$PATH`，否则 `gradlew` 直接报 `JAVA_HOME is not set`；`1.6.4-MITE.jar` 若缺失见 §9。
 
 注意 `build/test-results/` 会残留上一次运行的产物。若不加 `--rerun-tasks`，你读到的可能是几天前的 XML——本文档此前的基线（「34 个测试类、485 个测试」）就是这样过期了 8 天而没人发现。
 
@@ -256,7 +276,11 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 
 **阶段 3**：存档、身份与迁移，已完成，分批次记录在 §4.1–§4.2f 与 §4.3。
 
-**阶段 4**：安全网络最小闭环，**进行中**。S2C 登录同步链路已闭合；C2S 方向已有完整的变更框架（第 7 项去重接线、第 9 项拒绝限频均已完成）但生产零业务 handler、权限为 `DENY_ALL`。剩余：第 5 项的 NBT 字段白名单（主要工作）与第 8 项真实变更。详见 §4.4。
+**阶段 4**：安全网络最小闭环，**进行中**。S2C 登录同步链路已闭合（含 `quest` 全局定义快照 `5fe7f5b`）；C2S 方向已有完整的变更框架（第 7 项去重接线、第 9 项拒绝限频、第 5 项的 `NbtFieldAllowlist` 接缝均已完成）但生产零业务 handler、权限为 `DENY_ALL`。剩余：第 8 项真实变更（阶段 7/9 的范围）与真实客户端连专服验证。详见 §4.4。
+
+**阶段 5**：只读任务 GUI，**已开始、未完成**。逻辑层（§12.1–12.5）、平台绘制目标与 Screen 生产路径、一个只读任务列表 canvas（§12.7）均已提交；**零运行时验证**，theme/热键/资源域/按钮/滚动条/物品槽均未做。逐条对表见 §12.6。
+
+**阶段 6–10**：未开始。
 
 ---
 
@@ -660,13 +684,15 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 
 ### 4.5 下一会话首轮动作
 
-1. **核对基线**：`git status`、`git log -1 --format=%s`，然后按 §3 的两条命令实测测试数。不要相信本文档写的数字。
+1. **核对基线**：`git status`、`git log -1 --format=%s`，然后按 §3 的两条命令实测测试数。不要相信本文档写的数字。在载体上预期 **1403/1**，那 1 个失败是「当前真实基线」末尾记录的已知时序断言；若失败数不是恰好 1 或失败的换了别的测试，先查清再动手。
 2. **跑 codex 烟测**（§2），确认异源审核通路可用，命令必须带 `< /dev/null`。同时 `cat ~/.codex/config.toml` 核对 provider 是否仍是 §2 记录的那个——换了就要重新向用户取外发授权。通路坏了先告知用户，不要静默跳过审核。
 3. ~~**阶段 4 第 7 项：把 `OperationDeduplicator` 接到第一个 C2S mutation handler。**~~ 已完成，见 §4.4「C2S 变更框架」。生产仍是零业务 handler + `DENY_ALL`，这是 plan.md 验收第 3 条的有意范围，**不要**顺手实现真实编辑或领奖（那是阶段 7/9）。
 4. ~~**阶段 4 第 9 项：拒绝请求限频记录。**~~ 已完成，见 §4.4「拒绝请求限频记录」。默认参数（per-key 3/10s、全局 30/10s、跟踪键 256）是工程判断值未经真实负载调优，嫌吵或嫌少就调这三个常量，不要改结构。
 5. ~~**阶段 4 第 5 项余下部分：NBT 字段白名单。**~~ 已建立可复用的 server-authored `NbtFieldAllowlist` + `NbtMutationPayloadHandler` seam（本批）；生产仍无业务 handler，后续真实 mutation 必须提供其明确 schema，不能把本 seam 当作业务实现。
 6. ~~**闭合客户端线程假设**：本批已用 mapped JAR `javap` 确认 MITE `NetClientHandler` 排空点与游戏 tick 同线程（见 `docs/platform-probes.md`），RIC 侧也已由源码排除自身切线程。~~ 已完成证据核实；该结论仍需真实客户端运行时 smoke 才能成为端到端验收证据。
 7. **`QuestCache` 与 `IQuestSettings.canUserEdit`**（§4.3 第 9 项）。两者阻塞阶段 5 GUI 与阶段 7 权限，越晚做越贵。`canUserEdit` 现在还多了一个下游：mutation 的 `MutationPermissionPolicy` 生产实现是 `DENY_ALL` 占位，等它落地才能替换。
+8. **阶段 5 的下一步**（§12.6 对表后最紧的缺口，按依赖顺序）：(a) 先在载体/Mac 上跑一次 `runClient`，把 `MiteCanvasDrawTarget` 的 GL 调用真正执行一次——它至今零执行，后面所有视觉工作都压在「它能不能跑」上；(b) 把 `MiteCanvasScreen` + `QuestListScreenContent` 接到一个真实入口（ManyLib `openQuests` 热键，`plan.md` 工作 2e/6），这是第一次让 Screen 真的显示出来；(c) 补 §12 阶段 5 全部提交的异源审核（§12.6 末尾）。**不要**先做 theme/资源迁移——那是在没验证过渲染链路之前先堆工作量。
+9. **修掉「基线上的一个已知失败」**（「当前真实基线」末尾，Kanban 卡 `t_01ff811c`）：先在 Mac 上重跑确认仍绿，再把 `LoginSyncBulkSyncOrchestratorTest:340` 的 `isAlive()` 断言改成 `join(1000)` 后断言，用反转法区分「测试竞态假设」与「`close()` 真有可见性问题」。修好之前载体上的全量测试恒为退出码 1。
 
 每个批次的收尾固定为：主 Claude 核实 `javap` owner/字段/descriptor 与测试结果 → 反转法验证关键修复并 1:1 归因 → codex 异源审核 → 自己核实审核结论 → 提交。
 
@@ -855,7 +881,7 @@ grep -rln -i "eferred\|TODO" src/main/java
 
 ## 9. 环境注意事项
 
-**Claude Code**（本项目当前的工作环境）：
+**Claude Code**（Mac 上的原始工作环境；载体上由 Hermes 的 kanban worker 承担同一角色，GateGuard 等 hook 不存在）：
 
 - Bash 工具跑的是 **Git Bash（POSIX sh）**，不是 cmd.exe 或 PowerShell。用 `/dev/null` 而非 `NUL`、正斜杠、`$VAR` 而非 `%VAR%`。
 - 会话内**首个 Bash 命令与首次 Edit/Write 会被 GateGuard hook 拦一次**，要求先陈述事实再重试同一操作。照做即可，不是错误。两者要求的事实**不同**：Bash 只要「用户请求是什么 / 这条命令验证什么」两条；Edit/Write 要四条——① 全树搜出所有引用该文件的地方、② 受影响的公共函数/类、③ 若读写数据文件则给出字段名与结构（用脱敏值）、④ 逐字引用用户当前指令。改 Markdown 文档时 ②③ 不适用，照实说明「无代码符号／无程序读取者」即可，但 ① 仍要真的 grep 一遍。
@@ -871,6 +897,20 @@ grep -rln -i "eferred\|TODO" src/main/java
 - 源码是 LF，Git 提示 `LF will be replaced by CRLF` 是正常的。
 - `.gitignore` 本身是 CRLF，用 `edit` 改它要注意行尾匹配，必要时用 append。
 - 符号链接需要管理员权限或开发者模式，所以 3 个 symlink 拒绝测试会被自动跳过，见「当前真实基线」。
+
+**载体（Linux aarch64，Debian，仓库在 `~/code/BetterQuesting-MITE`）**——2026-12-01 从 Mac 迁入后首次在机器上构建，踩到的全是环境坑，不是代码坑：
+
+- **JDK 位置**。机器上唯一的 JDK 是 `~/.local/opt/jdk-17.0.21.1+2`（Temurin 17.0.21.1+2）。2026-12-02 已把 `java`/`javac`/`jar`/`javap` 软链到 `~/.local/bin`，交互式登录 shell 直接 `java -version` 可用；但 **gradle 仍要求显式 `JAVA_HOME`**，非交互环境（如 kanban worker）也未必有 `~/.local/bin` 在 PATH 里。稳妥写法：每条 gradle 命令前先 `export JAVA_HOME=~/.local/opt/jdk-17.0.21.1+2 PATH=$JAVA_HOME/bin:$PATH`。
+- **`1.6.4-MITE.jar` 必须手工预置**。fml-loom 0.1（`MinecraftProvider`）不会自己下载它，缺失时报 `Cannot find the 1.6.4-MITE jar file, please make sure the jar file is at: ~/.gradle/caches/fml-loom/1.6.4-MITE/1.6.4-MITE.jar`。迁移时 `~/.gradle` 没带过来，所以这是干净机器上的**必踩坑**。来源是 build.gradle 里声明的 ModdedMITE maven（直连可达）：
+  ```sh
+  mkdir -p ~/.gradle/caches/fml-loom/1.6.4-MITE
+  curl -4 -o ~/.gradle/caches/fml-loom/1.6.4-MITE/1.6.4-MITE.jar \
+    'https://maven.limingzxc.top/repository/maven-public/com/mojang/minecraft/1.6.4-MITE/minecraft-1.6.4-MITE.jar'
+  ```
+  取回后校验：sha1 `071c5084458ace97b767a7cb48699765b4b736b4`（与 maven ETag 一致），6225997 字节，2757 个条目 / 1868 个 class，其中 1561 个是 `a.class`/`aa.class` 形态的混淆名——按名搜 `NBTTagCompound` 零命中是**正常**的，这正是硬规则第 3 条说的那个混淆 jar，不是下错了文件。
+- 预置后首次构建会重建 loom 缓存并重映射中间 jar（`Found existing cache lock file, rebuilding loom cache`），约 1 分钟；之后全量 `test --rerun-tasks` 约 40 秒。
+- **有一个负载敏感的时序测试**，与载体平台相关而非环境坑，见「当前真实基线」末尾「基线上的一个已知失败」。它只在并发负载下失败，因此**不能靠一次绿就跑**：判定修复是否有效，必须在同等负载下复跑。
+- `strings`、`docker`（当前用户不在 docker 组）在本机不可用；需要看 class 常量池时用 python 的 `re.findall(rb'[\x20-\x7e]{6,}', data)` 代替 `strings`。
 
 **Gradle**：
 
@@ -907,9 +947,9 @@ grep -rln -i "eferred\|TODO" src/main/java
 
 ## 12. 阶段 5：客户端 GUI 逻辑层（`client/gui`）
 
-`ea55d27`..`d252b0b` 共 16 个提交建起了这一层，本文档此前**完全没有提到它**——这是本文第二次成规模落后（第一次漏掉阶段 4）。
+`ea55d27`..`d252b0b` 共 16 个提交建起了这一层，本文档此前**完全没有提到它**——这是本文第二次成规模落后（第一次漏掉阶段 4）。之后 `9ec1f80` 修了投影裁剪并回写本文，再往后 `2ffdf44`/`993ee36`/`422812f` 三个提交（平台绘制目标、屏幕生产路径、只读任务列表）落地时本文又没跟上——第三次落后，已在 §12.7 补齐。
 
-范围界定：这 16 个提交交付的是**纯逻辑层加一个平台适配壳**，全部由 JVM 单元测试覆盖。**没有任何运行时或视觉验证发生过**：没跑 `runClient`、没在游戏内看过一帧、`CanvasDrawTarget` 至今没有接真实图形的实现。下面每条都是从源码和测试读出来的，不是从运行中观察到的。
+范围界定：§12.1–§12.5 交付的是**纯逻辑层加一个平台适配壳**，全部由 JVM 单元测试覆盖。**没有任何运行时或视觉验证发生过**：没跑 `runClient`、没在游戏内看过一帧。§12.7 之后 `CanvasDrawTarget` 已有真实 MITE 实现，但它同样**从未在 GL 上下文里执行过**。下面每条都是从源码和测试读出来的，不是从运行中观察到的。
 
 ### 12.1 分层清单（按提交顺序）
 
@@ -941,9 +981,9 @@ grep -rn 'net\.minecraft\|org\.lwjgl\|GL11\|FontRenderer\|Tessellator' \
   src/main/java/com/github/postyizhan/betterquesting/client/gui/
 ```
 
-`CanvasDrawTarget` 是绘制接缝：只有 `beginClip`/`endClip`/`fillRectangle`/`drawText` 四个方法，全 int 坐标 + 打包 ARGB（与上游 `GuiColorStatic` 的打包一致，主题常量可直接搬）。**真正说话给图形 API 的实现属于 platform 层，现在还不存在**——这是阶段 5 剩下的主要缺口之一。
+`CanvasDrawTarget` 是绘制接缝：只有 `beginClip`/`endClip`/`fillRectangle`/`drawText` 四个方法，全 int 坐标 + 打包 ARGB（与上游 `GuiColorStatic` 的打包一致，主题常量可直接搬）。真实实现在 **platform 层**：§12.7 的 `MiteCanvasDrawTarget`，`client/gui` 本身仍不碰平台。
 
-`ClientPackageIsolationTest` 反向锁死边界：`src/main/java` 里非 `client/`、非 `mixin/` 的源码不得出现 `GuiScreenCanvasAdapter`、`client.gui` 包名、`net.minecraft.GuiScreen`、`org.lwjgl.opengl` 等字样。
+`ClientPackageIsolationTest` 反向锁死边界：`src/main/java` 里非 `client/`、非 `mixin/` 的源码不得出现 `GuiScreenCanvasAdapter`、`client.gui` 包名、`net.minecraft.GuiScreen`、`org.lwjgl.opengl` 等字样。**§12.7 的 `platform/fml/client/MiteCanvas*` 能通过这条规则是因为路径过滤是 `contains("/client/")`**，`platform/fml/client/` 天然命中——该测试自 `ea55d27` 起未改过，没有单独的豁免清单。代价是这条规则对 `platform/fml/client/` 下的客户端类零约束；若将来要把隔离测试收紧到按包名而非路径子串，先确认这三处仍能通过。
 
 ### 12.3 坐标契约
 
@@ -963,9 +1003,9 @@ grep -rn 'net\.minecraft\|org\.lwjgl\|GL11\|FontRenderer\|Tessellator' \
 - **渲染**（`CanvasRenderAdapter`）不做任何坐标运算，只按模型自带顺序派发，并为同一个 clip 开**至多一个** scissor scope，`finally` 关闭。
 - 文本裁剪归 scissor 而不归模型：选择只看锚点，因为量字形需要字体度量，而那只有平台有。
 
-### 12.4 投影裁剪决策（本批未提交的修复）
+### 12.4 投影裁剪决策（已提交为 `9ec1f80`）
 
-`d252b0b` 之后一次独立只读审核（外部代理）报出三个问题，本批修的就是它们。**结论要记住的是决策，不是过程**：
+`d252b0b` 之后一次独立只读审核（外部代理）报出三个问题，`9ec1f80` 修的就是它们，与本文回写一起提交。**结论要记住的是决策，不是过程**：
 
 **缺陷**：`toDrawSpace` 对平移后的四条边逐个取整并校验 `CanvasRect` 的 `±16384`，任一边越界就抛异常、丢掉**整个矩形**。但选择层用的是 `1e9`。于是"确实与 clip 相交、只是延伸到 16384 之外"的几何被整块抹掉——典型表现是**满视口背景填充静默消失**：viewport 不在原点，或 `内容宽 × scale > 16384`（比如缩放后的任务地图）就会触发。
 
@@ -982,9 +1022,9 @@ grep -rn 'net\.minecraft\|org\.lwjgl\|GL11\|FontRenderer\|Tessellator' \
 - `drawCoordinate` 的非有限与越界两个 guard 现在都是**不可达的纵深防御**：`CanvasScrollTransform` 只返回有限坐标；矩形边已裁到 clip 内、文本锚点由选择保证在 clip 内，而 clip 是 `CanvasRect`。保留它们是为了将来哪天这两个性质被破坏时**响亮地丢一条命令**而不是静默发布垃圾。同理 `toDrawSpace` 的 `catch`：选择层用同一个变换算同样的角点，已经排除了会溢出的几何。
 - 合成命令上限（256）现在约束的是**平移后存活**的命令数：平移发生在 `append` 之前，所以在平移里被丢掉的命令不计入上限。类 javadoc 原先说"裁剪结果超上限则失败关闭为 `empty()`"，措辞已改为按已发布命令计。
 
-### 12.5 本批验证记录
+### 12.5 `9ec1f80` 批次验证记录（macOS 上的历史数字）
 
-改动文件只有三个：`client/gui/PanelRenderProjection.java`、`client/gui/PanelRenderProjectionTest.java`、本文。命令与数字都是实测：
+改动文件只有三个：`client/gui/PanelRenderProjection.java`、`client/gui/PanelRenderProjectionTest.java`、本文。命令与数字是该批在 **macOS** 上实测，**不是当前基线**（当前见「当前真实基线」；载体上 `client/gui` 已增至 117 个测试，`PanelRenderProjectionTest` 仍为 14 个）：
 
 ```sh
 bash ./gradlew --no-daemon test --rerun-tasks --console=plain
@@ -1000,13 +1040,70 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 
 `PanelRenderProjectionTest` 现有 14 个测试。其中 `publishesATextAnchorAtItsNearestDrawUnitEvenOnTheClipsHalfOpenEdge` 是**特征化测试**（characterization test）：它在修复前后都通过，锁的是 §12.4 那条被选择为"文档化容差"而非"越界即丢"的行为，不要把它当成回归证据。
 
-### 12.6 阶段 5 尚未做的验证与缺口
+### 12.6 阶段 5 尚未做的验证与缺口（按 `plan.md` 阶段 5 对表，2026-12-01）
 
-**不要把下面任何一条写成已完成**：
+**不要把下面任何一条写成已完成**。以下按 `plan.md`「阶段 5：只读任务 GUI MVP」的工作项与验收逐条对表；`plan.md` 是权威，本表只记状态。
+
+| plan.md 条目 | 状态 | 落点 / 缺口 |
+|---|---|---|
+| 工作 1：保留 canvas/panel/theme 架构，不以 ManyLib 替换 | **部分** | canvas/panel 逻辑层与坐标契约已落地（§12.1–12.3）；**theme/resource registry 尚未迁移**，上游 `GuiColorStatic` 等主题常量一个都没搬 |
+| 工作 2a：`GuiScreenCanvas`、scene、transform、rectangle | 已完成（逻辑层） | `GuiScreenCanvasAdapter`、`CanvasScrollTransform`、`CanvasRect`；`MiteCanvasScreen` 提供生产 Screen 子类 |
+| 工作 2b：基础 canvas/panel、文本、按钮、滚动条、物品槽 | **只有文本与矩形填充** | `CanvasTextCommand`/`CanvasRectCommand`；**按钮、滚动条、物品槽尚无命令类型**，`CanvasCommand` 是闭集，加类型要同时改 `CanvasCommandComposition` 与 `PanelRenderProjection` |
+| 工作 2c：theme/resource registry | **未开始** | 见工作 1 |
+| 工作 2d：主页、任务线、任务详情、搜索、书签 | **仅有一个只读任务列表** | §12.7 的 `QuestListCanvasModel`：标题 + 每任务三行，无交互；任务线/详情/搜索/书签均无 |
+| 工作 2e：任务书打开热键 | **未开始** | 依赖 ManyLib `ConfigHotkey`/`KeybindMulti`，见 `plan.md` §7.2 |
+| 工作 3：Tessellator/GL11/剪裁/字体/tooltip/输入/缩放/纹理封装在客户端适配层 | **剪裁与字体已封装，其余未做** | `MiteCanvasDrawTarget` 封装了 `GL11.glScissor`、`Gui.drawRect`、`FontRenderer.drawString`、`ScaledResolution` 换算；**tooltip、纹理绑定、输入（鼠标滚轮/键盘）、物品渲染未封装**；缩放逻辑层有（`CanvasScrollTransform`）但没有接到输入源 |
+| 工作 4：注册 `betterquesting`/`bq_standard` 资源域，迁移纹理、声音、语言文件 | **未开始** | `QuestListCanvasModel.DEFAULT_TITLE` 是英文字面量而非 translation key，javadoc 明写「Lang files are not migrated yet」 |
+| 工作 5：不迁 designer、NBT 编辑器、importer、完整 party editor | 符合（范围内） | 这四个都没碰 |
+| 工作 6：ManyLib 配置页、`openQuests` 组合热键、基础搜索/滚动/文本输入、HUD 通知 | **未开始** | 同工作 2e；`plan.md` §7.3 禁止依赖 ManyLib 未接通的分发 |
+
+验收侧：
+
+| plan.md 验收 | 状态 |
+|---|---|
+| 854×480、1280×720 与多个 GUI scale 下可查看、滚动、搜索任务 | **零运行时验证**。坐标契约在逻辑层覆盖了缩放与滚动（`CanvasScrollTransform`），但从没在真实分辨率下画过一帧 |
+| 中英文无关键缺失 key，长文本可换行或滚动 | **未开始**。没有语言文件；`QuestListCanvasModel.MAX_LINE_LENGTH = 96` 是 UTF-16 码元上限而非像素宽度，**不换行、不测量**，溢出靠 clip 兜住 |
+| 服务端状态变化会刷新客户端任务状态 | **未做**。`LoginQuestSnapshot` 是登录时一次性快照；`network/sync` 没有后续 quest 变更推送，`QuestListScreenContent` 也没有订阅任何变更源 |
+| 专用服务器不会加载任何 GUI、GL 或 Minecraft 客户端类 | **纯 JVM 测试覆盖，未做专服 smoke**。`ClientPackageIsolationTest` 锁住非 `client/` 路径不出现客户端类字样，但 `platform/fml/client/` 天然被 `/client/` 子串豁免（§12.2）；`MiteCanvasDrawTarget` 静态引用 `org.lwjgl.opengl.GL11`，**若被任何 common 代码路径触碰会在专服 `NoClassDefFoundError`**。目前没有 common 代码引用它，这一点没有任何测试锁住 |
+
+跨条目的硬缺口（上面表里反复出现的）：
 
 - **零运行时验证**：没跑过 `runClient`，没在 1.6.4-MITE 客户端里加载过任何一个 GUI，没观察过一帧画面。整层的正确性目前只有 JVM 单元测试支撑。
-- **零视觉验证**：scissor 是否真的把字形挡住、裁剪后的填充是否与预期像素一致、缩放下是否有半像素缝，全部未观察。
-- **`CanvasDrawTarget` 没有真实实现**：platform 层的图形实现还没写，所以"渲染适配器把命令派发到真实屏幕"这条链路端到端从未跑通过。
-- **本批未过异源审核**：硬规则第 6 条要求每批过 codex 审核。本批是对一次外部只读审核结论的**修复**，修复本身还没有被独立审核过；合并回 `main` 前应补 `codex exec review --uncommitted`。
-- **本批未提交**：仍在隔离工作树分支 `wt/bqmite-stage5-projection-clamp-fix` 上，未合回 `main`、未 push。
-- 阶段 5 与 `plan.md` 的验收标准对齐情况没有逐条核对过；接手时以 `plan.md` 为权威重新对表。
+- **零视觉验证**：scissor 是否真的把字形挡住、裁剪后的填充是否与预期像素一致、缩放下是否有半像素缝、`Gui.drawRect` 结尾 `glDisable(GL_BLEND)` 对后续文本的实际影响——全部未观察（最后一条见 `docs/platform-probes.md`「仍然只能靠运行时确认的」）。
+- **`MiteCanvasDrawTarget` 的 GL 调用从未执行过**：它依赖 `Minecraft.getMinecraft()`、`displayWidth/Height`、`GLAllocation`、`GL11`，这些在 JVM 测试里无法构造；`MiteCanvasScreenTest` 用的是注入的假 target。所以「渲染适配器 → 真实绘制目标 → 屏幕」这条链路的**最后一跳**仍未跑通。
+- **异源审核状态**：§12.1–12.7 的**所有**阶段 5 提交，提交信息里都没有 codex/审核记录——无法从 Git 判断哪些批次过了硬规则第 6 条的异源审核。handoff 原文对 §12.4–12.5 曾写「本批未过异源审核」，对 §12.1–12.3 没有提及。接手时若要补审，用 `codex exec review --base <阶段起点> --title stage5`；**在补审前不要把这批当成审过的**。
+- **与 `plan.md` 对表方法**：本表是按 `plan.md` 条目逐条打勾的，不是按提交数推断；以后每批收尾时更新本表，而不是只改 §12.x 的叙述。
+
+### 12.7 平台绘制目标、屏幕生产路径与只读任务列表（`f887214`..`422812f`）
+
+本文第三次落后漏掉的批次，共 5 个提交（2 个 docs、3 个 feat）。**测试 1360 → 1403，新增 43 个，恰好等于下列六个新测试类之和**（载体 XML 实数）：`ScissorGeometryTest` 11、`ScissorScopeStackTest` 9、`CanvasDrawGeometryTest` 6、`MiteCanvasScreenTest` 2、`QuestListCanvasModelTest` 9、`QuestListScreenContentTest` 6。
+
+| 提交 | 新增 | 职责 |
+|---|---|---|
+| `f887214` | `docs/platform-probes.md`「2026-09-01 阶段五绘制 API 探针」 | 只读字节码取证，定下四个绘制操作各自的平台落点（下表）。**没写任何绘制代码** |
+| `d927a95` | 同上 | 去掉尾部空行 |
+| `2ffdf44` | `platform/fml/client/`：`MiteCanvasDrawTarget`(137)、`ScissorGeometry`、`ScissorScopeStack`(96)、`CanvasDrawGeometry`、`ScissorBox`、`PriorScissorState` | `CanvasDrawTarget` 的真实 MITE 实现，+ 3 个纯逻辑类及其测试 |
+| `993ee36` | `platform/fml/client/MiteCanvasScreen`(51) + 测试 | 生产 Screen 子类：`extends GuiScreenCanvasAdapter`，每屏一个 `MiteCanvasDrawTarget`，包私有构造器可注入假 target |
+| `422812f` | `client/gui/QuestListCanvasModel`(161)、`QuestListScreenContent`(68) + 两个测试 | 把 `LoginQuestSnapshot` 渲染成只读任务列表 `CanvasModel`；`PanelInteractionState` 初始内容。**是 cherry-pick（原提交 `3390010c`）** |
+
+**平台落点（字节码证据在 `platform-probes.md`，这里只记结论）**：
+
+| `CanvasDrawTarget` 操作 | 实现 | 已知平台陷阱 |
+|---|---|---|
+| `fillRectangle(x,y,w,h,argb)` | `CanvasDrawGeometry.fillCorners` 换算成两角点 → `Gui.drawRect` | `drawRect` 忽略 `zLevel` 恒画 z=0；**离开时 `GL_BLEND` 关、`GL_TEXTURE_2D` 开且不还原**——未 workaround，对后续文本的实际影响未观察 |
+| `drawText(x,y,text,argb)` | `FontRenderer.drawString(text,x,y,argb)`（无阴影重载） | **alpha 0–3 被平台强制不透明**：`isTextVisible` 为假时**丢弃**该命令而不是交给平台（否则半透明文本会画成实心）。接缝里没有阴影/格式化状态，所以选 plain 重载 |
+| `beginClip(x,y,w,h)` | `ScaledResolution` 每个作用域**重新取**（缩放会随窗口/设置变，缓存 scale 会把框放错位置）→ `ScissorGeometry.toDeviceScissor` 翻转 y 轴并乘 scale → `ScissorScopeStack.begin` → `GL11.glEnable/glScissor` | MITE 全 jar **没有任何 scissor 设施**，这是自建的；GL 坐标系原点左下、单位是设备像素，而 GUI 是左上原点、缩放后单位，所以必须翻转 + 乘 scale |
+| `endClip()` | `ScissorScopeStack.end()` → 恢复父框或 `glDisable(GL_SCISSOR_TEST)` | 嵌套时子框被限制在父框内；**只有最外层作用域进入时读一次 GL 状态**（`glGetInteger` 要求 16 个 int 余量，所以查询 buffer 容量是 16 而不是 4），因为 GL 状态读会 stall pipeline |
+
+`MiteCanvasDrawTarget` 是**最薄的壳**：所有算术与决策都在 `CanvasDrawGeometry`/`ScissorGeometry`/`ScissorScopeStack` 三个纯类里，它们各有 JVM 测试；壳本身只剩平台调用，**在 JVM 测试里无法构造，从未执行过**（见 §12.6）。`requireClient()`/`requireFontRenderer()` 在 client/font 缺失时抛 `IllegalStateException` 而不是回退——这是接线错误不是绘制输入，没有正确的回退矩形。`ScissorScopeStack` 的 `Action` 是三值闭集（`ENABLE_AND_SET`/`SET`/`DISABLE`），`apply` 的 `default` 分支抛 `IllegalStateException`。
+
+**`QuestListCanvasModel` 的契约（`client/gui`，零平台依赖）**：
+
+- 输入是 `LoginQuestSnapshot`——「captured for **one login transfer**」的一次性快照，按其 canonical UUID 序输出；相同快照必产出相同命令列表（每个坐标/颜色/字符串都只由快照与类常量决定）。
+- 每条任务 3 行：名称、UUID、描述；`MAX_VISIBLE_QUESTS = (256−2)/3 = 84`，超出保留前 84 条并用一行 notice 报告剩余数——**不静默丢任务**。空快照/null 渲染标题 + `No quests`，不抛。
+- fail-closed 细节：控制字符压成空格（一个字段不能变成多行或孤 CR）；空白字段渲染 `-` 而不是空文本命令（接缝禁止）；超 `MAX_LINE_LENGTH = 96` 码元截断加 `...`，**回退一个 UTF-16 代理对**而不是劈开它；省略号用三个 ASCII 点而非 U+2026（平台字体表未必有）。
+- **有意不做**：无字体度量，所以 96 是码元上限不是像素宽度，**不换行、不测量**，溢出靠 clip 兜住；§ 格式化码原样透传（上游任务文本作者有意使用）；**不做可见性过滤**——`SECRET`/`HIDDEN` 需要客户端尚不持有的每玩家进度，半正确的过滤比不过滤更糟；标题是英文字面量 `Quest Lines`，不是 translation key。
+- `QuestListScreenContent` 把 canvas 装进 `PanelInteractionState` 的根 panel（无子节点、无可聚焦项、无可激活项——这个 MVP 只画文本）；`bounds` 由调用方给因为只有平台知道缩放后的 GUI 尺寸；`tryOf` 对非法 bounds 返回 `Optional.empty()`。**不打开屏幕、不读资源、不绑热键、不碰完成/编辑/奖励**。
+- 提交信息明确列出**没做**的：ManyLib hotkey、`Minecraft.displayGuiScreen`、真实资源/字体度量、GL、网络、任务完成/编辑/奖励。所以**没有任何代码路径会真的把这个 Screen 显示出来**——`MiteCanvasScreen` 与 `QuestListScreenContent` 各自存在，但没有把它们接起来并调 `displayGuiScreen` 的 wiring。
+
+本批**没有改任何 `src/main` 下非 `client/`、`platform/fml/client/` 的文件**，`client/gui` 仍是 §12.2 的零平台依赖；隔离靠 `ClientPackageIsolationTest` 的 `/client/` 路径子串（§12.2 已说明其弱点）。
