@@ -1891,6 +1891,6 @@ PY
 **证据等级**：
 
 - 测试（真实执行）：`./gradlew --offline clean test` = **2503 tests / 0 failures / 0 errors / 0 skipped**，231 个测试类（基线 2490 +13）。
-- 审核（真实执行）：写稿 opencode/GLM 5.4。**本片没有做异源审核**：时间用在了三次规格纠正上（见下），到夜间收尾时未能再跑一轮 gemini 审核——这一点必须如实记录，下轮接手应先补审 `0db28cd` 的 diff。
+- 审核（真实执行）：写稿 opencode/GLM 5.4；提交后补做的 `gemini-4-hydrogen-sonar` 只读审实际 diff（`git diff 3cc0ba8 0db28cd`）一轮 **`VERDICT: PASS`**，无阻断；两条非阻断（`qInfo.getProperty` vs 上游 `getProperty` 的等价性、`task != null` 防御）均确认不改变行为。
 - **规格纠正过程（都是我自己写错规格）**：① 初版按「任务满足即可提交」实现，与上游不符；② 读上游后改成 `canSubmit(EntityPlayer)` 的分支结构（entry==null→true、可重复未领取时取反）；③ 两个测试期望写错（`hasClaimed` 在无奖励时恒 true；1/2 完成时取反应为 true），已按上游语义改正。
 - **未验证**：`canSubmit` 的调用方（重置流程、命令、网络包）都没接；`isUnlocked`/`isUnlockable`/`getState` 仍未移植（需要跨任务完成查询）；专服未启动；无画面产出。
