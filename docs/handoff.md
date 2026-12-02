@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 118 | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `docs: 同步 handoff 基线到 1409/0 并记录只读任务屏幕打开接线（§12.8）`（其前一个是 `feat(gui): 接线只读任务列表屏幕的打开路径`） | `git log -3 --format=%s` |
+| 提交数 | 120 | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `docs: 同步 handoff 基线到 1415/0 并记录 ManyLib 打开热键（§12.9）`（其前一个是 `feat(gui): 用 ManyLib 热键打开只读任务列表`） | `git log -3 --format=%s` |
 | 分支与远端 | `main`，与 `origin/main` **一致**（0 领先 / 0 落后）；早期「28 个提交未推」已解决，`3a7250c` 已合入 `main`（`36bb01c`） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 干净（本次对 `docs/handoff.md` 的基线更新随本条 docs 提交入库） | `git status --porcelain` |
-| 主源码 | 229 个文件 / 30878 行 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 126 个文件 / 27783 行（其中 119 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1409 个测试、0 failure、0 error、0 skipped**，120 个测试类（2026-12-02 载体实测，`clean test --rerun-tasks`）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令见 §3）。**在载体上跑之前先读 §9「载体（Linux aarch64）」**：JDK 不在 PATH，且 `1.6.4-MITE.jar` 必须手工预置 |
+| 主源码 | 231 个文件 / 30992 行 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 127 个文件 / 27884 行（其中 120 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1415 个测试、0 failure、0 error、0 skipped**，121 个测试类（2026-12-02 载体实测，`clean test --rerun-tasks`）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令见 §3）。**在载体上跑之前先读 §9「载体（Linux aarch64）」**：JDK 不在 PATH，且 `1.6.4-MITE.jar` 必须手工预置 |
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
 - `FishModLoader/` 是本地克隆的参考仓库，已进 `.gitignore`；构建实际用 Maven 坐标 `FishModLoader:3.4.2`，不引用该目录。
@@ -229,7 +229,7 @@ codex 会把被审代码发送到 `~/.codex/config.toml` 里配置的 provider�
 
 ## 3. 当前状态
 
-最近一次实测基线（2026-12-02，载体 Linux aarch64）：**120 个测试类、1409 个测试，0 failure、0 error、0 skipped**（`clean test --rerun-tasks`）。2026-12-01 时曾有 1 个失败——阶段 4 的 `LoginSyncBulkSyncOrchestratorTest.bulkPublicationCallbackCanWaitForConcurrentSessionTeardown`，已在 `2ab60bf` 修复，详见「当前真实基线」末尾的「已修复：会话拆除测试的时序竞态」。在 macOS 上同一套代码此前为 1360/0（阶段 5 投影裁剪批次）；1360→1403 的 43 个来自 §12.7 的三个批次，1403→1409 的 6 个来自 §12.8 的打开接线批次。
+最近一次实测基线（2026-12-02，载体 Linux aarch64）：**121 个测试类、1415 个测试，0 failure、0 error、0 skipped**（`clean test --rerun-tasks`）。2026-12-01 时曾有 1 个失败——阶段 4 的 `LoginSyncBulkSyncOrchestratorTest.bulkPublicationCallbackCanWaitForConcurrentSessionTeardown`，已在 `2ab60bf` 修复，详见「当前真实基线」末尾的「已修复：会话拆除测试的时序竞态」。在 macOS 上同一套代码此前为 1360/0（阶段 5 投影裁剪批次）；1360→1403 的 43 个来自 §12.7 的三个批次，1403→1409 的 6 个来自 §12.8 的打开接线批次，1409→1415 的 6 个来自 §12.9 的热键批次。
 
 取数方式固定为下面两条命令，**不要用 Gradle 退出码或 `BUILD SUCCESSFUL` 当证据**——本项目已出现过全部 task `UP-TO-DATE` 的缓存命中，那种"成功"对当前代码状态零信息量：
 
@@ -270,7 +270,7 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 
 **阶段 4**：安全网络最小闭环，**进行中**。S2C 登录同步链路已闭合（含 `quest` 全局定义快照 `5fe7f5b`）；C2S 方向已有完整的变更框架（第 7 项去重接线、第 9 项拒绝限频、第 5 项的 `NbtFieldAllowlist` 接缝均已完成）但生产零业务 handler、权限为 `DENY_ALL`。剩余：第 8 项真实变更（阶段 7/9 的范围）与真实客户端连专服验证。详见 §4.4。
 
-**阶段 5**：只读任务 GUI，**已开始、未完成**。逻辑层（§12.1–12.5）、平台绘制目标与 Screen 生产路径、一个只读任务列表 canvas（§12.7）、以及把该 canvas 经 `MiteCanvasScreen` 交到 `Minecraft.displayGuiScreen` 的唯一打开入口（§12.8）均已提交；但**打开入口没有调用方（无热键），所以游戏内仍然从未显示过一帧**。theme/热键/资源域/按钮/滚动条/物品槽均未做。逐条对表见 §12.6。
+**阶段 5**：只读任务 GUI，**已开始、未完成**。逻辑层（§12.1–12.5）、平台绘制目标与 Screen 生产路径、一个只读任务列表 canvas（§12.7）、唯一打开入口（§12.8）、以及唯一的触发入口 `openQuests` 热键（§12.9，默认 `B`）均已提交；但**整条链路从未在 runClient 中执行过**，游戏内仍然没有显示过一帧。theme/资源域/按钮/滚动条/物品槽、搜索/滚动输入均未做。逐条对表见 §12.6。
 
 **阶段 6–10**：未开始。
 
@@ -676,14 +676,14 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 
 ### 4.5 下一会话首轮动作
 
-1. **核对基线**：`git status`、`git log -1 --format=%s`，然后按 §3 的两条命令实测测试数。不要相信本文档写的数字。在载体上预期 **1409/0**（2026-12-02 §12.8 起；此前长期存在的 1 个时序失败已在 `2ab60bf` 修复）；若出现任何失败，先查清再动手，不要默认它是「已知失败」。
+1. **核对基线**：`git status`、`git log -1 --format=%s`，然后按 §3 的两条命令实测测试数。不要相信本文档写的数字。在载体上预期 **1415/0**（2026-12-02 §12.9 起；此前长期存在的 1 个时序失败已在 `2ab60bf` 修复）；若出现任何失败，先查清再动手，不要默认它是「已知失败」。
 2. **跑 codex 烟测**（§2），确认异源审核通路可用，命令必须带 `< /dev/null`。同时 `cat ~/.codex/config.toml` 核对 provider 是否仍是 §2 记录的那个——换了就要重新向用户取外发授权。通路坏了先告知用户，不要静默跳过审核。
 3. ~~**阶段 4 第 7 项：把 `OperationDeduplicator` 接到第一个 C2S mutation handler。**~~ 已完成，见 §4.4「C2S 变更框架」。生产仍是零业务 handler + `DENY_ALL`，这是 plan.md 验收第 3 条的有意范围，**不要**顺手实现真实编辑或领奖（那是阶段 7/9）。
 4. ~~**阶段 4 第 9 项：拒绝请求限频记录。**~~ 已完成，见 §4.4「拒绝请求限频记录」。默认参数（per-key 3/10s、全局 30/10s、跟踪键 256）是工程判断值未经真实负载调优，嫌吵或嫌少就调这三个常量，不要改结构。
 5. ~~**阶段 4 第 5 项余下部分：NBT 字段白名单。**~~ 已建立可复用的 server-authored `NbtFieldAllowlist` + `NbtMutationPayloadHandler` seam（本批）；生产仍无业务 handler，后续真实 mutation 必须提供其明确 schema，不能把本 seam 当作业务实现。
 6. ~~**闭合客户端线程假设**：本批已用 mapped JAR `javap` 确认 MITE `NetClientHandler` 排空点与游戏 tick 同线程（见 `docs/platform-probes.md`），RIC 侧也已由源码排除自身切线程。~~ 已完成证据核实；该结论仍需真实客户端运行时 smoke 才能成为端到端验收证据。
 7. **`QuestCache` 与 `IQuestSettings.canUserEdit`**（§4.3 第 9 项）。两者阻塞阶段 5 GUI 与阶段 7 权限，越晚做越贵。`canUserEdit` 现在还多了一个下游：mutation 的 `MutationPermissionPolicy` 生产实现是 `DENY_ALL` 占位，等它落地才能替换。
-8. **阶段 5 的下一步**（§12.6 对表后最紧的缺口，按依赖顺序）：(a) 先在载体/Mac 上跑一次 `runClient`，把 `MiteCanvasDrawTarget` 的 GL 调用真正执行一次——它至今零执行，后面所有视觉工作都压在「它能不能跑」上；(b) 把 `MiteCanvasScreen` + `QuestListScreenContent` 接到一个真实入口（ManyLib `openQuests` 热键，`plan.md` 工作 2e/6），这是第一次让 Screen 真的显示出来；(c) 补 §12 阶段 5 全部提交的异源审核（§12.6 末尾）。**不要**先做 theme/资源迁移——那是在没验证过渲染链路之前先堆工作量。
+8. **阶段 5 的下一步**（§12.6 对表后最紧的缺口，按依赖顺序）：(a) ~~把 `MiteCanvasScreen` + `QuestListScreenContent` 接到真实入口（ManyLib `openQuests` 热键）~~ 已完成（§12.8 打开入口、§12.9 热键）；(b) 现在最紧的是**跑一次 `runClient`**：按 `B` 让屏幕真的显示，把 `MiteCanvasDrawTarget` 的 GL 调用执行一次并留单帧证据——它至今零执行，后面所有视觉工作都压在「它能不能跑」上；(c) 补 §12.1–12.7 阶段 5 历史提交的异源审核（§12.6 末尾；§12.8/§12.9 已审）。**不要**先做 theme/资源迁移——那是在没验证过渲染链路之前先堆工作量。
 9. ~~**修掉「基线上的一个已知失败」**（`LoginSyncBulkSyncOrchestratorTest:340` 时序断言）。~~ 已完成（`2ab60bf`，2026-12-02）：归因为测试竞态（非产品可见性问题），只改测试（`join(1000)` 后原断言不变），反转法 6 次中 1 次命中，修复后全量 1403/0 连续 3 次；codex 异源审核通过。记录见「当前真实基线」末尾。
 
 每个批次的收尾固定为：主 Claude 核实 `javap` owner/字段/descriptor 与测试结果 → 反转法验证关键修复并 1:1 归因 → codex 异源审核 → 自己核实审核结论 → 提交。
@@ -1043,17 +1043,17 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 | 工作 2b：基础 canvas/panel、文本、按钮、滚动条、物品槽 | **只有文本与矩形填充** | `CanvasTextCommand`/`CanvasRectCommand`；**按钮、滚动条、物品槽尚无命令类型**，`CanvasCommand` 是闭集，加类型要同时改 `CanvasCommandComposition` 与 `PanelRenderProjection` |
 | 工作 2c：theme/resource registry | **未开始** | 见工作 1 |
 | 工作 2d：主页、任务线、任务详情、搜索、书签 | **仅有一个只读任务列表** | §12.7 的 `QuestListCanvasModel`：标题 + 每任务三行，无交互；任务线/详情/搜索/书签均无 |
-| 工作 2e：任务书打开热键 | **未开始** | 依赖 ManyLib `ConfigHotkey`/`KeybindMulti`，见 `plan.md` §7.2 |
+| 工作 2e：任务书打开热键 | **已实现，零运行时验证** | ManyLib `ConfigHotkey`（`betterquesting.openQuests`，默认 `B`，INGAME + PRESS）经 client entrypoint 在 ManyLib handler 阶段注册，回调只调用唯一的 `QuestListScreenOpener.openQuestList()`；见 §12.8/§12.9。真实客户端按键未验证 |
 | 工作 3：Tessellator/GL11/剪裁/字体/tooltip/输入/缩放/纹理封装在客户端适配层 | **剪裁与字体已封装，其余未做** | `MiteCanvasDrawTarget` 封装了 `GL11.glScissor`、`Gui.drawRect`、`FontRenderer.drawString`、`ScaledResolution` 换算；**tooltip、纹理绑定、输入（鼠标滚轮/键盘）、物品渲染未封装**；缩放逻辑层有（`CanvasScrollTransform`）但没有接到输入源 |
 | 工作 4：注册 `betterquesting`/`bq_standard` 资源域，迁移纹理、声音、语言文件 | **未开始** | `QuestListCanvasModel.DEFAULT_TITLE` 是英文字面量而非 translation key，javadoc 明写「Lang files are not migrated yet」 |
 | 工作 5：不迁 designer、NBT 编辑器、importer、完整 party editor | 符合（范围内） | 这四个都没碰 |
-| 工作 6：ManyLib 配置页、`openQuests` 组合热键、基础搜索/滚动/文本输入、HUD 通知 | **未开始** | 同工作 2e；`plan.md` §7.3 禁止依赖 ManyLib 未接通的分发 |
+| 工作 6：ManyLib 配置页、`openQuests` 组合热键、基础搜索/滚动/文本输入、HUD 通知 | **部分** | `openQuests` 热键已接入，且通过 `ConfigManager.registerConfig` 成为 ManyLib 配置页的数据源（§12.9；配置页实际显示未验证）；搜索/滚动/文本输入与 HUD 通知未做。`plan.md` §7.3 禁止依赖 ManyLib 未接通的分发 |
 
 验收侧：
 
 | plan.md 验收 | 状态 |
 |---|---|
-| 854×480、1280×720 与多个 GUI scale 下可查看、滚动、搜索任务 | **零运行时验证**。坐标契约在逻辑层覆盖了缩放与滚动（`CanvasScrollTransform`），但从没在真实分辨率下画过一帧 |
+| 854×480、1280×720 与多个 GUI scale 下可查看、滚动、搜索任务 | **零运行时验证**。坐标契约在逻辑层覆盖了缩放与滚动（`CanvasScrollTransform`），但从没在真实分辨率下画过一帧；§12.8 已把打开路径（热键 → `QuestListScreenOpener` → `displayGuiScreen`）接通，仍未运行 |
 | 中英文无关键缺失 key，长文本可换行或滚动 | **未开始**。没有语言文件；`QuestListCanvasModel.MAX_LINE_LENGTH = 96` 是 UTF-16 码元上限而非像素宽度，**不换行、不测量**，溢出靠 clip 兜住 |
 | 服务端状态变化会刷新客户端任务状态 | **未做**。`LoginQuestSnapshot` 是登录时一次性快照；`network/sync` 没有后续 quest 变更推送，`QuestListScreenContent` 也没有订阅任何变更源 |
 | 专用服务器不会加载任何 GUI、GL 或 Minecraft 客户端类 | **纯 JVM 测试覆盖，未做专服 smoke**。`ClientPackageIsolationTest` 锁住非 `client/` 路径不出现客户端类字样，但 `platform/fml/client/` 天然被 `/client/` 子串豁免（§12.2）；`MiteCanvasDrawTarget` 静态引用 `org.lwjgl.opengl.GL11`，**若被任何 common 代码路径触碰会在专服 `NoClassDefFoundError`**。目前没有 common 代码引用它，这一点没有任何测试锁住 |
@@ -1063,7 +1063,7 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 - **零运行时验证**：没跑过 `runClient`，没在 1.6.4-MITE 客户端里加载过任何一个 GUI，没观察过一帧画面。整层的正确性目前只有 JVM 单元测试支撑。
 - **零视觉验证**：scissor 是否真的把字形挡住、裁剪后的填充是否与预期像素一致、缩放下是否有半像素缝、`Gui.drawRect` 结尾 `glDisable(GL_BLEND)` 对后续文本的实际影响——全部未观察（最后一条见 `docs/platform-probes.md`「仍然只能靠运行时确认的」）。
 - **`MiteCanvasDrawTarget` 的 GL 调用从未执行过**：它依赖 `Minecraft.getMinecraft()`、`displayWidth/Height`、`GLAllocation`、`GL11`，这些在 JVM 测试里无法构造；`MiteCanvasScreenTest` 用的是注入的假 target。所以「渲染适配器 → 真实绘制目标 → 屏幕」这条链路的**最后一跳**仍未跑通。
-- **异源审核状态**：§12.1–12.7 的**所有**阶段 5 提交，提交信息里都没有 codex/审核记录——无法从 Git 判断哪些批次过了硬规则第 6 条的异源审核。handoff 原文对 §12.4–12.5 曾写「本批未过异源审核」，对 §12.1–12.3 没有提及。接手时若要补审，用 `codex exec review --base <阶段起点> --title stage5`；**在补审前不要把这批当成审过的**。
+- **异源审核状态**：§12.1–12.7 的**所有**阶段 5 提交，提交信息里都没有 codex/审核记录——无法从 Git 判断哪些批次过了硬规则第 6 条的异源审核。handoff 原文对 §12.4–12.5 曾写「本批未过异源审核」，对 §12.1–12.3 没有提及。接手时若要补审，用 `codex exec review --base <阶段起点> --title stage5`；**在补审前不要把这批当成审过的**。**§12.8 与 §12.9 是例外**：两批都由 `gemini-4-hydrogen-sonar` 只读审过实际 diff（写稿是 GLM，异源），结论 `VERDICT: PASS`，记录在各自小节里。
 - **与 `plan.md` 对表方法**：本表是按 `plan.md` 条目逐条打勾的，不是按提交数推断；以后每批收尾时更新本表，而不是只改 §12.x 的叙述。
 
 ### 12.7 平台绘制目标、屏幕生产路径与只读任务列表（`f887214`..`422812f`）
@@ -1114,3 +1114,21 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 **证据等级**：JVM 测试只覆盖「选哪个 snapshot / 是否打开 / 打开哪个 Screen / clip 是否与 bounds 一致」；`displayGuiScreen` 的真实跳转、`MiteCanvasDrawTarget` 的 GL 调用仍**没有**在 runClient 中观察过——类 javadoc 已如实写明，不要把它读成「GUI 已能显示」。`openQuestList()` 目前**没有调用方**，plan.md 阶段 5 的「任务书打开热键」仍未做。
 
 **异源审核**：写稿 = opencode/GLM 5.4，审稿 = `gemini-4-hydrogen-sonar`（只读，实际 diff 全文经本机 Agent2API 网关送审）。第一轮 `VERDICT: PASS` 但指出 `screens.create(...)` 返回 null 会变成 `displayGuiScreen(null)`（关闭当前界面）却仍返回 true 的 fail-closed 漏洞；本批内已修并加测试锁定，第二轮复审 `VERDICT: PASS`，无阻塞问题。审核输出首轮因 `max_tokens=4000` 被截断（`finish_reason=length`），未把截断的结论当通过，扩到 8000 重跑取到完整 verdict。
+
+### 12.9 ManyLib 打开热键（`cefefae`）
+
+plan.md 阶段 5 工作 2e「任务书打开热键」的最小实现：默认 `B` 键，经 ManyLib 的 `ConfigHotkey` 调 §12.8 的唯一打开入口。**测试 1409 → 1415（+6）**，全量 XML 1415/0/0/0，121 个测试类。
+
+| 文件 | 职责 |
+|---|---|
+| `platform/fml/client/BetterQuestingClientMod`（新增，20 行） | client-only 入口：`fml.mod.json` 的 `"client"` 列表 → FML 的 `ClientEntrypointMixin` 在客户端调用 `onInitializeClient()`（javap：`invokeEntrypoints("main", ModInitializer)` 之后再 `invokeEntrypoints("client", ClientModInitializer)`）。它只做一件事：把 `QuestListHotkeys::register` 交给 ManyLib 的 `InitializationHandler`。 |
+| `platform/fml/client/QuestListHotkeys`（新增，94 行） | `ConfigHotkey("betterquesting.openQuests", "B", …)` + 一个 `SimpleConfigs` 子类（config 名 `betterquesting`）。`register()` 有一次性守卫，做两件事：`ConfigManager.getInstance().registerConfig(CONFIGS)`（同时成为 ManyLib 配置页的数据源）和 `OPEN_QUESTS.getKeybind().setCallback(...)`。回调 `(action, key) -> action == PRESS && openQuestList()`：只有真的打开成功才返回 true 取消按键，否则把按键留给平台。 |
+| `QuestListHotkeysTest`（新增，6 个用例） | 配置名/热键名/默认键为 `B`；`PRESS` 打开一次并取消按键；`RELEASE` 不打开；打不开时不取消按键；`register()` 幂等；`registerBindsAReplacingCallbackToTheHotkey` 用 ManyLib 公开的 `KeybindMulti.getCallback()`（不是反射）断言回调真的绑在 `openQuests()` 的 keybind 上，且第二次 `register()` 不换回调。 |
+
+**为什么必须在 ManyLib handler 阶段注册**：ManyLib 在客户端 `Minecraft.startGame` 返回时（它自己的 `MinecraftMixin.onStartGameComplete`）依次调用各 `IInitializationHandler.registerModHandlers()`，**随后**才调用 `InputEventHandler.getKeybindManager().updateUsedKeys()` 重建 key→keybind 映射。更早注册（mod entrypoint 时）没有 `getKeybindManager()` 的 context，更晚注册则 keybind 不在 used-key 刷新之外，按键不会命中。`KeybindSettings.DEFAULT` 的 context 是 `INGAME`（有界面打开时不触发），activateOn 是 `PRESS`。
+
+**专服隔离**：两个新类都在 `platform/fml/client/`，唯一触达路径是 `fml.mod.json` 的 `"client"` entrypoint；common 代码零引用。`ClientPackageIsolationTest` 的 `/client/` 子串豁免照旧（§12.2 的弱点仍在），所以这里靠的是 entrypoint 的 side 语义，不是那个测试。
+
+**证据等级**：JVM 测试只覆盖「注册了什么、回调决策、是否绑定到 keybind」；**没有跑过游戏**，`B` 键在真实客户端里能否打开屏幕、ManyLib 配置页是否真的显示这一项，均未观察。类 javadoc 已如实写明。
+
+**异源审核**：写稿 = opencode/GLM 5.4，审稿 = `gemini-4-hydrogen-sonar`（只读，实际 diff 全文）。两轮均 `VERDICT: PASS`，无阻塞问题；第一轮的非阻塞建议（测试没证明回调真的绑上 keybind）已用公开 getter 补测锁定，并用反转法确认删掉 `setCallback` 后恰好该测试失败。
