@@ -156,6 +156,26 @@ public final class PanelInteractionController implements CanvasAdapterListener {
     }
 
     /**
+     * Replaces the panel canvas with {@code canvas}, sized to {@code contentHeight} content units,
+     * without changing the viewport. This is the single entry point for a content swap: a
+     * re-filtered quest list goes through here rather than through a new controller, so focus and
+     * history survive the replacement. The scroll offset is reset to the top by
+     * {@link PanelInteractionState#withContent(CanvasModel, int)}.
+     *
+     * <p>Fails closed: a {@code null} canvas or a non-positive height is rejected, and while the
+     * controller is detached (before {@code onInit} or after {@code onClose}) {@link #publish}
+     * discards the transition and returns {@code false} without touching the current state or
+     * projection. An equal replacement is published as no change and also reports {@code false}.
+     * </p>
+     */
+    public boolean replaceContent(CanvasModel canvas, int contentHeight) {
+        if (canvas == null) {
+            return false;
+        }
+        return publish(snapshot.state().withContent(canvas, contentHeight));
+    }
+
+    /**
      * The single gate that installs a changed state against the current clip. This is also the only
      * attachment check on the input paths: a transition computed while detached — before
      * {@code onInit} or after {@code onClose} — is discarded here and reported as unconsumed, so a

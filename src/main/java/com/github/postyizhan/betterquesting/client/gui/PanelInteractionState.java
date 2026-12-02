@@ -294,6 +294,56 @@ public final class PanelInteractionState {
         }
     }
 
+    /**
+     * Replaces the root panel's canvas with {@code canvas} and re-derives the root transform so
+     * its content height covers {@code contentHeight}. The viewport (bounds, width, scale) is kept,
+     * because this is a content change, not a resize. Focus, activation, navigation, and history
+     * are carried over untouched.
+     *
+     * <p><strong>Scroll resets to the top.</strong> The new transform starts at scroll
+     * {@code (0, 0)}: a replaced canvas changes which content is visible, so a scroll offset kept
+     * from the previous canvas would point at an unrelated row. When the new content is shorter
+     * than the viewport, the {@link CanvasScrollTransform} constructor clamps the scroll bound to
+     * {@code 0} on its own; no scroll arithmetic is done here.</p>
+     *
+     * <p>Fails closed to {@code this} for a {@code null} canvas, a {@code contentHeight} that is
+     * not positive, and any {@link IllegalArgumentException} raised by an oversized dimension or
+     * an unusable transform: an input path must never throw. Passing the <em>same</em>
+     * {@code canvas} instance that the layout already holds, with a transform whose content height
+     * already equals the requested height at scroll {@code 0}, returns {@code this} unchanged, so a
+     * no-op replacement never churns the published projection. {@link CanvasModel} has no value
+     * equality, so an equal-looking but different instance is treated as a replacement.</p>
+     */
+    public PanelInteractionState withContent(CanvasModel canvas, int contentHeight) {
+        if (canvas == null || contentHeight <= 0) {
+            return this;
+        }
+        try {
+            PanelLayoutSnapshot layout = focusModel.layout();
+            CanvasScrollTransform current = layout.transform();
+            CanvasRect viewport = layout.bounds();
+            int nextContentHeight = Math.max(viewport.height(), contentHeight);
+            if (layout.canvas() == canvas
+                && current.contentHeight() == nextContentHeight
+                && current.scrollY() == 0.0) {
+                return this;
+            }
+            CanvasScrollTransform next = new CanvasScrollTransform(
+                viewport, viewport.width(), nextContentHeight, current.scale());
+            PanelLayoutSnapshot nextLayout = layout.toBuilder()
+                .canvas(canvas)
+                .transform(next)
+                .build();
+            return new PanelInteractionState(
+                focusModel.relayout(nextLayout),
+                activationIntent,
+                navigationModel,
+                historySnapshot);
+        } catch (IllegalArgumentException rejectedContent) {
+            return this;
+        }
+    }
+
     private PanelInteractionState withFocus(PanelFocusModel nextFocus) {
         if (nextFocus == focusModel) {
             return this;
