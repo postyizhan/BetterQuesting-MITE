@@ -265,7 +265,28 @@ public final class OperationDeduplicator implements AutoCloseable {
         }
     }
 
-    /** Computes whether this upper bound can be admitted without mutating committed cache state. */
+    /**
+     * Computes whether this upper bound can be admitted without mutating committed cache state.
+     *
+     * <p>This is a deliberately <em>conservative preflight</em>, and it is intentionally a
+     * different tier of responsibility from {@link #commitCompleted}. It is not a bug to be
+     * "aligned" with the commit path:</p>
+     *
+     * <ul>
+     *   <li>It only projects the <em>minimum</em> eviction needed to reach {@code maxEntries}
+     *       (counted against completed entries plus in-flight pending reservations), and then
+     *       requires that the new result together with every other in-flight reservation still
+     *       fits inside the byte budget after that projection. It never evicts anything here.</li>
+     *   <li>Consequently it returns {@code unavailable} for some requests that
+     *       {@link #commitCompleted} could have admitted by continuing to evict old entries by
+     *       bytes. That asymmetry is an intentional design trade-off, not an inconsistency:
+     *       the alternative would be admitting a request by promising to drop already-completed
+     *       deduplication entries, which would open a window where the same operationId could be
+     *       executed twice. We prefer to fail closed -- reject one request (the handler is not
+     *       run, nothing is cached, and the client may retry after expiry) over weakening
+     *       duplicate protection.</li>
+     * </ul>
+     */
     private Reservation reserve(long resultBytesUpperBound) {
         if (resultBytesUpperBound > limits.maxResultBytes()) {
             return Reservation.unavailable();
@@ -300,6 +321,18 @@ public final class OperationDeduplicator implements AutoCloseable {
         if (replaced != null) {
             releaseResultBytes(replaced);
         }
+
+        // Backstop tier: after a successful reserve() the byte condition below normally does not
+        // fire. It only triggers when the reserve projection turned out to be inaccurate (for
+        // example a nested mutation whose inner operation committed first and now occupies
+        // budget the outer reserve assumed was free), in which case we keep evicting old entries
+        // by bytes until the cache is pulled back under its limit.
+        //
+        // The two tiers having different responsibilities is intentional: reserve() decides
+        // "whether to start doing the work" (conservative, never evicts, may fail closed);
+        // commitCompleted() guarantees "the cache never exceeds its limits" once the work is
+        // done. Do not make reserve() as permissive as this loop, and do not make this loop as
+        // strict as reserve().
 
         // Evict before adding so cachedResultBytes never overflows while making room for a result.
         while (completed.size() >= limits.maxEntries()
