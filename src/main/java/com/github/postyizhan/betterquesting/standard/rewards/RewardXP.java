@@ -1,10 +1,13 @@
 package com.github.postyizhan.betterquesting.standard.rewards;
 
 import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
+import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardXP;
+import com.github.postyizhan.betterquesting.standard.tasks.XpCurve;
+import java.util.UUID;
 import net.minecraft.NBTTagCompound;
 
 /**
@@ -85,6 +88,26 @@ public class RewardXP implements IReward {
     @Override
     public String getUnlocalisedName() {
         return "bq_standard.reward.xp";
+    }
+
+    /**
+     * Grants the experience through {@link RewardClaimTarget#grantXp}: {@link XpCurve#levelXp}
+     * of {@link #amount} when {@link #levels} is set, otherwise {@link #amount} raw points,
+     * mirroring upstream {@code claimReward0} (RewardXP.java:43-45). A negative raw amount is
+     * clamped to {@code 0} rather than taking experience away; upstream does not clamp.
+     *
+     * <p>A {@code null} {@code playerId} or {@code target} returns {@code false} without calling
+     * the target. {@link #ignoreDisabled} is not consulted here; the global "rewards disabled"
+     * switch belongs to the caller.
+     *
+     * @return the result of {@code grantXp}
+     */
+    @Override
+    public boolean claim(UUID playerId, RewardClaimTarget target) {
+        if (playerId == null || target == null) {
+            return false;
+        }
+        return target.grantXp(levels ? XpCurve.levelXp(amount) : Math.max(0, amount));
     }
 
     private static boolean readBooleanOrFalse(NBTTagCompound nbt, String key) {

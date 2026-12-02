@@ -1,12 +1,14 @@
 package com.github.postyizhan.betterquesting.standard.rewards;
 
 import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
+import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardItem;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import net.minecraft.NBTBase;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
@@ -103,6 +105,41 @@ public class RewardItem implements IReward {
     @Override
     public String getUnlocalisedName() {
         return "bq_standard.reward.item";
+    }
+
+    /**
+     * Hands every entry of {@link #items} to the target, in list order, through
+     * {@link RewardClaimTarget#giveItem}. This is the platform-agnostic counterpart of upstream
+     * {@code claimReward0} (RewardItem.java:50-71), which adds each stack to the player's
+     * inventory or drops it.
+     *
+     * <p><b>Partial success:</b> the list is walked to the end even when an entry fails, so the
+     * entries before and after a failed one are still handed out; the result is {@code false}
+     * whenever at least one {@code giveItem} call returned {@code false}. There is no rollback.
+     * Upstream also never reports a failure (it drops what does not fit), so this return value is
+     * stricter than upstream.
+     *
+     * <p>An empty {@link #items} list is a no-op and returns {@code true}: there is nothing to
+     * hand out, so nothing can fail. A {@code null} {@code playerId} or {@code target} returns
+     * {@code false} without touching the target.
+     *
+     * <p>{@link #ignoreDisabled} is not consulted here; the global "rewards disabled" switch
+     * belongs to the caller.
+     *
+     * @return {@code true} when every entry was handed out in full
+     */
+    @Override
+    public boolean claim(UUID playerId, RewardClaimTarget target) {
+        if (playerId == null || target == null) {
+            return false;
+        }
+        boolean allGiven = true;
+        for (ItemTypeSpec spec : items) {
+            if (!target.giveItem(spec.itemId, spec.meta, spec.amount, spec.tags)) {
+                allGiven = false;
+            }
+        }
+        return allGiven;
     }
 
     private static boolean readBooleanOrFalse(NBTTagCompound nbt, String key) {
