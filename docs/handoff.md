@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `fix(questing): 收口 Hunt 计数任务的溢出、空值与零值默认语义`（本条 docs 提交之前共 157 个提交，含本条为 158）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），第十一次停在 1643/0 基线、漏掉 Hunt 计数边界收口（见 §12.24），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `feat(questing): 移植任务判定的 NBT 标签匹配工具`（本条 docs 提交之前共 159 个提交，含本条为 160）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），第十一次停在 1643/0 基线、漏掉 Hunt 计数边界收口（见 §12.24），第十二次停在 1647/0 基线、漏掉 NBT 标签匹配工具（见 §12.25），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 157（本条 docs 提交之前；含本条为 158） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `fix(questing): 收口 Hunt 计数任务的溢出、空值与零值默认语义`（其前一个是 `docs: 同步基线到 1643/0 并记录 Hunt 击杀计数（§12.23）`） | `git log -3 --format=%s` |
-| 分支与远端 | 写作时 `origin/main == a8cb39c`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
+| 提交数 | 159（本条 docs 提交之前；含本条为 160） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat(questing): 移植任务判定的 NBT 标签匹配工具`（其前一个是 `docs: 同步基线到 1647/0 并记录 Hunt 计数边界收口（§12.24）`） | `git log -3 --format=%s` |
+| 分支与远端 | 写作时 `origin/main == c7acec3`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 本条 docs 提交**只含 `docs/`** | `git status --porcelain` |
 | 主源码 | 247 个文件 | `find src/main/java -name '*.java' \| wc -l` |
 | 测试源码 | 142 个文件（其中 135 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1647 个测试、0 failure、0 error、0 skipped**，136 个测试类（2026-12-03 03:1x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18），`1531 → 1537` 存储层保存重载 +6（§12.19），`1537 → 1559` Location 配置与纯几何 +22（§12.20），`1559 → 1583` Meeting 配置与实体类型匹配 +24（§12.21），`1583 → 1608` 计数任务基类 +25（§12.22），`1608 → 1643` Hunt 计数 +35（§12.23），`1643 → 1647` Hunt 计数边界与空安全 +4（§12.24））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
+| 测试基线 | **1678 个测试、0 failure、0 error、0 skipped**，137 个测试类（2026-12-03 04:0x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18），`1531 → 1537` 存储层保存重载 +6（§12.19），`1537 → 1559` Location 配置与纯几何 +22（§12.20），`1559 → 1583` Meeting 配置与实体类型匹配 +24（§12.21），`1583 → 1608` 计数任务基类 +25（§12.22），`1608 → 1643` Hunt 计数 +35（§12.23），`1643 → 1647` Hunt 计数边界与空安全 +4（§12.24），`1647 → 1678` NBT 标签匹配工具 +31（§12.25））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
 
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
@@ -1548,3 +1548,28 @@ PY
 - 审核（真实执行）：写稿 opencode/GLM 5.4；`gemini-4-hydrogen-sonar` 只读审实际 diff。**第一轮 `VERDICT: BLOCK`**——指出 `required <= 0 && currentCount < required`（如 `required=0, currentCount=-1`）会返回 1 而非 `required`，与旧实现/上游不符；按建议改成 `required <= 0 ||` 并补用例后，**第二轮 `VERDICT: PASS`**。
 - 未修的非阻断（第二轮指出，留给后续片）：① `getUsersProgress` javadoc 里「`progressOf` relies on this」表述不准（`progressOf` 对 null 已短路），且 `progressOf` 是 `protected`，外部调用方用不到；② `advancedCountSaturatesAtIntegerMaxValue` 可再补 `currentCount == Integer.MAX_VALUE - 1` 一例。
 - **未验证**：击杀事件桥仍未实现，Hunt 在游戏内不会推进；专服未启动。本片无任何画面产出。
+
+### 12.25 任务判定的 NBT 标签匹配工具（`c7acec3`，2026-12-03 04:0x）
+
+上游 `ItemComparison.CompareNBTTag(NBTBase required, NBTBase sample, boolean partial)` 是 Hunt / BlockBreak / Interact / Retrieval 判定的公共底座（「期望标签 vs 实际标签」）。本片只移植这个纯工具，不接任何任务类。
+
+| 文件 | 内容 |
+|---|---|
+| `api/util/NbtTagComparison` | `compare(required, sample, partial)` + `compareCompounds(required, sample, partial)`；私有分支：空门、类型门、compound、list、int 数组、byte 数组、字符串、数值、兜底 `equals` |
+| `api/util/NbtTagComparisonTest` | 31 个用例，覆盖每条分支正反例、槽位消耗、空门对称性、键名无关的字符串比较、数值拓宽 |
+
+**语义要点**（逐条对齐上游 `ItemComparison.java:50-172`）：
+
+- 空门先于类型门：null / 空 compound / 空 list 都算 empty，**两个空标签不论种类都相等**；一空一不空直接 false。
+- compound：required 的键必须都在 sample 中且递归匹配，sample 多余的键忽略，`partial` 在该层不起作用。
+- list：长度门（`partial` 时允许 sample 更长），required 每个元素只需在 sample 中找到匹配，顺序无关、样本元素**可复用**。
+- int/byte 数组：同一长度门，但样本槽位**一次性消耗**（`used[]`），所以 `[1,1]` 不匹配 `[1]`、也不匹配 `[1,2]`。
+- 字符串：按 `((NBTTagString) t).data` 比较。MITE 的 `NBTBase.equals` 会把标签 name 一并比较，双方来自不同 compound 时 name 是各自键名，直接 `equals` 会误判不等；1.7.10 的 `NBTTagString.equals` 只比 data。
+- 数值：任一侧 float/double → `doubleValue()` 比较，否则 `longValue()` 比较（int 1 == byte 1 == short 1 == long 1 == float 1.0）。
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **1678 tests / 0 failures / 0 errors / 0 skipped**，137 个测试类（基线 1647 +31）。
+- 反转（真实执行，命中）：删掉 int 数组分支里的 `!used[j] &&` → `intArraySlotIsConsumedOnce` FAILED（31 tests completed, 1 failed），还原后全绿。
+- 审核（真实执行）：opencode/GLM 5.4 写稿；`gemini-4-hydrogen-sonar` 只读审实际 diff 共四轮——R1 指出数值本该按上游拓宽而我方按自然类型比较（实现已改回上游规则）、R2 指出 `compareCompounds` javadoc 与空门矛盾且 list 复用用例长度写错、R3 指出数组槽位用例的正例写反、R4 `VERDICT: PASS`。**期间还真实跑出两处测试期望错误**（空 compound vs 空 list 应为 true；`[1,1]` 对 `[1,2]` 应为 false）并当场修正断言，没有放宽任何断言。
+- **未验证**：没有任何任务类使用它（下一片接 BlockBreak）；专服未启动；无画面产出。
