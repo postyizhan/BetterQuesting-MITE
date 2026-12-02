@@ -16,6 +16,9 @@ import com.github.postyizhan.betterquesting.api.util.UuidConverter;
 import com.github.postyizhan.betterquesting.platform.api.DirtyPlayerSink;
 import com.github.postyizhan.betterquesting.questing.rewards.RewardStorage;
 import com.github.postyizhan.betterquesting.questing.tasks.TaskStorage;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskLocation;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskScoreboard;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskXP;
 import com.github.postyizhan.betterquesting.storage.PropertyContainer;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -260,6 +263,71 @@ public class QuestInstance implements IQuest {
     }
 
     private record TaskLogicCounts(int done, int total) {
+    }
+
+    /**
+     * Applies one already-collected player snapshot to the poll-driven tasks of this quest, i.e. the
+     * task types upstream advances from its living-update tick handler
+     * ({@code bq_standard.handlers.EventHandler.onEntityLiving}, EventHandler.java:251-271) rather
+     * than from a game event. Upstream dispatches {@code ITaskTickable.tickTask} there every tick
+     * per player; this port has no such living-update event (MITE's RIC event API only offers
+     * login / logout and registration events), so the tick is replaced by "snapshot + pure
+     * dispatch": the platform layer collects the snapshot and the cadence, this method only hands
+     * the snapshot to the tasks' existing {@code apply*} entry points. Nothing else of upstream is
+     * reproduced here: no {@code ticksExisted} cadence, no {@code EDIT_MODE} gate, no party
+     * ({@code ParticipantInfo}) expansion and no dirty marking. Those stay with the caller.
+     * <p>
+     * Dispatch is by task type; every other task type is skipped, because it is driven by game
+     * events and takes no part in tick polling:
+     * <ul>
+     *     <li>{@link TaskLocation}: {@link TaskLocation#applyPosition}{@code (player, dimension, x, y, z)}.</li>
+     *     <li>{@link TaskXP}: {@link TaskXP#applyPlayerXp}{@code (player, playerXp, task.requiredXp())}.
+     *     {@code playerXp} is the player's <em>cumulative</em> XP; the target in raw XP is computed
+     *     by the task itself from its own {@code levels} / {@code amount} settings through
+     *     {@link TaskXP#requiredXp()}, the caller never passes it in.</li>
+     *     <li>{@link TaskScoreboard}: {@code scoreboardPoints.getOrDefault(task.scoreName, 0)},
+     *     then {@link TaskScoreboard#applyScore}{@code (player, points)}. The map key must be the
+     *     <em>normalised</em> {@code scoreName}, exactly as it is stored on the task: upstream and
+     *     this port replace every space with an underscore when the task reads its NBT
+     * (TaskScoreboard.java:47-48), so a task configured as {@code "my score"} looks itself up
+     *     under {@code "my_score"}. A caller keying by the raw objective display name with spaces
+     *     silently scores {@code 0} for that task.</li>
+     * </ul>
+     * Each task is applied to exactly one player and the tasks keep their own per-player state, so
+     * different players neither share nor influence each other's progress.
+     * <p>
+     * {@code player == null} returns {@code false} and applies nothing. {@code scoreboardPoints
+     * == null} is treated as an empty map: the call does not throw and every scoreboard task
+     * receives {@code 0} points.
+     *
+     * @param player the player the snapshot belongs to; {@code null} applies nothing
+     * @param dimension the player's current dimension id
+     * @param x the player's current x coordinate
+     * @param y the player's current y coordinate
+     * @param z the player's current z coordinate
+     * @param playerXp the player's cumulative XP (total XP, not the current level's fraction)
+     * @param scoreboardPoints scoreboard points by normalised {@code scoreName}; {@code null} is an
+     *        empty map
+     * @return {@code true} when at least one poll-driven task reported a change (stored progress or
+     *         completion) for {@code player}, {@code false} when nothing changed
+     */
+    public boolean applyPlayerTick(UUID player, int dimension, double x, double y, double z,
+                                    long playerXp, Map<String, Integer> scoreboardPoints) {
+        if (player == null) return false;
+
+        boolean changed = false;
+        for (DBEntry<ITask> entry : tasks.getEntries()) {
+            ITask task = entry.getValue();
+            if (task instanceof TaskLocation location) {
+                changed |= location.applyPosition(player, dimension, x, y, z);
+            } else if (task instanceof TaskXP xp) {
+                changed |= xp.applyPlayerXp(player, playerXp, xp.requiredXp());
+            } else if (task instanceof TaskScoreboard scoreboard) {
+                Integer points = scoreboardPoints == null ? null : scoreboardPoints.get(scoreboard.scoreName);
+                changed |= scoreboard.applyScore(player, points == null ? 0 : points);
+            }
+        }
+        return changed;
     }
 
     /**
