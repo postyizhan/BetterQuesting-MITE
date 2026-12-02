@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `style: 恢复 gradlew 可执行位`（108 个提交；最后一个功能提交是「只读任务列表 Canvas 模型与 Screen 初始内容」）。若 `git log --oneline | wc -l` 已明显大于 108，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `docs: 同步滚轮滚动基线与 §12.10`（本条；含本条共 123 个提交，最后一个功能提交是「接通鼠标滚轮滚动只读任务列表」）。若 `git log --oneline | wc -l` 已明显大于 123，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 120 | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `docs: 同步 handoff 基线到 1415/0 并记录 ManyLib 打开热键（§12.9）`（其前一个是 `feat(gui): 用 ManyLib 热键打开只读任务列表`） | `git log -3 --format=%s` |
+| 提交数 | 122（本条 docs 提交之前；含本条为 123） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat(gui): 接通鼠标滚轮滚动只读任务列表`（其前一个是 `docs: 记录载体无法运行 runClient 的 LWJGL 架构原因`） | `git log -3 --format=%s` |
 | 分支与远端 | `main`，与 `origin/main` **一致**（0 领先 / 0 落后）；早期「28 个提交未推」已解决，`3a7250c` 已合入 `main`（`36bb01c`） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 干净（本次对 `docs/handoff.md` 的基线更新随本条 docs 提交入库） | `git status --porcelain` |
 | 主源码 | 231 个文件 / 30992 行 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 127 个文件 / 27884 行（其中 120 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1415 个测试、0 failure、0 error、0 skipped**，121 个测试类（2026-12-02 载体实测，`clean test --rerun-tasks`）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令见 §3）。**在载体上跑之前先读 §9「载体（Linux aarch64）」**：JDK 不在 PATH，且 `1.6.4-MITE.jar` 必须手工预置 |
+| 测试源码 | 128 个文件（其中 121 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1423 个测试、0 failure、0 error、0 skipped**，122 个测试类（2026-12-02 载体实测，`clean test --rerun-tasks`；`1423 − 1415 = 8` 全部是新增 `PanelScrollTransitionTest`）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令见 §3）。**在载体上跑之前先读 §9「载体（Linux aarch64）」**：JDK 不在 PATH，且 `1.6.4-MITE.jar` 必须手工预置 |
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
 - `FishModLoader/` 是本地克隆的参考仓库，已进 `.gitignore`；构建实际用 Maven 坐标 `FishModLoader:3.4.2`，不引用该目录。
@@ -1047,7 +1047,7 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 | 工作 2c：theme/resource registry | **未开始** | 见工作 1 |
 | 工作 2d：主页、任务线、任务详情、搜索、书签 | **仅有一个只读任务列表** | §12.7 的 `QuestListCanvasModel`：标题 + 每任务三行，无交互；任务线/详情/搜索/书签均无 |
 | 工作 2e：任务书打开热键 | **已实现，零运行时验证** | ManyLib `ConfigHotkey`（`betterquesting.openQuests`，默认 `B`，INGAME + PRESS）经 client entrypoint 在 ManyLib handler 阶段注册，回调只调用唯一的 `QuestListScreenOpener.openQuestList()`；见 §12.8/§12.9。真实客户端按键未验证 |
-| 工作 3：Tessellator/GL11/剪裁/字体/tooltip/输入/缩放/纹理封装在客户端适配层 | **剪裁与字体已封装，其余未做** | `MiteCanvasDrawTarget` 封装了 `GL11.glScissor`、`Gui.drawRect`、`FontRenderer.drawString`、`ScaledResolution` 换算；**tooltip、纹理绑定、输入（鼠标滚轮/键盘）、物品渲染未封装**；缩放逻辑层有（`CanvasScrollTransform`）但没有接到输入源 |
+| 工作 3：Tessellator/GL11/剪裁/字体/tooltip/输入/缩放/纹理封装在客户端适配层 | **剪裁、字体与鼠标滚轮已封装，其余未做** | `MiteCanvasDrawTarget` 封装了 `GL11.glScissor`、`Gui.drawRect`、`FontRenderer.drawString`、`ScaledResolution` 换算；`MiteCanvasScreen.handleMouseInput` 读 `Mouse.getEventDWheel`（§12.10）。**tooltip、纹理绑定、键盘文本输入、物品渲染未封装**；缩放逻辑层有（`CanvasScrollTransform`）且滚轮已接到它的 `scrollBy`，但键鼠事件之外的输入源（拖拽滚动条、键盘翻页）未接 |
 | 工作 4：注册 `betterquesting`/`bq_standard` 资源域，迁移纹理、声音、语言文件 | **未开始** | `QuestListCanvasModel.DEFAULT_TITLE` 是英文字面量而非 translation key，javadoc 明写「Lang files are not migrated yet」 |
 | 工作 5：不迁 designer、NBT 编辑器、importer、完整 party editor | 符合（范围内） | 这四个都没碰 |
 | 工作 6：ManyLib 配置页、`openQuests` 组合热键、基础搜索/滚动/文本输入、HUD 通知 | **部分** | `openQuests` 热键已接入，且通过 `ConfigManager.registerConfig` 成为 ManyLib 配置页的数据源（§12.9；配置页实际显示未验证）；搜索/滚动/文本输入与 HUD 通知未做。`plan.md` §7.3 禁止依赖 ManyLib 未接通的分发 |
@@ -1056,7 +1056,7 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 
 | plan.md 验收 | 状态 |
 |---|---|
-| 854×480、1280×720 与多个 GUI scale 下可查看、滚动、搜索任务 | **零运行时验证**。坐标契约在逻辑层覆盖了缩放与滚动（`CanvasScrollTransform`），但从没在真实分辨率下画过一帧；§12.8 已把打开路径（热键 → `QuestListScreenOpener` → `displayGuiScreen`）接通，仍未运行 |
+| 854×480、1280×720 与多个 GUI scale 下可查看、滚动、搜索任务 | **零运行时验证**。坐标契约在逻辑层覆盖了缩放与滚动（`CanvasScrollTransform`），滚动输入已在 §12.10 接到滚轮，但从没在真实分辨率下画过一帧；§12.8 已把打开路径（热键 → `QuestListScreenOpener` → `displayGuiScreen`）接通，仍未运行。搜索未做 |
 | 中英文无关键缺失 key，长文本可换行或滚动 | **未开始**。没有语言文件；`QuestListCanvasModel.MAX_LINE_LENGTH = 96` 是 UTF-16 码元上限而非像素宽度，**不换行、不测量**，溢出靠 clip 兜住 |
 | 服务端状态变化会刷新客户端任务状态 | **未做**。`LoginQuestSnapshot` 是登录时一次性快照；`network/sync` 没有后续 quest 变更推送，`QuestListScreenContent` 也没有订阅任何变更源 |
 | 专用服务器不会加载任何 GUI、GL 或 Minecraft 客户端类 | **纯 JVM 测试覆盖，未做专服 smoke**。`ClientPackageIsolationTest` 锁住非 `client/` 路径不出现客户端类字样，但 `platform/fml/client/` 天然被 `/client/` 子串豁免（§12.2）；`MiteCanvasDrawTarget` 静态引用 `org.lwjgl.opengl.GL11`，**若被任何 common 代码路径触碰会在专服 `NoClassDefFoundError`**。目前没有 common 代码引用它，这一点没有任何测试锁住 |
@@ -1135,3 +1135,25 @@ plan.md 阶段 5 工作 2e「任务书打开热键」的最小实现：默认 `B
 **证据等级**：JVM 测试只覆盖「注册了什么、回调决策、是否绑定到 keybind」；**没有跑过游戏**，`B` 键在真实客户端里能否打开屏幕、ManyLib 配置页是否真的显示这一项，均未观察。类 javadoc 已如实写明。
 
 **异源审核**：写稿 = opencode/GLM 5.4，审稿 = `gemini-4-hydrogen-sonar`（只读，实际 diff 全文）。两轮均 `VERDICT: PASS`，无阻塞问题；第一轮的非阻塞建议（测试没证明回调真的绑上 keybind）已用公开 getter 补测锁定，并用反转法确认删掉 `setCallback` 后恰好该测试失败。
+
+### 12.10 鼠标滚轮滚动只读任务列表
+
+plan.md 阶段 5 验收里「可滚动」的最小实现：滚轮事件换算成 content 单位后改写根面板的 `CanvasScrollTransform`，投影随之重新派生。**测试 1415 → 1423（+8，全在 `PanelScrollTransitionTest`）**，全量 XML 1423/0/0/0，122 个测试类。
+
+| 文件 | 职责 |
+|---|---|
+| `client/gui/PanelLayoutSnapshot.withTransform`（新增） | 返回换了 transform、其余字段不变的等价 layout；viewport 仍须等于 bounds（Builder 校验）。 |
+| `client/gui/PanelFocusModel.relayout`（新增） | 把焦点值重绑到新 layout，保留 focusable 列表与 focused id；null 或等价 layout 返回 this。滚动不是用户意图，所以不改焦点。 |
+| `client/gui/PanelInteractionState.scrollContentBy`（新增） | 在 Y 轴按 content 单位滚动：非有限/0 delta 返回 this；transform 未变（短内容或已在边界）返回 this；activation/navigation/history 原样保留；`IllegalArgumentException` fail closed 返回 this。 |
+| `client/gui/CanvasAdapterListener.onScroll`（新增默认方法） | 默认不消费。 |
+| `client/gui/GuiScreenCanvasAdapter.handleScroll`（新增） | 只做路由：controller 先、renderer listener 后，都不消费返回 false。**明确禁止从 `drawScreen` 调用**，保持「绘制不改交互状态」。 |
+| `client/gui/PanelInteractionController.onScroll`（实现） | null model、非有限或 0 delta 直接 false；否则进唯一的 `publish()` 门，未附着/无变化都返回 false。 |
+| `platform/fml/client/MiteCanvasScreen`（改） | 覆写 `handleMouseInput()`：`super` 先处理同一事件的按键/点击/拖拽，再读 `Mouse.getEventDWheel()`；非滚轮事件为 0，所以不会误触发。正 wheel = 向列表顶部滚动（`scrollY` 减小），传负 delta。`CONTENT_UNITS_PER_WHEEL_NOTCH = 3 * LINE_HEIGHT = 30`（略小于任务块 34）；按事件符号每次步进一个 notch，**不**按 `Math.abs(wheel)/120` 归一化多格事件，这是最小通路的有意取舍。 |
+
+**为什么滚轮读取必须在平台层**：javap `net.minecraft.GuiScreen`（混淆名 `awe`）显示 `handleMouseInput()`（`d()`）只处理点击/释放/拖拽，**完全不读 `Mouse.getEventDWheel()`**；1.6.4 的 `GuiSlot`（`awg`）是在自己的 `drawScreen` 里 `Mouse.next()` + `getEventDWheel()` 轮询的。`handleInput()` 的轮询循环按事件调用 `handleMouseInput()`，所以在平台壳里 override 它是唯一不破坏「绘制不改状态」不变量、也不重复消费事件的接入点。`client/gui` 仍只有 `GuiScreenCanvasAdapter` 碰 `net.minecraft`，滚轮的 LWJGL 读取只在 `platform/fml/client/`。
+
+**边界语义（测试锁定）**：滚到顶部后再向顶部滚返回 false 且 state 原样（`scrollBy` clamp 后与旧值 equals）；滚到底后同理；短内容 `maxScrollY()==0` 时任何方向都不消费；滚出 clip 的文本行锚点按既有契约被丢弃（不是本批引入），测试用滚动后仍可见的行断言位移。
+
+**证据等级**：JVM 测试覆盖位移与投影同步、上下边界、短内容、未附着、零/非有限 delta、焦点保留、适配器路由；**没有跑过游戏**——滚轮在真实客户端能否滚动、一 notch 30 单位的手感、多格事件表现，均未观察。`MiteCanvasScreen` 的 javadoc 已如实写明「未在真实客户端验证」。
+
+**异源审核**：写稿 = opencode/GLM 5.4，审稿 = `gemini-4-hydrogen-sonar` 只读审实际 diff 全文，`VERDICT: PASS`，无阻塞问题。三条非阻塞建议：① javadoc 的滚动方向措辞易读反，已改成「正 wheel 向列表顶部（`scrollY` 减小）」；② 多格滚轮未按 120 归一，已在注释里写明是取舍；③ 超大 delta 走 fail-closed 而不是 clamp，对正常滚轮步长无影响。
