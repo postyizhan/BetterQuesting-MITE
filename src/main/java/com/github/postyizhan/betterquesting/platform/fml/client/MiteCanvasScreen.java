@@ -2,6 +2,9 @@ package com.github.postyizhan.betterquesting.platform.fml.client;
 
 import com.github.postyizhan.betterquesting.client.gui.CanvasDrawTarget;
 import com.github.postyizhan.betterquesting.client.gui.CanvasModel;
+import com.github.postyizhan.betterquesting.client.gui.CanvasPanelChrome;
+import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
+import com.github.postyizhan.betterquesting.client.gui.CanvasRectCommand;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRenderAdapter;
 import com.github.postyizhan.betterquesting.client.gui.GuiScreenCanvasAdapter;
 import com.github.postyizhan.betterquesting.client.gui.PanelInteractionController;
@@ -47,6 +50,25 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
     /** Returns the target owned by this screen for package-local wiring assertions. */
     CanvasDrawTarget target() {
         return target;
+    }
+
+    /**
+     * Paints the panel background and border from the clip the controller already published, then
+     * hands the frame to the superclass, whose renderer draws the projection on top of it. The
+     * chrome is issued directly to this screen's target rather than through the renderer, so the
+     * renderer's selection and clipping contract stays untouched. A detached controller publishes
+     * no clip, so nothing is painted and the frame is only delegated.
+     */
+    @Override
+    public void drawScreen(int mouseX, int mouseY, float partialTicks) {
+        controller().flatMap(PanelInteractionController::clip).ifPresent(panel -> {
+            for (CanvasRectCommand command : CanvasPanelChrome.frame(panel)) {
+                CanvasRect rectangle = command.rectangle();
+                target.fillRectangle(
+                    rectangle.x(), rectangle.y(), rectangle.width(), rectangle.height(), command.color());
+            }
+        });
+        super.drawScreen(mouseX, mouseY, partialTicks);
     }
 
     /**

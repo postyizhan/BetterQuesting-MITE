@@ -44,9 +44,26 @@ class MiteCanvasScreenTest {
         assertSame(target, screen.target());
         assertSame(controller.canvasModel(), screen.drawModel());
         assertEquals(List.of(
+            "fill:0,0,40,30,#e0101010",
+            "fill:0,0,40,1,#ff3c3c3c",
+            "fill:0,29,40,1,#ff3c3c3c",
+            "fill:0,0,1,30,#ff3c3c3c",
+            "fill:39,0,1,30,#ff3c3c3c",
             "clip:0,0,40,30",
             "text:2,3,published",
             "endClip"), target.events);
+    }
+
+    @Test
+    void detachedScreenPaintsNoChromeAndOnlyDelegates() {
+        CanvasModel input = CanvasModel.of(List.of(new CanvasTextCommand(99, 99, "input", 1)));
+        PanelInteractionController controller = controller();
+        RecordingTarget target = new RecordingTarget();
+
+        MiteCanvasScreen screen = new MiteCanvasScreen(input, controller, target);
+        screen.drawScreen(7, 8, 0.25F);
+
+        assertEquals(List.of(), target.events);
     }
 
     @Test
@@ -91,7 +108,7 @@ class MiteCanvasScreenTest {
 
         @Override
         public void fillRectangle(int x, int y, int width, int height, int argb) {
-            events.add("fill:" + x + "," + y + "," + width + "," + height);
+            events.add("fill:" + x + "," + y + "," + width + "," + height + ",#" + Integer.toHexString(argb));
         }
 
         @Override
