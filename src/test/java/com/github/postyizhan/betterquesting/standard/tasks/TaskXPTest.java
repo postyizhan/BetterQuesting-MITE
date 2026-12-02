@@ -539,6 +539,146 @@ class TaskXPTest {
     }
 
     @Nested
+    class Apply {
+
+        @Test
+        void consumeAccumulatesPlayerXpUntilCompleteAndThenStops() {
+            TaskXP task = new TaskXP();
+            task.consume = true;
+
+            assertTrue(task.applyPlayerXp(PLAYER_A, 40L, 100L));
+            assertEquals(40L, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+
+            assertTrue(task.applyPlayerXp(PLAYER_A, 100L, 100L));
+            assertEquals(100L, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+
+            assertFalse(task.applyPlayerXp(PLAYER_A, 100L, 100L));
+            assertEquals(100L, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void consumeWithZeroCostWritesNothing() {
+            TaskXP task = new TaskXP();
+            task.consume = true;
+
+            assertFalse(task.applyPlayerXp(PLAYER_A, 0L, 100L));
+            assertEquals(0L, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+            assertEquals(0, NbtCompat.getListOrEmpty(task.writeProgressToNBT(new NBTTagCompound(), null), "userProgress").tagCount());
+        }
+
+        @Test
+        void consumeWhenProgressAlreadyMeetsTargetStillCompletesWithoutWriting() {
+            TaskXP task = new TaskXP();
+            task.consume = true;
+            task.readProgressFromNBT(progressNbt(entry(PLAYER_A, 100L)), false);
+
+            assertTrue(task.applyPlayerXp(PLAYER_A, 50L, 100L));
+            assertEquals(100L, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        /**
+         * Upstream quirk: with {@code progress > rawXp} the cost is negative ({@code -20}) and
+         * upstream's {@code cost != 0} branch still runs, so the progress is written back to
+         * {@code 100} (backwards) and the player would be credited {@code 20} XP by the platform
+         * layer. Reproduced verbatim here; {@code costToConsume} is asserted to pin the value.
+         */
+        @Test
+        void consumeWithProgressPastTargetWritesBackNegativeCost() {
+            TaskXP task = new TaskXP();
+            task.consume = true;
+            task.readProgressFromNBT(progressNbt(entry(PLAYER_A, 120L)), false);
+            assertEquals(-20L, task.costToConsume(100L, 120L, 50L));
+
+            assertTrue(task.applyPlayerXp(PLAYER_A, 50L, 100L));
+            assertEquals(100L, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void nonConsumeSyncsPlayerXpOnce() {
+            TaskXP task = new TaskXP();
+            task.consume = false;
+
+            assertTrue(task.applyPlayerXp(PLAYER_A, 77L, 100L));
+            assertEquals(77L, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+
+            assertFalse(task.applyPlayerXp(PLAYER_A, 77L, 100L));
+            assertEquals(77L, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void nonConsumeCompletesWhenPlayerXpMeetsTarget() {
+            TaskXP task = new TaskXP();
+            task.consume = false;
+
+            assertTrue(task.applyPlayerXp(PLAYER_A, 100L, 100L));
+            assertEquals(100L, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void nonConsumeCanLowerProgress() {
+            TaskXP task = new TaskXP();
+            task.consume = false;
+            task.readProgressFromNBT(progressNbt(entry(PLAYER_A, 90L)), false);
+
+            assertTrue(task.applyPlayerXp(PLAYER_A, 30L, 100L));
+            assertEquals(30L, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void nullPlayerIsIgnored() {
+            TaskXP consuming = new TaskXP();
+            TaskXP observing = new TaskXP();
+            observing.consume = false;
+
+            assertFalse(consuming.applyPlayerXp(null, 40L, 100L));
+            assertFalse(observing.applyPlayerXp(null, 40L, 100L));
+            assertEquals(0, NbtCompat.getListOrEmpty(consuming.writeProgressToNBT(new NBTTagCompound(), null), "userProgress").tagCount());
+            assertEquals(0, NbtCompat.getListOrEmpty(observing.writeProgressToNBT(new NBTTagCompound(), null), "userProgress").tagCount());
+        }
+
+        @Test
+        void completedPlayerIsIgnored() {
+            TaskXP consuming = new TaskXP();
+            assertTrue(consuming.applyPlayerXp(PLAYER_A, 150L, 100L));
+            assertEquals(100L, consuming.getUsersProgress(PLAYER_A));
+            assertTrue(consuming.isComplete(PLAYER_A));
+
+            TaskXP observing = new TaskXP();
+            observing.consume = false;
+            assertTrue(observing.applyPlayerXp(PLAYER_A, 100L, 100L));
+            assertTrue(observing.isComplete(PLAYER_A));
+
+            assertFalse(consuming.applyPlayerXp(PLAYER_A, 50L, 100L));
+            assertFalse(observing.applyPlayerXp(PLAYER_A, 10L, 100L));
+            assertEquals(100L, consuming.getUsersProgress(PLAYER_A));
+            assertEquals(100L, observing.getUsersProgress(PLAYER_A));
+            assertTrue(consuming.isComplete(PLAYER_A));
+            assertTrue(observing.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void otherPlayersAreUntouched() {
+            TaskXP task = new TaskXP();
+            task.consume = true;
+
+            assertTrue(task.applyPlayerXp(PLAYER_A, 40L, 100L));
+
+            assertEquals(0L, task.getUsersProgress(PLAYER_B));
+            assertFalse(task.isComplete(PLAYER_B));
+        }
+    }
+
+    @Nested
     class Factory {
 
         @Test

@@ -165,4 +165,59 @@ public class TaskXP extends TaskProgressableBase<Long> {
     public long syncedProgress(long playerXp) {
         return playerXp;
     }
+
+    /**
+     * Applies the player's current XP to the task, reproducing the state changes of upstream
+     * {@code detect} (TaskXP.java:91-116) for a single player:
+     * <ul>
+     *   <li>{@link #consume} set: {@code cost = }{@link #costToConsume}{@code (rawXp, progress,
+     *       playerXp)}. When {@code cost != 0} the progress becomes
+     *       {@link #afterConsuming}{@code (progress, cost)} and is stored. <b>Upstream quirk
+     *       reproduced on purpose:</b> a negative {@code cost} (progress past the target) is also
+     *       written back, moving the progress <em>backwards</em>; upstream then credits the player
+     *       with {@code -cost} XP.</li>
+     *   <li>{@link #consume} cleared: the progress is overwritten with
+     *       {@link #syncedProgress}{@code (playerXp)} whenever the two differ, so it can also go
+     *       down.</li>
+     * </ul>
+     * In both modes the player is marked complete when {@link #isSatisfied}{@code (progress, rawXp)}
+     * holds.
+     *
+     * <p>Reading the player's XP and actually deducting / crediting it ({@code XPHelper}) are not
+     * done here; the platform layer computes {@code playerXp} and {@code rawXp} and hands them in,
+     * and applies {@code -cost} to the player itself when {@link #consume} is set and a write-back
+     * happened. {@code rawXp} is the target in raw XP, i.e. already converted from
+     * {@link #amount} levels through {@code XPHelper.getLevelXP} when {@link #levels} is set.
+     *
+     * <p>Returns {@code true} when the stored progress or the completion flag changed,
+     * {@code false} otherwise. Nothing is written when {@code player} is {@code null} or the player
+     * is already complete (a completed task is never advanced again). Marking the quest dirty is
+     * left to the caller, as with every other event entry point.
+     */
+    public boolean applyPlayerXp(UUID player, long playerXp, long rawXp) {
+        if (player == null || isComplete(player)) {
+            return false;
+        }
+        boolean changed = false;
+        long progress = getUsersProgress(player);
+        if (consume) {
+            long cost = costToConsume(rawXp, progress, playerXp);
+            if (cost != 0) {
+                progress = afterConsuming(progress, cost);
+                setUserProgress(player, progress);
+                changed = true;
+            }
+        } else {
+            progress = syncedProgress(playerXp);
+            if (progress != getUsersProgress(player)) {
+                setUserProgress(player, progress);
+                changed = true;
+            }
+        }
+        if (isSatisfied(progress, rawXp)) {
+            setComplete(player);
+            changed = true;
+        }
+        return changed;
+    }
 }

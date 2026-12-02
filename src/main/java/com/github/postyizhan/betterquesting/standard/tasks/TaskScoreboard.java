@@ -5,6 +5,7 @@ import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.standard.tasks.base.TaskBase;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskScoreboard;
+import java.util.UUID;
 import net.minecraft.NBTTagCompound;
 
 /**
@@ -123,5 +124,29 @@ public class TaskScoreboard extends TaskBase {
      */
     public boolean isSatisfied(int points) {
         return operation.checkValues(points, target);
+    }
+
+    /**
+     * Applies an already-read score of {@code points} to {@code player}: when
+     * {@link #isSatisfied}{@code (points)} holds, the player is marked complete. This is the pure
+     * part of upstream {@code detect} (TaskScoreboard.java:122-125) that follows the world
+     * lookup, "score obtained → compare → set complete", for a single player instead of a whole
+     * party.
+     *
+     * <p>The platform layer is responsible for obtaining the score: resolving or creating the
+     * objective on the live scoreboard and reading the player's score points are not done here.
+     * This task stores no per-player progress, so nothing but the completion flag is written.
+     *
+     * <p>Returns {@code true} when the player was newly completed, {@code false} otherwise. Nothing
+     * is written when {@code player} is {@code null}, the player is already complete (a completed
+     * task is never granted again) or the score does not satisfy {@link #operation} /
+     * {@link #target}.
+     */
+    public boolean applyScore(UUID player, int points) {
+        if (player == null || isComplete(player) || !isSatisfied(points)) {
+            return false;
+        }
+        setComplete(player);
+        return true;
     }
 }

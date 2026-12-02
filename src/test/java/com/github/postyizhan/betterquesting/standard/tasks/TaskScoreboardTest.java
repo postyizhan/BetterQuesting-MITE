@@ -6,6 +6,7 @@ import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.questing.tasks.TaskRegistry;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskScoreboard;
+import java.util.UUID;
 import net.minecraft.NBTTagCompound;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -473,6 +474,67 @@ class TaskScoreboardTest {
 
             assertTrue(task.isSatisfied(-1));
             assertFalse(task.isSatisfied(0));
+        }
+    }
+
+    @Nested
+    class Apply {
+
+        private static final UUID PLAYER = UUID.fromString("00000000-0000-0000-0000-00000000000a");
+
+        @Test
+        void moreOrEqualCompletesOnlyAtTargetAndOnlyOnce() {
+            TaskScoreboard task = new TaskScoreboard();
+            task.target = 5;
+            task.operation = ScoreOperation.MORE_OR_EQUAL;
+
+            assertFalse(task.applyScore(PLAYER, 4));
+            assertFalse(task.isComplete(PLAYER));
+
+            assertTrue(task.applyScore(PLAYER, 5));
+            assertTrue(task.isComplete(PLAYER));
+
+            assertFalse(task.applyScore(PLAYER, 5));
+            assertTrue(task.isComplete(PLAYER));
+        }
+
+        @Test
+        void equalRejectsScoreAboveTarget() {
+            TaskScoreboard task = new TaskScoreboard();
+            task.target = 5;
+            task.operation = ScoreOperation.EQUAL;
+
+            assertFalse(task.applyScore(PLAYER, 6));
+            assertFalse(task.isComplete(PLAYER));
+        }
+
+        @Test
+        void lessThanCompletesBelowTarget() {
+            TaskScoreboard task = new TaskScoreboard();
+            task.target = 5;
+            task.operation = ScoreOperation.LESS_THAN;
+
+            assertTrue(task.applyScore(PLAYER, 4));
+            assertTrue(task.isComplete(PLAYER));
+        }
+
+        @Test
+        void nullPlayerIsIgnored() {
+            TaskScoreboard task = new TaskScoreboard();
+            task.target = 5;
+
+            assertFalse(task.applyScore(null, 10));
+        }
+
+        @Test
+        void completedPlayerIsIgnored() {
+            TaskScoreboard task = new TaskScoreboard();
+            task.target = 5;
+            task.operation = ScoreOperation.MORE_OR_EQUAL;
+            assertTrue(task.applyScore(PLAYER, 5));
+
+            assertFalse(task.applyScore(PLAYER, 7));
+            assertTrue(task.isComplete(PLAYER));
         }
     }
 
