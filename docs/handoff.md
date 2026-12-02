@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `feat(gui): 任务列表屏幕接收键盘输入并重新过滤任务`（本条 docs 提交之前共 141 个提交，含本条为 142）。若 `git log --oneline | wc -l` 已明显大于 142，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `feat(gui): 把任务列表颜色常量迁成主题值类型 QuestListTheme`（本条 docs 提交之前共 143 个提交，含本条为 144）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 141（本条 docs 提交之前；含本条为 142） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat(gui): 任务列表屏幕接收键盘输入并重新过滤任务`（其前一个是 `feat(gui): 查询编辑可重建任务列表画布并重置滚动`） | `git log -3 --format=%s` |
-| 分支与远端 | 写作时 `origin/main == 34a7d7c`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
+| 提交数 | 143（本条 docs 提交之前；含本条为 144） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat(gui): 把任务列表颜色常量迁成主题值类型 QuestListTheme`（其前一个是 `docs: 同步基线到 1500/0 并记录键盘接线（§12.16）`） | `git log -3 --format=%s` |
+| 分支与远端 | 写作时 `origin/main == de5177e`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 本条 docs 提交**只含 `docs/`** | `git status --porcelain` |
-| 主源码 | 235 个文件 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 135 个文件（其中 128 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1500 个测试、0 failure、0 error、0 skipped**，129 个测试类（2026-12-03 01:2x 在工作区 `./gradlew --offline clean test` 实测；`1476 → 1487` 查询编辑→画布重建 +11（§12.15），`1487 → 1500` 键盘接线 +13（§12.16））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
+| 主源码 | 236 个文件 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 136 个文件（其中 129 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1507 个测试、0 failure、0 error、0 skipped**，130 个测试类（2026-12-03 02:0x 在工作区 `./gradlew --offline clean test` 实测；`1476 → 1487` 查询编辑→画布重建 +11（§12.15），`1487 → 1500` 键盘接线 +13（§12.16），`1500 → 1507` 主题值类型 +7（§12.17））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
 
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
@@ -1365,3 +1365,22 @@ PY
 - 审核（真实执行）：写稿 opencode/GLM 5.4，`gemini-4-hydrogen-sonar` 只读审 diff：BLOCKING 无、VERDICT PASS；一条非阻断（`open()` 传递 query 无直接覆盖）已补两个用例后复测全绿。
 - **已知冗余（诚实记录）**：`KEY_ESCAPE` 分支与 `character < ' '` 可打印门是第二层防御——ESC=0x1B 与 DEL=0x7F 本来就被「非可打印」拦下，控制字符也会被 `QuestListSearch.appended` 忽略。实测把可打印门放宽后相关测试仍绿，所以这两条**没有独立测试能锁住**；保留只为让「什么算文本输入」在解析层可见。
 - **未验证**：真实按键分发（GUI 内按 B 再打字）从未在客户端观察；渲染行为一律未改；输入法/中文/特殊键未验。
+
+### 12.17 主题值类型 QuestListTheme（`de5177e`，2026-12-03 02:0x）
+
+`plan.md` 阶段 5 工作 1「保留并移植 canvas/panel/theme 架构」与工作 2c「theme/resource registry」此前未做：任务列表文本色与面板底色/边框色都是硬编码 int。上游 `GuiColorStatic` 依赖 OpenGL 颜色调用，不能直接搬进零平台依赖的 `client/gui`，所以只取任务列表需要的部分：
+
+| 组件 | 变化 |
+|---|---|
+| 新增 `QuestListTheme` | 不可变值类型（background / border / borderThickness / title / name / id / description / notice）；`DEFAULT` 数值**严格等于**旧常量（纯重构），`LIGHT` 是已定义但**没有任何入口能选中**的浅色变体；紧凑构造器校验 `borderThickness >= 1` |
+| `CanvasPanelChrome.frame(panel, theme)` | `null` 主题回退 `DEFAULT`；颜色与厚度取自主题；命令顺序 background→top→bottom→left→right、正尺寸、空列表语义不变。`frame(panel)` 委托 `DEFAULT` |
+| `QuestListCanvasModel.of(snapshot, search, theme)` | `null` 主题回退 `DEFAULT`；颜色取自主题；坐标、命令数、`contentHeight` 契约一律不变；两个旧重载委托 `DEFAULT` |
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **1507 tests / 0 failures / 0 errors / 0 skipped**，130 个测试类（基线 1500 +7，全在新增 `QuestListThemeTest`）。
+- 反转（真实执行，命中）：让 `frame(panel, theme)` 忽略传入主题（一律 `DEFAULT`）→ `lightThemeChangesColorsButNotGeometry` 与 `aThickerBorderWidensEveryStripAndKeepsTheCommandOrder` 双双 FAILED，随后还原。
+- 审核（真实执行）：写稿 opencode/GLM 5.4，`gemini-4-hydrogen-sonar` 只读审实际 diff：BLOCKING 无、VERDICT PASS；两条非阻断注释意见（javadoc 重复词、1x1 面板「one-unit」措辞）已改并复测全绿。
+- **流程偏差（如实记录）**：本片先 commit 才补跑异源审核（顺序违规），审核结论 PASS、随后按意见微调注释并 `--amend` 同一提交；没有把未审内容当成已审内容对外宣称。
+- 过程中修掉两个真实失败（未放宽断言）：①`QuestListTheme` javadoc 里出现 `org.lwjgl.opengl.GL11` 字面量，被既有 `CanvasRenderAdapterTest.theDrawSeamKeepsNoPlatformRenderingDependency` 的源码扫描抓到（`client/gui` 禁止该字面量，注释也算）；②`LIGHT` 的 border 与 `DEFAULT` 同色，导致「浅色主题确实不同」断言失败。
+- **未验证**：没有主题切换、配置项或资源包；Screen 仍只使用默认主题；真机未复验。
