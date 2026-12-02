@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `feat(questing): 增加 Location 任务的配置编解码与范围判定`（本条 docs 提交之前共 147 个提交，含本条为 148）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `feat(questing): 增加 Meeting 任务的配置编解码与实体类型匹配`（本条 docs 提交之前共 148 个提交，含本条为 149）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 147（本条 docs 提交之前；含本条为 148） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat(questing): 增加 Location 任务的配置编解码与范围判定`（其前一个是 `docs: 同步基线到 1537/0 并记录 Checkbox 存储层保存重载（§12.19）`） | `git log -3 --format=%s` |
-| 分支与远端 | 写作时 `origin/main == 872070c`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
+| 提交数 | 148（本条 docs 提交之前；含本条为 149） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat(questing): 增加 Meeting 任务的配置编解码与实体类型匹配`（其前一个是 `docs: 同步基线到 1559/0 并记录 Location 配置与纯几何（§12.20）`） | `git log -3 --format=%s` |
+| 分支与远端 | 写作时 `origin/main == 15d9fac`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 本条 docs 提交**只含 `docs/`** | `git status --porcelain` |
-| 主源码 | 242 个文件 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 139 个文件（其中 132 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1559 个测试、0 failure、0 error、0 skipped**，133 个测试类（2026-12-03 01:4x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18），`1531 → 1537` 存储层保存重载 +6（§12.19），`1537 → 1559` Location 配置与纯几何 +22（§12.20））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
+| 主源码 | 244 个文件 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 140 个文件（其中 133 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1583 个测试、0 failure、0 error、0 skipped**，134 个测试类（2026-12-03 01:5x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18），`1531 → 1537` 存储层保存重载 +6（§12.19），`1537 → 1559` Location 配置与纯几何 +22（§12.20），`1559 → 1583` Meeting 配置与实体类型匹配 +24（§12.21））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
 
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
@@ -1457,3 +1457,29 @@ PY
 - **未验证**：`Location` 从未在游戏里创建、检测、完成或存档；biome/结构/视线三项判定完全没有实现；专服未启动。
 
 **下一片建议**：`TaskMeeting`（同组第二个）的配置 + 纯判定（上游按 `range` 内是否有其他玩家计数），同样不需要画面；之后是 `TaskHunt`（需要实体类型与击杀计数，仍是纯值语义，但事件桥留待后续）。
+
+### 12.21 Meeting 任务的配置与实体类型匹配（`15d9fac`，2026-12-03 01:5x）
+
+阶段 6 第 2 组的第二个成员。上游 `TaskMeeting.detect` 同样混着平台对象（`getEntitiesWithinAABBExcludingEntity`、`EntityList.stringToClassMapping`、`ItemComparison.CompareNBTTag`），本片只做**配置 codec + 候选过滤的纯值部分**。
+
+| 新增 | 语义 |
+|---|---|
+| `standard/tasks/TaskMeeting` | `idName`（`Villager`）、`range(4)`、`amount(1)`、`ignoreNBT(true)`、`subtypes(true)`、`targetTags`；NBT 键 `target`/`range`/`amount`/`subtypes`/`ignoreNBT`/`targetNBT` |
+| `matchesEntityType(id, assignable)` | `subtypes == true` 只看平台的子类型判定、`false` 只认 ID **完全相等**（区分大小写）；`null` ID 一律 false |
+| `reachedBy(count)` | `count >= max(1, amount)`，对齐上游 `if (++n >= amount)`——计数先自增再比较，所以 `amount <= 0` 也至少需要 1 个匹配 |
+| `FactoryTaskMeeting` + 注册 | 单例工厂 `bq_standard:meeting` |
+
+**平台防御（本片新增的一类约定）**：
+
+- `range`/`amount` 走 `NbtCompat.isNumeric` + `NbtNumbers.readAsInt`：`getInteger` 在 byte/short 标签上抛 `ReportedException`（§12.20 实测），读数不能直接用它；非数值 → 0（与上游空 compound 同义）。
+- `subtypes`/`ignoreNBT` 走「仅 1 号 byte 标签才 `getBoolean`，否则 false」：`getBoolean` 在 int 标签上同样会抛。
+- `targetNBT` 先判 10 号复合标签；`writeToNBT` 对 `idName`、`targetTags` 为 `null` 兜底（公开字段会被编辑器直接写）。
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **1583 tests / 0 failures / 0 errors / 0 skipped**，134 个测试类（基线 1559 +24，全在新增 `TaskMeetingTest`）。
+- 反转（真实执行，`--rerun-tasks`，三条都命中）：① `matchesEntityType` 的两个分支对调 → 5 个匹配用例 FAILED；② `target` 去掉 8 号标签判断 → `missingTargetKeyKeepsDefaultTarget` 与 `nonStringTargetKeyKeepsDefaultTarget` FAILED；③ `readNumericOrZero` 改回 `getInteger` → `numericRangeAndAmountAcceptByteAndShortTags` FAILED。
+- 审核（真实执行）：写稿 opencode/GLM 5.4，`gemini-4-hydrogen-sonar` 只读审实际 diff 三轮。第一轮 **BLOCK**（`range`/`amount` 未做标签类型防御，会崩在 byte/short 上）+ 三条非阻断；全部采纳后第二轮 PASS，另提 `idName == null` 兜底（第三轮前修掉）。非阻断里未采纳的没有。
+- **未验证**：`detect` 完全未实现（没有实体查询、没有 NBT 比较、没有发放完成）；`TaskMeeting` 从未在游戏里创建或完成；专服未启动。
+
+**下一片建议**：`TaskHunt`（同组第三个，需要实体类型 + 击杀计数，纯值语义仍可测），或 `TaskRetrieval` 的物品计数规则。两者都不需要画面。
