@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.standard.tasks;
 import com.github.postyizhan.betterquesting.api.registry.IFactoryData;
 import com.github.postyizhan.betterquesting.api.questing.tasks.ITask;
 import com.github.postyizhan.betterquesting.questing.tasks.TaskRegistry;
+import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskBlockBreak;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskCheckbox;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskHunt;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskLocation;
@@ -28,6 +29,7 @@ public final class StandardTaskFactories {
         registerIfAbsent(FactoryTaskLocation.INSTANCE);
         registerIfAbsent(FactoryTaskMeeting.INSTANCE);
         registerIfAbsent(FactoryTaskHunt.INSTANCE);
+        registerIfAbsent(FactoryTaskBlockBreak.INSTANCE);
     }
 
     private static void registerIfAbsent(IFactoryData<ITask, NBTTagCompound> factory) {
