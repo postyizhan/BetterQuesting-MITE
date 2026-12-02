@@ -5,11 +5,15 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.questing.tasks.TaskRegistry;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskLocation;
+import java.util.UUID;
 import net.minecraft.NBTTagCompound;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 class TaskLocationTest {
     private static final double EPSILON = 1e-9;
+    private static final UUID PLAYER_A = UUID.fromString("00000000-0000-0000-0000-00000000000a");
+    private static final UUID PLAYER_B = UUID.fromString("00000000-0000-0000-0000-00000000000b");
 
     @Test
     void newTaskHasUpstreamDefaults() {
@@ -287,6 +291,119 @@ class TaskLocationTest {
 
         assertEquals(ResourceKey.parse("bq_standard:location"), task.getFactoryID());
         assertEquals("bq_standard.task.location", task.getUnlocalisedName());
+    }
+
+    @Nested
+    class Apply {
+
+        private TaskLocation locationTask(int dim, int range) {
+            TaskLocation task = new TaskLocation();
+            task.dim = dim;
+            task.range = range;
+            return task;
+        }
+
+        @Test
+        void sameDimensionWithinRangeCompletesOnce() {
+            TaskLocation task = locationTask(0, 8);
+
+            assertTrue(task.applyPosition(PLAYER_A, 0, 3, 4, 0));
+
+            assertTrue(task.isComplete(PLAYER_A));
+            assertFalse(task.applyPosition(PLAYER_A, 0, 3, 4, 0));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void differentDimensionIsRejected() {
+            TaskLocation task = locationTask(0, 8);
+
+            assertFalse(task.applyPosition(PLAYER_A, -1, 3, 4, 0));
+            assertFalse(task.applyPosition(PLAYER_A, 1, 3, 4, 0));
+
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void outsideRangeIsRejected() {
+            TaskLocation task = locationTask(0, 4);
+
+            assertFalse(task.applyPosition(PLAYER_A, 0, 3, 4, 0));
+
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void invertedTaskCompletesOutsideRange() {
+            TaskLocation task = locationTask(0, 4);
+            task.invert = true;
+
+            assertTrue(task.applyPosition(PLAYER_A, 0, 3, 4, 0));
+
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void invertedTaskRejectsWithinRange() {
+            TaskLocation task = locationTask(0, 8);
+            task.invert = true;
+
+            assertFalse(task.applyPosition(PLAYER_A, 0, 3, 4, 0));
+
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        /**
+         * Upstream leaves {@code flag} at {@code false} for another dimension and then tests
+         * {@code flag != invert} (TaskLocation.java:144-175), so an inverted task is completed by
+         * being in another dimension.
+         */
+        @Test
+        void invertedTaskCompletesInDifferentDimension() {
+            TaskLocation task = locationTask(0, 4);
+            task.invert = true;
+
+            assertTrue(task.applyPosition(PLAYER_A, -1, 3, 4, 0));
+
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void nullPlayerIsRejected() {
+            TaskLocation task = locationTask(0, 8);
+
+            assertFalse(task.applyPosition(null, 0, 3, 4, 0));
+
+            assertFalse(task.isComplete(null));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void completedPlayerIsRejectedButOtherPlayerStillCompletes() {
+            TaskLocation task = locationTask(0, 8);
+            task.setComplete(PLAYER_A);
+
+            assertFalse(task.applyPosition(PLAYER_A, 0, 3, 4, 0));
+            assertTrue(task.applyPosition(PLAYER_B, 0, 3, 4, 0));
+
+            assertTrue(task.isComplete(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_B));
+        }
+
+        @Test
+        void nonPositiveRangeMatchesAnyPointInSameDimension() {
+            TaskLocation unlimited = locationTask(0, -1);
+
+            assertTrue(unlimited.applyPosition(PLAYER_A, 0, 30000000, 0, -30000000));
+
+            assertTrue(unlimited.isComplete(PLAYER_A));
+
+            TaskLocation zero = locationTask(0, 0);
+
+            assertTrue(zero.applyPosition(PLAYER_B, 0, 30000000, 0, -30000000));
+
+            assertTrue(zero.isComplete(PLAYER_B));
+        }
     }
 
     private static long countRegistrations(String id) {

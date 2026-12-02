@@ -5,16 +5,18 @@ import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.standard.tasks.base.TaskBase;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskMeeting;
+import java.util.UUID;
 import net.minecraft.NBTTagCompound;
 
 /**
  * Meeting task configuration plus the pure half of upstream's candidate filter.
  *
- * <p>Detection is not wired up yet: this class only persists the editor-facing settings and answers
- * the two value-only questions upstream asks in {@code detect}. Entity lookup ({@code EntityList}),
- * the AABB scan ({@code getEntitiesWithinAABBExcludingEntity}), the NBT comparison
- * ({@code ItemComparison.CompareNBTTag}) and granting completion all need live world objects and
- * are out of scope.
+ * <p>Detection is not wired up yet: this class only persists the editor-facing settings, answers
+ * the two value-only questions upstream asks in {@code detect} and, through
+ * {@link #applyMeeting}, turns an already-counted number of matches into completion. Entity
+ * lookup ({@code EntityList}), the AABB scan ({@code getEntitiesWithinAABBExcludingEntity}) and
+ * the NBT comparison ({@code ItemComparison.CompareNBTTag}) all need live world objects and are
+ * out of scope.
  */
 public class TaskMeeting extends TaskBase {
 
@@ -114,10 +116,9 @@ public class TaskMeeting extends TaskBase {
      * A {@code null} id never qualifies, matching upstream's {@code subjectID == null} guard.
      *
      * <p>This is only that one check. The NBT comparison upstream performs when
-     * {@link #ignoreNBT} is {@code false} and the "{@code amount} matches grant completion" step
-     * (see {@link #reachedBy}) are both handled elsewhere, and detection is not yet connected to
-     * the game loop, so a {@code true} result here does <em>not</em> mean the task can currently
-     * be completed in game.
+     * {@link #ignoreNBT} is {@code false} is handled elsewhere, and detection is not yet connected
+     * to the game loop, so a {@code true} result here does <em>not</em> mean the task can currently
+     * be completed in game. See {@link #applyMeeting} for the step that grants completion.
      */
     public boolean matchesEntityType(String candidateEntityId, boolean assignableToTargetClass) {
         if (candidateEntityId == null) {
@@ -137,5 +138,40 @@ public class TaskMeeting extends TaskBase {
      */
     public boolean reachedBy(int matchedCount) {
         return matchedCount >= Math.max(1, amount);
+    }
+
+    /**
+     * Applies one already-counted scan to {@code player}: marks the player complete when the
+     * scanned entity passed the entity type filter and the number of matches satisfies
+     * {@link #amount}. This is the completion step of upstream's {@code detect}
+     * (TaskMeeting.java:120-124), preceded by its entity type filter (TaskMeeting.java:106-112),
+     * for a single player instead of a whole party.
+     *
+     * <p>The platform layer is responsible for collecting the data: {@code candidateEntityId} is
+     * the registered entity id string of the scanned entity ({@code null} when it is not
+     * registered), {@code assignableToTargetClass} whether the entity's class is assignable to the
+     * class registered under {@link #idName} (the unregistered-id guard upstream performs via
+     * {@code EntityList} is the caller's job, pass {@code false} then) and {@code matchedCount} the
+     * number of entities in the scan range that passed the entity type filter and, when
+     * {@link #ignoreNBT} is {@code false}, the NBT comparison.
+     *
+     * <p>Returns {@code true} when the player was marked complete by this call, {@code false}
+     * otherwise. Nothing is written when {@code player} is {@code null}, the player is already
+     * complete (a completed task is never granted again), the entity type does not match or the
+     * count is below {@link #amount}. An incomplete call records no progress, because upstream
+     * keeps no per-player count for this task: the count is rebuilt from the world on every scan.
+     */
+    public boolean applyMeeting(UUID player, String candidateEntityId, boolean assignableToTargetClass, int matchedCount) {
+        if (player == null || isComplete(player)) {
+            return false;
+        }
+        if (!matchesEntityType(candidateEntityId, assignableToTargetClass)) {
+            return false;
+        }
+        if (!reachedBy(matchedCount)) {
+            return false;
+        }
+        setComplete(player);
+        return true;
     }
 }

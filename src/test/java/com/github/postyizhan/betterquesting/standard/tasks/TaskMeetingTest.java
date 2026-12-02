@@ -6,10 +6,14 @@ import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.questing.tasks.TaskRegistry;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskMeeting;
+import java.util.UUID;
 import net.minecraft.NBTTagCompound;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 class TaskMeetingTest {
+    private static final UUID PLAYER_A = UUID.fromString("00000000-0000-0000-0000-00000000000a");
+    private static final UUID PLAYER_B = UUID.fromString("00000000-0000-0000-0000-00000000000b");
 
     @Test
     void newTaskHasUpstreamDefaults() {
@@ -289,6 +293,104 @@ class TaskMeetingTest {
 
         assertEquals(ResourceKey.parse("bq_standard:meeting"), task.getFactoryID());
         assertEquals("bq_standard.task.meeting", task.getUnlocalisedName());
+    }
+
+    @Nested
+    class Apply {
+
+        private TaskMeeting meetingTask(int amount) {
+            TaskMeeting task = new TaskMeeting();
+            task.idName = "Villager";
+            task.subtypes = false;
+            task.amount = amount;
+            return task;
+        }
+
+        @Test
+        void matchingTypeWithEnoughMatchesCompletesOnce() {
+            TaskMeeting task = meetingTask(3);
+
+            assertTrue(task.applyMeeting(PLAYER_A, "Villager", false, 3));
+
+            assertTrue(task.isComplete(PLAYER_A));
+            assertFalse(task.applyMeeting(PLAYER_A, "Villager", false, 3));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void matchingTypeBelowAmountIsRejectedWithoutProgress() {
+            TaskMeeting task = meetingTask(3);
+
+            assertFalse(task.applyMeeting(PLAYER_A, "Villager", false, 2));
+            assertFalse(task.applyMeeting(PLAYER_A, "Villager", false, 2));
+
+            assertFalse(task.isComplete(PLAYER_A));
+
+            assertTrue(task.applyMeeting(PLAYER_A, "Villager", false, 3));
+
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void nullCandidateIdIsRejectedDespiteEnoughMatches() {
+            TaskMeeting task = meetingTask(1);
+
+            assertFalse(task.applyMeeting(PLAYER_A, null, true, 5));
+
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void unassignableEntityIsRejectedInSubtypesMode() {
+            TaskMeeting task = meetingTask(1);
+            task.subtypes = true;
+
+            assertFalse(task.applyMeeting(PLAYER_A, "Zombie", false, 5));
+
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void assignableEntityCompletesInSubtypesModeIgnoringId() {
+            TaskMeeting task = meetingTask(2);
+            task.subtypes = true;
+
+            assertTrue(task.applyMeeting(PLAYER_A, "Zombie", true, 2));
+
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void zeroAmountCompletesOnOneMatch() {
+            TaskMeeting task = meetingTask(0);
+
+            assertFalse(task.applyMeeting(PLAYER_A, "Villager", false, 0));
+            assertTrue(task.applyMeeting(PLAYER_A, "Villager", false, 1));
+
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void nullPlayerIsRejected() {
+            TaskMeeting task = meetingTask(1);
+
+            assertFalse(task.applyMeeting(null, "Villager", false, 1));
+
+            assertFalse(task.isComplete(null));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void completedPlayerIsRejectedButOtherPlayerStillCompletes() {
+            TaskMeeting task = meetingTask(1);
+            task.setComplete(PLAYER_A);
+
+            assertFalse(task.applyMeeting(PLAYER_A, "Villager", false, 1));
+            assertTrue(task.applyMeeting(PLAYER_B, "Villager", false, 1));
+
+            assertTrue(task.isComplete(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_B));
+        }
     }
 
     private static long countRegistrations(String id) {

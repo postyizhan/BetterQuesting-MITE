@@ -5,15 +5,17 @@ import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.standard.tasks.base.TaskBase;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskLocation;
+import java.util.UUID;
 import net.minecraft.NBTTagCompound;
 
 /**
  * Location task configuration plus pure geometry.
  *
  * <p>Detection is not wired up yet: this class only persists the editor-facing settings and answers
- * the two position-related questions upstream asks in {@code internalDetect}. Everything else in
- * that method (biome matching, structure lookup, the {@code visible} line-of-sight ray trace, the
- * {@code invert} negation and granting completion) needs live world objects and is out of scope.
+ * the position-related questions upstream asks in {@code internalDetect}, plus
+ * {@link #applyPosition}, which turns an already-collected position into completion. Everything
+ * else in that method (biome matching, structure lookup and the {@code visible} line-of-sight ray
+ * trace) needs live world objects and is out of scope.
  */
 public class TaskLocation extends TaskBase {
 
@@ -118,15 +120,56 @@ public class TaskLocation extends TaskBase {
      * {@code internalDetect}: same dimension, and either {@code range <= 0} (unlimited) or within
      * {@link #range} of the target (boundary inclusive).
      *
-     * <p>This is only that one check. Biome matching, structure lookup, the {@code visible}
-     * line-of-sight ray trace, the {@code invert} negation and granting completion are all
-     * unimplemented, and detection is not yet connected to the game loop, so a {@code true} result
-     * here does <em>not</em> mean the task can currently be completed in game.
+     * <p>This is only that one check, with no {@code invert} negation applied. Biome matching,
+     * structure lookup and the {@code visible} line-of-sight ray trace are all unimplemented, and
+     * detection is not yet connected to the game loop, so a {@code true} result here does
+     * <em>not</em> mean the task can currently be completed in game. See {@link #applyPosition}
+     * for the variant that applies {@code invert} and grants completion.
      */
     public boolean isWithinRange(int playerDimension, double playerX, double playerY, double playerZ) {
         if (playerDimension != dim) {
             return false;
         }
         return range <= 0 || distanceTo(playerX, playerY, playerZ) <= range;
+    }
+
+    /**
+     * Applies one already-collected player position to {@code player}: marks the player complete
+     * when the position satisfies this task's position condition. This is the part of upstream
+     * {@code internalDetect} (TaskLocation.java:139-179) that remains after dropping the
+     * {@code visible} line-of-sight ray trace and the biome / structure checks, followed by its
+     * completion pass, for a single player instead of a whole party.
+     *
+     * <p>The platform layer is responsible for collecting the position: {@code playerDimension} is
+     * the player's dimension id and {@code playerX} / {@code playerY} / {@code playerZ} the
+     * player's coordinates. Whether the player is alive is also left to the caller, as upstream
+     * returns early for a dead player.
+     *
+     * <p>The position condition is {@link #isWithinRange}, negated when {@link #invert} is set:
+     * upstream keeps {@code flag} at {@code false} for a position in another dimension and ends
+     * with {@code if (flag != invert)} (TaskLocation.java:144-175), so an inverted task is
+     * completed by being outside the range <em>or in another dimension</em>.
+     *
+     * <p>The {@code visible} ray trace is not performed here. Upstream runs it only when the
+     * position is otherwise acceptable and {@code range > 0}; the caller may apply it as an
+     * additional gate before calling this method.
+     *
+     * <p>Returns {@code true} when the player was marked complete by this call, {@code false}
+     * otherwise. Nothing is written when {@code player} is {@code null}, the player is already
+     * complete (a completed task is never granted again) or the position condition does not hold.
+     */
+    public boolean applyPosition(UUID player, int playerDimension, double playerX, double playerY, double playerZ) {
+        if (player == null || isComplete(player)) {
+            return false;
+        }
+        boolean matched = isWithinRange(playerDimension, playerX, playerY, playerZ);
+        if (invert) {
+            matched = !matched;
+        }
+        if (!matched) {
+            return false;
+        }
+        setComplete(player);
+        return true;
     }
 }
