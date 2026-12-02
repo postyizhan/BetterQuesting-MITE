@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 111 | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `docs: 同步 handoff 基线到 1403/0 并关闭已知失败小节`（其前一个是 `test: 修复会话拆除测试的时序竞态断言`；最后一个功能提交仍是 `feat: 增加只读任务列表 Canvas 模型与 Screen 初始内容`） | `git log -3 --format=%s` |
-| 分支与远端 | `main`，领先 `origin/main` **33 个提交**（`e228d18` 之后未 push）；阶段 5 全部提交已在 `main` 上，没有待合并的工作树分支 | `git status -sb; git rev-list --count origin/main..main` |
-| 工作树 | 干净（本次对 `docs/handoff.md` 的基线更新随 `2ab60bf` 之后的 docs 提交入库） | `git status --porcelain` |
-| 主源码 | 228 个文件 / 30659 行 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 125 个文件 / 27529 行（其中 118 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1403 个测试、0 failure、0 error、0 skipped**，119 个测试类（2026-12-02 载体实测，`--rerun-tasks` 连续 3 次，负载 10→17）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令见 §3）。**在载体上跑之前先读 §9「载体（Linux aarch64）」**：JDK 不在 PATH，且 `1.6.4-MITE.jar` 必须手工预置 |
+| 提交数 | 118 | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `docs: 同步 handoff 基线到 1409/0 并记录只读任务屏幕打开接线（§12.8）`（其前一个是 `feat(gui): 接线只读任务列表屏幕的打开路径`） | `git log -3 --format=%s` |
+| 分支与远端 | `main`，与 `origin/main` **一致**（0 领先 / 0 落后）；早期「28 个提交未推」已解决，`3a7250c` 已合入 `main`（`36bb01c`） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
+| 工作树 | 干净（本次对 `docs/handoff.md` 的基线更新随本条 docs 提交入库） | `git status --porcelain` |
+| 主源码 | 229 个文件 / 30878 行 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 126 个文件 / 27783 行（其中 119 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1409 个测试、0 failure、0 error、0 skipped**，120 个测试类（2026-12-02 载体实测，`clean test --rerun-tasks`）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令见 §3）。**在载体上跑之前先读 §9「载体（Linux aarch64）」**：JDK 不在 PATH，且 `1.6.4-MITE.jar` 必须手工预置 |
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
 - `FishModLoader/` 是本地克隆的参考仓库，已进 `.gitignore`；构建实际用 Maven 坐标 `FishModLoader:3.4.2`，不引用该目录。
@@ -229,7 +229,7 @@ codex 会把被审代码发送到 `~/.codex/config.toml` 里配置的 provider�
 
 ## 3. 当前状态
 
-最近一次实测基线（2026-12-02，载体 Linux aarch64）：**119 个测试类、1403 个测试，0 failure、0 error、0 skipped**（`--rerun-tasks` 连续 3 次）。2026-12-01 时曾有 1 个失败——阶段 4 的 `LoginSyncBulkSyncOrchestratorTest.bulkPublicationCallbackCanWaitForConcurrentSessionTeardown`，已在 `2ab60bf` 修复，详见「当前真实基线」末尾的「已修复：会话拆除测试的时序竞态」。在 macOS 上同一套代码此前为 1360/0（阶段 5 投影裁剪批次），1403 比 1360 多出的 43 个全部来自 §12.7 的三个批次。
+最近一次实测基线（2026-12-02，载体 Linux aarch64）：**120 个测试类、1409 个测试，0 failure、0 error、0 skipped**（`clean test --rerun-tasks`）。2026-12-01 时曾有 1 个失败——阶段 4 的 `LoginSyncBulkSyncOrchestratorTest.bulkPublicationCallbackCanWaitForConcurrentSessionTeardown`，已在 `2ab60bf` 修复，详见「当前真实基线」末尾的「已修复：会话拆除测试的时序竞态」。在 macOS 上同一套代码此前为 1360/0（阶段 5 投影裁剪批次）；1360→1403 的 43 个来自 §12.7 的三个批次，1403→1409 的 6 个来自 §12.8 的打开接线批次。
 
 取数方式固定为下面两条命令，**不要用 Gradle 退出码或 `BUILD SUCCESSFUL` 当证据**——本项目已出现过全部 task `UP-TO-DATE` 的缓存命中，那种"成功"对当前代码状态零信息量：
 
@@ -270,7 +270,7 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 
 **阶段 4**：安全网络最小闭环，**进行中**。S2C 登录同步链路已闭合（含 `quest` 全局定义快照 `5fe7f5b`）；C2S 方向已有完整的变更框架（第 7 项去重接线、第 9 项拒绝限频、第 5 项的 `NbtFieldAllowlist` 接缝均已完成）但生产零业务 handler、权限为 `DENY_ALL`。剩余：第 8 项真实变更（阶段 7/9 的范围）与真实客户端连专服验证。详见 §4.4。
 
-**阶段 5**：只读任务 GUI，**已开始、未完成**。逻辑层（§12.1–12.5）、平台绘制目标与 Screen 生产路径、一个只读任务列表 canvas（§12.7）均已提交；**零运行时验证**，theme/热键/资源域/按钮/滚动条/物品槽均未做。逐条对表见 §12.6。
+**阶段 5**：只读任务 GUI，**已开始、未完成**。逻辑层（§12.1–12.5）、平台绘制目标与 Screen 生产路径、一个只读任务列表 canvas（§12.7）、以及把该 canvas 经 `MiteCanvasScreen` 交到 `Minecraft.displayGuiScreen` 的唯一打开入口（§12.8）均已提交；但**打开入口没有调用方（无热键），所以游戏内仍然从未显示过一帧**。theme/热键/资源域/按钮/滚动条/物品槽均未做。逐条对表见 §12.6。
 
 **阶段 6–10**：未开始。
 
@@ -676,7 +676,7 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 
 ### 4.5 下一会话首轮动作
 
-1. **核对基线**：`git status`、`git log -1 --format=%s`，然后按 §3 的两条命令实测测试数。不要相信本文档写的数字。在载体上预期 **1403/0**（2026-12-02 起；此前长期存在的 1 个时序失败已在 `2ab60bf` 修复）；若出现任何失败，先查清再动手，不要默认它是「已知失败」。
+1. **核对基线**：`git status`、`git log -1 --format=%s`，然后按 §3 的两条命令实测测试数。不要相信本文档写的数字。在载体上预期 **1409/0**（2026-12-02 §12.8 起；此前长期存在的 1 个时序失败已在 `2ab60bf` 修复）；若出现任何失败，先查清再动手，不要默认它是「已知失败」。
 2. **跑 codex 烟测**（§2），确认异源审核通路可用，命令必须带 `< /dev/null`。同时 `cat ~/.codex/config.toml` 核对 provider 是否仍是 §2 记录的那个——换了就要重新向用户取外发授权。通路坏了先告知用户，不要静默跳过审核。
 3. ~~**阶段 4 第 7 项：把 `OperationDeduplicator` 接到第一个 C2S mutation handler。**~~ 已完成，见 §4.4「C2S 变更框架」。生产仍是零业务 handler + `DENY_ALL`，这是 plan.md 验收第 3 条的有意范围，**不要**顺手实现真实编辑或领奖（那是阶段 7/9）。
 4. ~~**阶段 4 第 9 项：拒绝请求限频记录。**~~ 已完成，见 §4.4「拒绝请求限频记录」。默认参数（per-key 3/10s、全局 30/10s、跟踪键 256）是工程判断值未经真实负载调优，嫌吵或嫌少就调这三个常量，不要改结构。
@@ -1096,6 +1096,21 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 - fail-closed 细节：控制字符压成空格（一个字段不能变成多行或孤 CR）；空白字段渲染 `-` 而不是空文本命令（接缝禁止）；超 `MAX_LINE_LENGTH = 96` 码元截断加 `...`，**回退一个 UTF-16 代理对**而不是劈开它；省略号用三个 ASCII 点而非 U+2026（平台字体表未必有）。
 - **有意不做**：无字体度量，所以 96 是码元上限不是像素宽度，**不换行、不测量**，溢出靠 clip 兜住；§ 格式化码原样透传（上游任务文本作者有意使用）；**不做可见性过滤**——`SECRET`/`HIDDEN` 需要客户端尚不持有的每玩家进度，半正确的过滤比不过滤更糟；标题是英文字面量 `Quest Lines`，不是 translation key。
 - `QuestListScreenContent` 把 canvas 装进 `PanelInteractionState` 的根 panel（无子节点、无可聚焦项、无可激活项——这个 MVP 只画文本）；`bounds` 由调用方给因为只有平台知道缩放后的 GUI 尺寸；`tryOf` 对非法 bounds 返回 `Optional.empty()`。**不打开屏幕、不读资源、不绑热键、不碰完成/编辑/奖励**。
-- 提交信息明确列出**没做**的：ManyLib hotkey、`Minecraft.displayGuiScreen`、真实资源/字体度量、GL、网络、任务完成/编辑/奖励。所以**没有任何代码路径会真的把这个 Screen 显示出来**——`MiteCanvasScreen` 与 `QuestListScreenContent` 各自存在，但没有把它们接起来并调 `displayGuiScreen` 的 wiring。
+- 提交信息明确列出**没做**的：ManyLib hotkey、`Minecraft.displayGuiScreen`、真实资源/字体度量、GL、网络、任务完成/编辑/奖励。该批次结束时**没有任何代码路径会真的把这个 Screen 显示出来**——`MiteCanvasScreen` 与 `QuestListScreenContent` 各自存在，但没有把它们接起来并调 `displayGuiScreen` 的 wiring。**这一条已由 §12.8 改变**：现在存在唯一打开入口 `QuestListScreenOpener.openQuestList()`，但它仍无调用方（无热键），游戏内依旧从未显示过一帧。
 
 本批**没有改任何 `src/main` 下非 `client/`、`platform/fml/client/` 的文件**，`client/gui` 仍是 §12.2 的零平台依赖；隔离靠 `ClientPackageIsolationTest` 的 `/client/` 路径子串（§12.2 已说明其弱点）。
+
+### 12.8 只读任务列表屏幕的打开接线（`7adcc0f`）
+
+把 §12.7 两个「各自存在、从未接起来」的类接上 `Minecraft.displayGuiScreen`。**本批测试 1404 → 1409，新增 5 个，全部在 `QuestListScreenOpenerTest`**（其中 `nullScreenFromFactoryOpensNothing` 是异源审核指出 fail-closed 漏洞后补的）；全量 XML 汇总 1409/0/0/0，120 个测试类。
+
+| 文件 | 职责 |
+|---|---|
+| `platform/fml/client/QuestListScreenOpener`（新增，148 行） | 四个可注入 seam：`SnapshotSource`、`BoundsSource`、`ScreenFactory`、`ScreenSink`。`open()` 的决策链：无快照 → false（不触碰尺寸/工厂/sink）；`QuestListScreenContent.tryOf` 为空（null 或非正尺寸）→ false；工厂返回 null → false；否则 `sink.open(screen)` 并返回 true。生产入口 `openQuestList()` 用 `ClientQuestState.INSTANCE::current`、`scaledBounds(client)`、`MiteCanvasScreen::new`、`client::displayGuiScreen` 组装。 |
+| `QuestListScreenOpenerTest`（新增，5 个用例） | 无快照 / 零尺寸 / null 尺寸 / 工厂返回 null 都不打开且不触碰 sink；正常路径断言打开的是 `MiteCanvasScreen`、`model()` 与 `QuestListScreenContent.of(...).canvas()` 一致、headless `initGui()` 后 `controller.clip()` 等于同一 `bounds`。 |
+
+**关键契约**：bounds 与 `GuiScreen.initGui` 的 `width`/`height` 同源——`scaledBounds` 用 `new ScaledResolution(client.gameSettings, client.displayWidth, client.displayHeight)`，平台在 `displayGuiScreen` → `setWorldAndResolution` 里用同一个构造算出 `width`/`height`。这样内容 `CanvasScrollTransform` 的 viewport 与 `PanelInteractionController` 的投影 clip 必然是同一个矩形，不会出现「内容按 A 布局、clip 按 B 裁剪」。`scaledBounds` 对 `gameSettings == null` 或非正尺寸返回 null（fail closed，不臆造矩形）。
+
+**证据等级**：JVM 测试只覆盖「选哪个 snapshot / 是否打开 / 打开哪个 Screen / clip 是否与 bounds 一致」；`displayGuiScreen` 的真实跳转、`MiteCanvasDrawTarget` 的 GL 调用仍**没有**在 runClient 中观察过——类 javadoc 已如实写明，不要把它读成「GUI 已能显示」。`openQuestList()` 目前**没有调用方**，plan.md 阶段 5 的「任务书打开热键」仍未做。
+
+**异源审核**：写稿 = opencode/GLM 5.4，审稿 = `gemini-4-hydrogen-sonar`（只读，实际 diff 全文经本机 Agent2API 网关送审）。第一轮 `VERDICT: PASS` 但指出 `screens.create(...)` 返回 null 会变成 `displayGuiScreen(null)`（关闭当前界面）却仍返回 true 的 fail-closed 漏洞；本批内已修并加测试锁定，第二轮复审 `VERDICT: PASS`，无阻塞问题。审核输出首轮因 `max_tokens=4000` 被截断（`finish_reason=length`），未把截断的结论当通过，扩到 8000 重跑取到完整 verdict。
