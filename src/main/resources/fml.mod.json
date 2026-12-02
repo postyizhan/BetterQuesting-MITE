@@ -20,6 +20,9 @@
     ],
     "registry": [
       "com.github.postyizhan.betterquesting.platform.fml.BetterQuestingRegistry"
+    ],
+    "client": [
+      "com.github.postyizhan.betterquesting.platform.fml.client.BetterQuestingClientMod"
     ]
   },
   "mixins": [
