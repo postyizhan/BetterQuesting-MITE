@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `feat(questing): 增加 Scoreboard 任务的配置与比较判定`（本条 docs 提交之前共 173 个提交，含本条为 174）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），第十一次停在 1643/0 基线、漏掉 Hunt 计数边界收口（见 §12.24），第十二次停在 1647/0 基线、漏掉 NBT 标签匹配工具（见 §12.25），第十三次停在 1678/0 基线、漏掉 BlockBreak 任务（见 §12.26），第十四次停在 1771/0 基线、漏掉物品规格匹配（见 §12.27），第十五次停在 1831/0 基线、漏掉 InteractItem 任务（见 §12.28），第十六次停在 1918/0 基线、漏掉 InteractEntity 任务（见 §12.29），第十七次停在 2002/0 基线、漏掉 Retrieval 任务（见 §12.30），第十八次停在 2066/0 基线、漏掉 OptionalRetrieval（见 §12.31），第十九次停在 2114/0 基线、漏掉 Scoreboard 任务（见 §12.32），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `feat(questing): 增加 XP 任务的配置、Long 进度与消耗判定`（本条 docs 提交之前共 175 个提交，含本条为 176）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），第十一次停在 1643/0 基线、漏掉 Hunt 计数边界收口（见 §12.24），第十二次停在 1647/0 基线、漏掉 NBT 标签匹配工具（见 §12.25），第十三次停在 1678/0 基线、漏掉 BlockBreak 任务（见 §12.26），第十四次停在 1771/0 基线、漏掉物品规格匹配（见 §12.27），第十五次停在 1831/0 基线、漏掉 InteractItem 任务（见 §12.28），第十六次停在 1918/0 基线、漏掉 InteractEntity 任务（见 §12.29），第十七次停在 2002/0 基线、漏掉 Retrieval 任务（见 §12.30），第十八次停在 2066/0 基线、漏掉 OptionalRetrieval（见 §12.31），第十九次停在 2114/0 基线、漏掉 Scoreboard 任务（见 §12.32），第二十次停在 2163/0 基线、漏掉 XP 任务（见 §12.33），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 173（本条 docs 提交之前；含本条为 174） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat(questing): 增加 Scoreboard 任务的配置与比较判定`（其前一个是 `docs: 同步基线到 2114/0 并记录 OptionalRetrieval（§12.31）`） | `git log -3 --format=%s` |
-| 分支与远端 | 写作时 `origin/main == 7bf576f`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
+| 提交数 | 175（本条 docs 提交之前；含本条为 176） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat(questing): 增加 XP 任务的配置、Long 进度与消耗判定`（其前一个是 `docs: 同步基线到 2163/0 并记录 Scoreboard 任务（§12.32）`） | `git log -3 --format=%s` |
+| 分支与远端 | 写作时 `origin/main == a16febd`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 本条 docs 提交**只含 `docs/`** | `git status --porcelain` |
 | 主源码 | 247 个文件 | `find src/main/java -name '*.java' \| wc -l` |
 | 测试源码 | 142 个文件（其中 135 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **2163 个测试、0 failure、0 error、0 skipped**，182 个测试类（2026-12-03 08:0x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18），`1531 → 1537` 存储层保存重载 +6（§12.19），`1537 → 1559` Location 配置与纯几何 +22（§12.20），`1559 → 1583` Meeting 配置与实体类型匹配 +24（§12.21），`1583 → 1608` 计数任务基类 +25（§12.22），`1608 → 1643` Hunt 计数 +35（§12.23），`1643 → 1647` Hunt 计数边界与空安全 +4（§12.24），`1647 → 1678` NBT 标签匹配工具 +31（§12.25），`1678 → 1771` BlockBreak 任务 +93（§12.26），`1771 → 1831` 物品规格匹配 +60（§12.27），`1831 → 1918` InteractItem 任务 +87（§12.28），`1918 → 2002` InteractEntity 任务 +84（§12.29），`2002 → 2066` Retrieval 任务 +64（§12.30），`2066 → 2114` OptionalRetrieval +48（§12.31），`2114 → 2163` Scoreboard 任务 +49（§12.32））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
+| 测试基线 | **2210 个测试、0 failure、0 error、0 skipped**，188 个测试类（2026-12-03 08:5x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18），`1531 → 1537` 存储层保存重载 +6（§12.19），`1537 → 1559` Location 配置与纯几何 +22（§12.20），`1559 → 1583` Meeting 配置与实体类型匹配 +24（§12.21），`1583 → 1608` 计数任务基类 +25（§12.22），`1608 → 1643` Hunt 计数 +35（§12.23），`1643 → 1647` Hunt 计数边界与空安全 +4（§12.24），`1647 → 1678` NBT 标签匹配工具 +31（§12.25），`1678 → 1771` BlockBreak 任务 +93（§12.26），`1771 → 1831` 物品规格匹配 +60（§12.27），`1831 → 1918` InteractItem 任务 +87（§12.28），`1918 → 2002` InteractEntity 任务 +84（§12.29），`2002 → 2066` Retrieval 任务 +64（§12.30），`2066 → 2114` OptionalRetrieval +48（§12.31），`2114 → 2163` Scoreboard 任务 +49（§12.32），`2163 → 2210` XP 任务 +47（§12.33））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
 
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
@@ -1716,3 +1716,23 @@ PY
 - 反转（真实执行，命中）：把 `checkValues` 的 `EQUAL` 改成 `n1 <= n2` → `CheckValues > equal` FAILED（49 tests completed, 1 failed），还原后全绿。
 - 审核（真实执行）：opencode/GLM 5.4 写稿；`gemini-4-hydrogen-sonar` 只读审实际 diff 一轮 `VERDICT: PASS`，无阻断。三条非阻断中两条是**补测建议**（`scoreName` 首尾空格/大小写保留、`unitConversion` 非数值标签与缺失键回退），本片未补，留给后续片。
 - **未验证**：`detect` 与计分板读取完全未接（游戏内不会推进）；专服未启动；无画面产出。
+
+### 12.33 XP 任务的配置、Long 进度与消耗判定（`a16febd`，2026-12-03 08:5x）
+
+阶段 6 第 6 组的经验任务纯逻辑部分。**玩家 XP 的读取/扣减（`XPHelper`）、`detect` 与 `tickTask` 未接。**
+
+| 内容 | 语义 |
+|---|---|
+| 配置 | `amount`（**只有存在数值标签时才读**，否则保持 30——与其它任务读空 compound 得 0 不同）、`isLevels`、`consume`；空 compound 下两个布尔读作 false，与字段默认 true 不同 |
+| 进度 | `Long`，键 `value`；读时接受任意数值标签（1..6），`NbtNumbers.readAsNumber(...).longValue()` 复刻 1.7.10 `getLong` 的窄化（float/double 向零截断），非数值回退 0；写时 `null` 写 0 |
+| `costToConsume(rawXp, progress, availableXp)` | `Math.min(rawXp - progress, availableXp)`，**照抄上游含 `progress > rawXp` 时返回负数**（会把进度往回减）的怪癖，javadoc 写明调用方需保证 `progress <= rawXp` |
+| `afterConsuming` / `isSatisfied` / `syncedProgress` | `progress + cost`；`progress >= rawXp`；非 consume 模式直接同步玩家当前 XP |
+| 工厂 | `bq_standard:xp`，`StandardTaskFactories` 幂等注册 |
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **2210 tests / 0 failures / 0 errors / 0 skipped**，188 个测试类（基线 2163 +47）。
+- 反转（真实执行，命中）：`isSatisfied` 的 `>=` 改成 `>` → `isSatisfiedIsInclusive`、`isSatisfiedWithZeroTarget`、`costThenAfterMatchesRemaining` 三条 FAILED（47 tests completed, 3 failed），还原后全绿。
+- 审核（真实执行）：opencode/GLM 5.4 写稿；`gemini-4-hydrogen-sonar` 只读审实际 diff 一轮 `VERDICT: PASS`，无阻断，三条非阻断（一个测试名与实际断言不符、数值标签判断写法与 `NbtCompat.isNumeric` 不统一、可直接复用常量）未改。
+- 本片改过一次实现口径：最初进度只读整数标签（float/double 读 0），经确认上游 `getLong` 会向零截断，已改成接受 1..6 并补浮点截断用例。
+- **未验证**：XP 读取/扣减、`detect`、`tickTask` 全部未接（游戏内不会推进）；`levels → rawXp` 的等级换算公式（`XPHelper.getLevelXP`）未移植；专服未启动；无画面产出。
