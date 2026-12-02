@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
 import org.apache.logging.log4j.LogManager;
@@ -197,7 +198,7 @@ public class QuestInstance implements IQuest {
      * Because of the negation, {@code true} for a completed quest does not mean its tasks are done: a completed,
      * unclaimed, repeatable quest whose tasks are all satisfied returns {@code false}.
      * <p>
-     * Prerequisite quests ({@link #isUnlocked} is not ported yet), rewards and online state are not considered;
+     * Prerequisite quests (see {@link #isUnlocked(UUID, Predicate)}), rewards and online state are not considered;
      * callers in stages 6/7 must apply those themselves.
      */
     public boolean canSubmit(UUID uuid) {
@@ -221,6 +222,78 @@ public class QuestInstance implements IQuest {
 
             return false;
         }
+    }
+
+    /**
+     * Whether the prerequisite logic of this quest is satisfied, following upstream
+     * {@code betterquesting.questing.QuestInstance.isUnlocked(UUID)} (QuestInstance.java:328-339).
+     * <p>
+     * Upstream looks up every prerequisite in the {@code QuestDatabase} singleton and counts the ones complete for
+     * {@code uuid}. Here the cross-quest completion query is injected by the caller instead, so that
+     * {@code QuestInstance} does not depend on the {@code QuestDatabase} global singleton: for each UUID in
+     * {@link #getRequirements()} the predicate is asked whether that quest counts as complete.
+     * <p>
+     * A quest without prerequisites is always unlocked. Otherwise the result is
+     * {@code LOGIC_QUEST.getResult(complete, requirements)}.
+     * <p>
+     * {@code uuid} is not inspected by this method and may be {@code null}; upstream only forwards it to the
+     * prerequisite quests' completion lookup. If the given predicate is player-specific, handling a {@code null}
+     * {@code uuid} is the caller's responsibility.
+     *
+     * @param uuid the player the prerequisite completion is evaluated for, may be {@code null}
+     * @param otherQuestComplete answers whether a given quest ID is complete; must not be {@code null}
+     * @return whether the prerequisite logic is satisfied
+     * @throws IllegalArgumentException if {@code otherQuestComplete} is {@code null}. This is a programming error
+     *         (the caller forgot to supply the lookup), not a runtime data problem.
+     */
+    public boolean isUnlocked(UUID uuid, Predicate<UUID> otherQuestComplete) {
+        if (otherQuestComplete == null) throw new IllegalArgumentException("otherQuestComplete == null");
+
+        if (preRequisites.isEmpty()) return true;
+
+        int complete = 0;
+        for (UUID requirement : preRequisites) {
+            if (otherQuestComplete.test(requirement)) complete++;
+        }
+
+        return qInfo.getProperty(NativeProps.LOGIC_QUEST).getResult(complete, preRequisites.size());
+    }
+
+    /**
+     * Whether this quest could still become unlocked, following upstream
+     * {@code betterquesting.questing.QuestInstance.isUnlockable(UUID)} (QuestInstance.java:368-386).
+     * <p>
+     * As with {@link #isUnlocked(UUID, Predicate)}, the cross-quest completion query is injected by the caller so
+     * that {@code QuestInstance} does not depend on the {@code QuestDatabase} global singleton.
+     * <p>
+     * A quest without prerequisites is always unlockable, and so is one whose {@code LOGIC_QUEST} is trivial
+     * ({@link EnumLogic#isTrivial()}, i.e. AND or OR: it can never become permanently unreachable). Otherwise the
+     * result is {@code LOGIC_QUEST.isUnlockable(complete, requirements)}. Like upstream, prerequisites are not
+     * resolved recursively.
+     * <p>
+     * {@code uuid} is not inspected by this method and may be {@code null}; if the given predicate is
+     * player-specific, handling a {@code null} {@code uuid} is the caller's responsibility.
+     *
+     * @param uuid the player the prerequisite completion is evaluated for, may be {@code null}
+     * @param otherQuestComplete answers whether a given quest ID is complete; must not be {@code null}
+     * @return whether the quest can still be unlocked
+     * @throws IllegalArgumentException if {@code otherQuestComplete} is {@code null}. This is a programming error
+     *         (the caller forgot to supply the lookup), not a runtime data problem.
+     */
+    public boolean isUnlockable(UUID uuid, Predicate<UUID> otherQuestComplete) {
+        if (otherQuestComplete == null) throw new IllegalArgumentException("otherQuestComplete == null");
+
+        if (preRequisites.isEmpty()) return true;
+
+        EnumLogic logic = qInfo.getProperty(NativeProps.LOGIC_QUEST);
+        if (logic.isTrivial()) return true;
+
+        int complete = 0;
+        for (UUID requirement : preRequisites) {
+            if (otherQuestComplete.test(requirement)) complete++;
+        }
+
+        return logic.isUnlockable(complete, preRequisites.size());
     }
 
     @Override
