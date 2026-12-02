@@ -37,6 +37,14 @@ import java.util.List;
  * not hold yet, so a half-correct filter is worse than none, and no player-facing screen consumes
  * this factory yet. Completion state, editing, rewards, resources, and platform calls are all out of
  * scope.</p>
+ *
+ * <h2>Search</h2>
+ * <p>A {@link QuestListSearch} only changes <em>which</em> quests are drawn; it never changes the
+ * three-line-per-quest layout or any coordinate contract, and the visible count after filtering is
+ * still bounded by {@link #MAX_VISIBLE_QUESTS} for the same {@link CanvasModel#MAX_COMMANDS}
+ * reason. The title then carries the query in brackets followed by the total match count, and a
+ * query that matches nothing renders {@link #NO_MATCH_LABEL} where the empty list renders
+ * {@link #EMPTY_LABEL}.</p>
  */
 public final class QuestListCanvasModel {
     /** Panel identifier this content is rooted at; also the initial history entry. */
@@ -44,6 +52,8 @@ public final class QuestListCanvasModel {
     /** Literal title. Lang files are not migrated yet, so this is not a translation key. */
     public static final String DEFAULT_TITLE = "Quest Lines";
     public static final String EMPTY_LABEL = "No quests";
+    /** Replaces {@link #EMPTY_LABEL} when a non-empty search matches no quest. */
+    public static final String NO_MATCH_LABEL = "No matching quests";
     public static final String BLANK_FIELD = "-";
     /** Three dots rather than U+2026, which the platform font sheet need not carry. */
     public static final String ELLIPSIS = "...";
@@ -68,12 +78,22 @@ public final class QuestListCanvasModel {
 
     /** Renders the snapshot into content-space draw commands; a null snapshot renders empty. */
     public static CanvasModel of(LoginQuestSnapshot snapshot) {
-        List<LoginQuestSnapshot.Quest> quests = quests(snapshot);
-        int visible = visibleQuestCount(snapshot);
+        return of(snapshot, QuestListSearch.empty());
+    }
+
+    /**
+     * Renders the quests of {@code snapshot} that match {@code search}; a null snapshot or a null
+     * search is treated as empty.
+     */
+    public static CanvasModel of(LoginQuestSnapshot snapshot, QuestListSearch search) {
+        QuestListSearch query = search == null ? QuestListSearch.empty() : search;
+        List<LoginQuestSnapshot.Quest> quests = query.filter(snapshot);
+        int visible = Math.min(quests.size(), MAX_VISIBLE_QUESTS);
         CanvasModel.Builder builder = CanvasModel.builder()
-            .addText(PADDING, PADDING, DEFAULT_TITLE, TITLE_COLOR);
+            .addText(PADDING, PADDING, title(query, quests.size()), TITLE_COLOR);
         if (visible == 0) {
-            return builder.addText(PADDING, questY(0), EMPTY_LABEL, NOTICE_COLOR).build();
+            return builder.addText(PADDING, questY(0),
+                query.isEmpty() ? EMPTY_LABEL : NO_MATCH_LABEL, NOTICE_COLOR).build();
         }
         // visible is bounded by MAX_VISIBLE_QUESTS, so the builder's command bound cannot be hit.
         for (int index = 0; index < visible; index++) {
@@ -86,7 +106,7 @@ public final class QuestListCanvasModel {
                 PADDING + DETAIL_INDENT, y + 2 * LINE_HEIGHT,
                 line(quest.description()), DESCRIPTION_COLOR);
         }
-        int hidden = hiddenQuestCount(snapshot);
+        int hidden = quests.size() - visible;
         if (hidden > 0) {
             builder.addText(PADDING, questY(visible), overflowNotice(hidden), NOTICE_COLOR);
         }
@@ -95,22 +115,47 @@ public final class QuestListCanvasModel {
 
     /** Returns the content height the rendered commands occupy, padding included. */
     public static int contentHeight(LoginQuestSnapshot snapshot) {
-        return lastLineY(visibleQuestCount(snapshot), hiddenQuestCount(snapshot))
+        return contentHeight(snapshot, QuestListSearch.empty());
+    }
+
+    /** Returns the content height of the filtered rendering, padding included. */
+    public static int contentHeight(LoginQuestSnapshot snapshot, QuestListSearch search) {
+        return lastLineY(visibleQuestCount(snapshot, search), hiddenQuestCount(snapshot, search))
             + LINE_HEIGHT + PADDING;
     }
 
     /** Returns how many quests this model draws, at most {@link #MAX_VISIBLE_QUESTS}. */
     public static int visibleQuestCount(LoginQuestSnapshot snapshot) {
-        return Math.min(quests(snapshot).size(), MAX_VISIBLE_QUESTS);
+        return visibleQuestCount(snapshot, QuestListSearch.empty());
+    }
+
+    /** Returns how many matching quests are drawn, at most {@link #MAX_VISIBLE_QUESTS}. */
+    public static int visibleQuestCount(LoginQuestSnapshot snapshot, QuestListSearch search) {
+        return Math.min(filtered(snapshot, search).size(), MAX_VISIBLE_QUESTS);
     }
 
     /** Returns how many quests the command bound left out of the drawn window. */
     public static int hiddenQuestCount(LoginQuestSnapshot snapshot) {
-        return quests(snapshot).size() - visibleQuestCount(snapshot);
+        return hiddenQuestCount(snapshot, QuestListSearch.empty());
     }
 
-    private static List<LoginQuestSnapshot.Quest> quests(LoginQuestSnapshot snapshot) {
-        return snapshot == null ? List.of() : snapshot.quests();
+    /** Returns how many matching quests the command bound left out of the drawn window. */
+    public static int hiddenQuestCount(LoginQuestSnapshot snapshot, QuestListSearch search) {
+        return filtered(snapshot, search).size() - visibleQuestCount(snapshot, search);
+    }
+
+    private static List<LoginQuestSnapshot.Quest> filtered(
+        LoginQuestSnapshot snapshot, QuestListSearch search
+    ) {
+        return (search == null ? QuestListSearch.empty() : search).filter(snapshot);
+    }
+
+    /** Content-space title: the default, or the default plus the bracketed query and match count. */
+    private static String title(QuestListSearch search, int matchCount) {
+        if (search.isEmpty()) {
+            return DEFAULT_TITLE;
+        }
+        return line(DEFAULT_TITLE + " [" + search.query() + "] " + matchCount);
     }
 
     /** Content y of a quest block's first line; index {@code 0} also carries the empty label. */
