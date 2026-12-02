@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `feat(gui): 任务列表面板加实底背景与边框`（本条 docs 提交之前共 133 个提交，含本条为 134）。若 `git log --oneline | wc -l` 已明显大于 134，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `test(platform): 锁定专服路径不引用客户端专用类型`（本条 docs 提交之前共 137 个提交，含本条为 138）。若 `git log --oneline | wc -l` 已明显大于 138，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 133（本条 docs 提交之前；含本条为 134） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat(gui): 任务列表面板加实底背景与边框`（其前一个是 `docs(evidence): 归档真机游戏内任务列表两帧与容器注入快照取证`） | `git log -3 --format=%s` |
-| 分支与远端 | 写作时 `origin/main == 33e1ae5`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
-| 工作树 | 本条 docs 提交**只含 `docs/`**。写作期间同一工作区被另一批次连续提交（`0cb70d7` 面板居中、`33e1ae5` 面板背景/边框），两者都已包含在本表基线里 | `git status --porcelain` |
-| 主源码 | 233 个文件（按快照 `33e1ae5` 的提交内容计数） | `git archive 33e1ae5 \| tar -x -C <tmp> && find <tmp>/src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 132 个文件（其中 125 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | 同上，`src/test/java` |
-| 测试基线 | **1471 个测试、0 failure、0 error、0 skipped**，126 个测试类（2026-12-02 23:11 在快照 `33e1ae5` 的**隔离副本**上实测；`1451 → 1453` 打开路径接线锁 +2，`1453 → 1464` 面板居中 bounds +11，`1464 → 1471` 面板背景/边框 +7）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | 命令见 §12.13.1 |
+| 提交数 | 137（本条 docs 提交之前；含本条为 138） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `test(platform): 锁定专服路径不引用客户端专用类型`（其前一个是 `docs(evidence): 归档 S1+S2 后面板底的容器取证帧与说明`） | `git log -3 --format=%s` |
+| 分支与远端 | 写作时 `origin/main == ee839d6`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
+| 工作树 | 本条 docs 提交**只含 `docs/`** | `git status --porcelain` |
+| 主源码 | 233 个文件 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 133 个文件（其中 126 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1476 个测试、0 failure、0 error、0 skipped**，127 个测试类（2026-12-03 00:1x 在工作区 `./gradlew --offline clean test` 实测；`1471 → 1474` 为 `33e1ae5` 之后的面板修复与取证帧批次，`1474 → 1476` 为专服客户端类隔离锁 +2，见 §12.14）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
 
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
@@ -1297,9 +1297,9 @@ PY
 | 验收：854×480 / 1280×720 / 多 GUI scale 可查看、滚动、搜索 | **部分**：854×480 打开过一帧空列表 | 其他分辨率/scale、滚动、搜索全未验 |
 | 验收：中英文无关键缺失 key、长文本换行或滚动 | 未开始 | 无语言文件；`MAX_LINE_LENGTH = 96` 是码元上限，**不换行、不测量** |
 | 验收：服务端状态变化刷新客户端 | 未做 | `LoginQuestSnapshot` 是登录一次性快照，无后续推送，Screen 未订阅变更源 |
-| 验收：专服不加载任何 GUI/GL/Minecraft 客户端类 | 纯 JVM 锁，无专服 smoke | `platform/fml/client/` 被 `ClientPackageIsolationTest` 的 `/client/` 子串豁免；common 触达 `MiteCanvasDrawTarget` 会在专服 `NoClassDefFoundError`，**无测试锁住** |
+| 验收：专服不加载任何 GUI/GL/Minecraft 客户端类 | 纯 JVM 源码锁（§12.14 已补），无专服 smoke | common 引用 `platform/fml/client/` 类型已有测试锁住；**专服真实启动仍未验证** |
 
-跨条目的真实硬缺口，按「下一步最该做」排序：① **真实任务数据从未进过画面**——登录同步链路是通的（`LoginSyncServerWiring` 的 `requiredQuestPayloadSource` → `CommonBootstrap.captureLoginQuestSnapshot`，服务端在玩家登录时发送；单人世界里屏幕能打开，本身就证明客户端收到了一个快照），但那个快照是**空**的，所以只画出 `No quests`；要验证真实列表，需要带任务定义的存档/专服。② 键盘输入未接线，搜索/编辑已就绪但游戏里用不上；③ 专服客户端类隔离无锁；④ 面板视觉（居中 + 背景/边框）代码已提交但**真机零观察**，`fillRectangle` 首次进入真机路径同样未观察。
+跨条目的真实硬缺口，按「下一步最该做」排序：① **真实任务数据从未进过画面**——登录同步链路是通的（`LoginSyncServerWiring` 的 `requiredQuestPayloadSource` → `CommonBootstrap.captureLoginQuestSnapshot`，服务端在玩家登录时发送；单人世界里屏幕能打开，本身就证明客户端收到了一个快照），但那个快照是**空**的，所以只画出 `No quests`；要验证真实列表，需要带任务定义的存档/专服。② 键盘输入未接线，搜索/编辑已就绪但游戏里用不上；③ 专服客户端类隔离的源码锁已补（§12.14），但专服 smoke 仍未跑；④ 面板视觉（居中 + 背景/边框）代码已提交但**真机零观察**，`fillRectangle` 首次进入真机路径同样未观察。
 
 > 顺手纠正一条上游备注：`t_c8c47166` 的取证备注写过「登录同步的服务端发送端还不存在」，与现场代码不符（`CommonBootstrap.captureLoginQuestSnapshot` 与 `LoginSyncServerWiring` 都已接线并有测试）；当时的 demo harness 只是绕开了「世界没有任务」这一点，不是绕开「没有发送端」。不要引用那句话。
 
@@ -1308,3 +1308,20 @@ PY
 - 测试（真实执行）：快照 `33e1ae5` 的隔离副本 `test --rerun-tasks` = **1471/0/0/0**，126 类；XML mtime 2026-12-02 23:11。
 - 画面（真实存在、已入库）：A 级两帧 + B 级两帧，md5 见上表；A 级帧的文本位置经像素核对。
 - 未验证（明确列出）：居中 + 背景/边框之后的画面、真实任务行（登录同步送来的是空快照，非空快照从未验证）、滚动、搜索输入、其他分辨率、真机 `fillRectangle`、专服 smoke。
+
+### 12.14 专服客户端类隔离的源码锁（`ee839d6`，2026-12-03 00:1x）
+
+`plan.md` 阶段 5 验收第 4 条要求「专用服务器不会加载任何 GUI、GL 或 Minecraft 客户端类」。此前只有 `ClientPackageIsolationTest`，它遍历 `src/main/java` 但**跳过路径含 `/client/` 或 `/mixin/` 的文件**；`platform/fml/client/` 下的 `MiteCanvasScreen`、`MiteCanvasDrawTarget`、`QuestListScreenOpener`、`QuestListHotkeys`、`BetterQuestingClientMod` 全在这个被跳过的路径里，所以 common 类引用它们时测试仍绿，只有专服加载到那个类才 `NoClassDefFoundError`。
+
+新增 `src/test/java/com/github/postyizhan/betterquesting/platform/fml/ClientOnlyTypeIsolationTest.java`：
+
+- `nonClientSourcesDoNotReferenceClientOnlyTypes()`：与既有测试**同一豁免口径**扫描 `src/main/java`，禁止未豁免文件出现 `MiteCanvas`、`QuestListHotkeys`、`BetterQuestingClientMod`、`QuestListScreenOpener`、`org.lwjgl`、`net.minecraft.client`；失败信息带文件路径与 token。带三条正对照防真空通过：源根 `>= 200` 个 java 文件（实测 233）、`platform/fml/client/` 里确实有文件且含 `MiteCanvas`、豁免后实际扫描 `>= 100`（实测 185）。
+- `clientEntrypointLivesUnderTheClientPackage()`：锁 `fml.mod.json`——`client` entrypoint 仍是 `BetterQuestingClientMod`、该类文件确实在 `platform/fml/client/`、`main`/`registry` 段落不得指向客户端包（点号 `.client.` 与斜杠 `/client/` 两种写法都查，点号那条是异源审核指出的补丁）。
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **1476 tests / 0 failures / 0 errors / 0 skipped**，127 个测试类（基线 1474 +2）。
+- 反转（真实执行，两次都命中）：在 `CommonBootstrap.java` 末尾追加一行含 `MiteCanvasScreen` 的注释 → `nonClientSourcesDoNotReferenceClientOnlyTypes()` FAILED；把 `BetterQuestingClientMod` 同时塞进 `main` entrypoint → `clientEntrypointLivesUnderTheClientPackage()` FAILED。两次改动都已 `git checkout` / 备份还原，工作树回到只剩新测试文件。
+  - 操作教训：`./gradlew test --tests <类>` 在「只改源码字节、没改测试输入」时可能被判 UP-TO-DATE（实测 1s `BUILD SUCCESSFUL`，实际没跑）；做实反转验证必须加 `--rerun-tasks`。
+- 审核（真实执行）：写稿 opencode/GLM 5.4，`gemini-4-hydrogen-sonar` 只读审实际 diff：BLOCKING 无；一条非阻断（`/client/` 对点号全限定名永远不命中）已修并复审 `VERDICT: PASS`。
+- **未验证**：专服从未真正启动过；这是源码级锁，不是运行时证明。`ClientPackageIsolationTest` 的 `/client/` 豁免口径本身没有改动。
