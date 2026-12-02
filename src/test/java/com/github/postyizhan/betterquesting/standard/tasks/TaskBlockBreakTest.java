@@ -1076,6 +1076,145 @@ class TaskBlockBreakTest {
     }
 
     @Nested
+    class ApplyTest {
+
+        @Test
+        void matchingBreakAdvancesOnceAndStaysIncomplete() {
+            TaskBlockBreak task = emptySpecTask();
+            task.blockTypes.add(specOf(STONE, 0, 3, ""));
+
+            assertTrue(task.applyBlockBreak(PLAYER_A, STONE, 0, false, null));
+
+            assertArrayEquals(new int[] {1}, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void breakingUpToAmountCompletesTheTask() {
+            TaskBlockBreak task = emptySpecTask();
+            task.blockTypes.add(specOf(STONE, 0, 3, ""));
+
+            assertTrue(task.applyBlockBreak(PLAYER_A, STONE, 0, false, null));
+            assertTrue(task.applyBlockBreak(PLAYER_A, STONE, 0, false, null));
+            assertFalse(task.isComplete(PLAYER_A));
+            assertTrue(task.applyBlockBreak(PLAYER_A, STONE, 0, false, null));
+
+            assertArrayEquals(new int[] {3}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void completedPlayerIsNotAdvancedAgain() {
+            TaskBlockBreak task = emptySpecTask();
+            task.blockTypes.add(specOf(STONE, 0, 3, ""));
+            for (int i = 0; i < 3; i++) {
+                assertTrue(task.applyBlockBreak(PLAYER_A, STONE, 0, false, null));
+            }
+
+            assertFalse(task.applyBlockBreak(PLAYER_A, STONE, 0, false, null));
+
+            assertArrayEquals(new int[] {3}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void unmatchedBlockReturnsFalseAndKeepsProgress() {
+            TaskBlockBreak task = emptySpecTask();
+            task.blockTypes.add(specOf(STONE, 0, 3, ""));
+            assertTrue(task.applyBlockBreak(PLAYER_A, STONE, 0, false, null));
+
+            assertFalse(task.applyBlockBreak(PLAYER_A, LOG, 0, false, null));
+            assertFalse(task.applyBlockBreak(PLAYER_A, STONE, 1, false, null));
+
+            assertArrayEquals(new int[] {1}, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void mismatchingTileNbtReturnsFalseAndKeepsProgress() {
+            TaskBlockBreak task = emptySpecTask();
+            BlockTypeSpec spec = specOf(STONE, 0, 3, "");
+            spec.tags.setInteger("a", 1);
+            task.blockTypes.add(spec);
+            NBTTagCompound wrong = new NBTTagCompound();
+            wrong.setInteger("a", 2);
+
+            assertFalse(task.applyBlockBreak(PLAYER_A, STONE, 0, false, wrong));
+
+            assertArrayEquals(new int[] {0}, task.getUsersProgress(PLAYER_A));
+        }
+
+        @Test
+        void nullPlayerReturnsFalse() {
+            TaskBlockBreak task = emptySpecTask();
+            task.blockTypes.add(specOf(STONE, 0, 3, ""));
+
+            assertFalse(task.applyBlockBreak(null, STONE, 0, false, null));
+
+            assertFalse(task.isComplete(null));
+        }
+
+        @Test
+        void playersAreIsolatedFromEachOther() {
+            TaskBlockBreak task = emptySpecTask();
+            task.blockTypes.add(specOf(STONE, 0, 2, ""));
+            assertTrue(task.applyBlockBreak(PLAYER_A, STONE, 0, false, null));
+            assertFalse(task.isComplete(PLAYER_A));
+            assertTrue(task.applyBlockBreak(PLAYER_A, STONE, 0, false, null));
+
+            assertArrayEquals(new int[] {2}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+
+            assertFalse(task.applyBlockBreak(PLAYER_A, STONE, 0, false, null));
+
+            assertArrayEquals(new int[] {2}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+
+            assertTrue(task.applyBlockBreak(PLAYER_B, STONE, 0, false, null));
+
+            assertArrayEquals(new int[] {1}, task.getUsersProgress(PLAYER_B));
+            assertFalse(task.isComplete(PLAYER_B));
+            assertTrue(task.isComplete(PLAYER_A));
+
+            assertTrue(task.applyBlockBreak(PLAYER_B, STONE, 0, false, null));
+
+            assertArrayEquals(new int[] {2}, task.getUsersProgress(PLAYER_A));
+            assertArrayEquals(new int[] {2}, task.getUsersProgress(PLAYER_B));
+            assertTrue(task.isComplete(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_B));
+        }
+
+        @Test
+        void completingOneSpecLeavesTheTaskOpenUntilAllAreDone() {
+            TaskBlockBreak task = twoSpecTask();
+            task.blockTypes.get(0).amount = 2;
+
+            assertTrue(task.applyBlockBreak(PLAYER_A, STONE, 0, false, null));
+            assertTrue(task.applyBlockBreak(PLAYER_A, STONE, 0, false, null));
+            assertFalse(task.isComplete(PLAYER_A));
+            assertTrue(task.applyBlockBreak(PLAYER_A, LOG, 3, true, null));
+
+            assertArrayEquals(new int[] {2, 1}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void progressSurvivesWriteReadCycle() {
+            TaskBlockBreak source = emptySpecTask();
+            source.blockTypes.add(specOf(STONE, 0, 3, ""));
+            source.applyBlockBreak(PLAYER_A, STONE, 0, false, null);
+            source.applyBlockBreak(PLAYER_A, STONE, 0, false, null);
+
+            TaskBlockBreak loaded = emptySpecTask();
+            loaded.blockTypes.add(specOf(STONE, 0, 3, ""));
+            loaded.readProgressFromNBT(source.writeProgressToNBT(new NBTTagCompound(), null), false);
+
+            assertArrayEquals(new int[] {2}, loaded.getUsersProgress(PLAYER_A));
+            assertFalse(loaded.isComplete(PLAYER_A));
+        }
+    }
+
+    @Nested
     class FactoryTest {
 
         @Test

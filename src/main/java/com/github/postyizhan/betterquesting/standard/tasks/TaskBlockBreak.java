@@ -17,11 +17,12 @@ import net.minecraft.NBTTagList;
  * Block break task configuration plus the pure value rules upstream applies in
  * {@code onBlockBreak} and {@code detect}.
  *
- * <p>The break event is not wired up yet: this class only persists the editor-facing settings, the
- * per-player per-spec break counts and the value-only checks (spec matching, count advancement,
- * completion check). Resolving {@link BlockTypeSpec#blockId} against the block registry, the ore
- * dictionary lookup, reading the tile entity NBT and granting completion all need live game
- * objects and are out of scope.
+ * <p>The break event is not wired up yet: this class persists the editor-facing settings, the
+ * per-player per-spec break counts, the value-only checks (spec matching, count advancement,
+ * completion check) and {@link #applyBlockBreak}, which turns an already-collected break into
+ * progress and completion. Resolving {@link BlockTypeSpec#blockId} against the block registry, the ore
+ * dictionary lookup and reading the tile entity NBT all need live game objects and are out of
+ * scope; the platform layer does that and hands the results to {@link #applyBlockBreak}.
  */
 public class TaskBlockBreak extends TaskProgressableBase<int[]> {
 
@@ -200,6 +201,38 @@ public class TaskBlockBreak extends TaskProgressableBase<int[]> {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Applies one already-collected block break to {@code player}: advances the per-spec count and
+     * marks the player complete once every spec has reached its {@code amount}. This is the part
+     * of upstream {@code onBlockBreak} (TaskBlockBreak.java:164-191) that follows the world
+     * lookup, followed by the completion pass of {@code detect} (TaskBlockBreak.java:144-149),
+     * for a single player instead of a whole party.
+     *
+     * <p>The platform layer is responsible for collecting the event data: {@code blockId} is the
+     * registry name of the broken block, {@code meta} its metadata, {@code oreDictMatch} whether
+     * the block is registered under the ore dictionary entry of any spec, and {@code tags} the
+     * tile entity NBT ({@code null} when the block has none).
+     *
+     * <p>Returns {@code true} when the stored progress changed, {@code false} otherwise. Nothing is
+     * written when {@code player} is {@code null}, the player is already complete (a completed
+     * task is never advanced again) or the break matches no spec that still has room; see
+     * {@link #advance} for the matching rule.
+     */
+    public boolean applyBlockBreak(UUID player, String blockId, int meta, boolean oreDictMatch, NBTTagCompound tags) {
+        if (player == null || isComplete(player)) {
+            return false;
+        }
+        int[] progress = getUsersProgress(player);
+        if (!advance(progress, blockId, meta, oreDictMatch, tags)) {
+            return false;
+        }
+        setUserProgress(player, progress);
+        if (isSatisfied(progress)) {
+            setComplete(player);
+        }
+        return true;
     }
 
     /**

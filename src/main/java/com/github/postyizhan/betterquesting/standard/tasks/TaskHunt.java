@@ -2,6 +2,7 @@ package com.github.postyizhan.betterquesting.standard.tasks;
 
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
+import com.github.postyizhan.betterquesting.api.util.NbtTagComparison;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.standard.tasks.base.TaskProgressableBase;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskHunt;
@@ -12,11 +13,12 @@ import net.minecraft.NBTTagCompound;
  * Hunt (kill count) task configuration plus the pure value rules upstream applies in
  * {@code onKilledByPlayer}.
  *
- * <p>The kill event is not wired up yet: this class only persists the editor-facing settings, the
- * per-player kill count and the value-only checks (damage type filter, entity id / subtype filter,
- * count advancement). Entity registry lookup ({@code EntityList}), the entity NBT comparison
- * ({@code ItemComparison.CompareNBTTag}), {@code DamageSource} access and granting completion all
- * need live game objects and are out of scope.
+ * <p>The kill event is not wired up yet: this class persists the editor-facing settings, the
+ * per-player kill count, the value-only checks (damage type filter, entity id / subtype filter,
+ * count advancement) and {@link #applyKill}, which turns an already-collected kill into progress
+ * and completion. Entity registry lookup ({@code EntityList}), reading the entity NBT,
+ * {@code DamageSource} access all need live game objects and are out of scope; the platform layer
+ * does that and hands the results to {@link #applyKill}.
  */
 public class TaskHunt extends TaskProgressableBase<Integer> {
 
@@ -29,8 +31,8 @@ public class TaskHunt extends TaskProgressableBase<Integer> {
     public boolean subtypes = true;
 
     /**
-     * NBT representation of the intended target. Used only for NBT comparison checks, which are
-     * not implemented yet.
+     * NBT representation of the intended target. Used only for the NBT comparison that
+     * {@link #applyKill} performs when {@link #ignoreNBT} is {@code false}.
      */
     public NBTTagCompound targetTags = new NBTTagCompound();
 
@@ -174,6 +176,51 @@ public class TaskHunt extends TaskProgressableBase<Integer> {
             return assignableToTargetClass;
         }
         return subjectEntityId.equals(idName);
+    }
+
+    /**
+     * Applies one already-collected kill to {@code player}: advances the kill count and marks the
+     * player complete once {@link #required} is reached. This is the part of upstream
+     * {@code onKilledByPlayer} (TaskHunt.java:119-149) that follows the world object access, for a
+     * single player instead of a whole party.
+     *
+     * <p>The platform layer is responsible for collecting the event data: {@code entityId} is the
+     * registered entity id string of the killed entity, {@code assignableToTargetClass} whether
+     * the entity's class is assignable to the class registered under {@link #idName} (the
+     * unregistered-id guard upstream performs via {@code EntityList} is the caller's job),
+     * {@code killedDamageType} the {@code damageType} of the {@code DamageSource} ({@code null}
+     * for none) and {@code entityTags} the entity's NBT as {@code writeToNBTOptional} would give.
+     *
+     * <p>The gates run in upstream order: damage type ({@link #acceptsDamageType}), entity type
+     * ({@link #matchesEntityType}), then, unless {@link #ignoreNBT} is set, the NBT comparison
+     * {@link NbtTagComparison#compareCompounds compareCompounds(targetTags, entityTags, true)},
+     * where {@link #targetTags} is the required tag and {@code entityTags} the sample.
+     *
+     * <p>Returns {@code true} when the stored progress changed, {@code false} otherwise. Nothing is
+     * written when {@code player} is {@code null}, the player is already complete (a completed
+     * task is never advanced again) or any gate rejects the kill. A {@code required <= 0} task is
+     * satisfied by the first qualifying kill, as {@link #advancedCount} already reproduces.
+     */
+    public boolean applyKill(UUID player, String entityId, boolean assignableToTargetClass, String killedDamageType,
+        NBTTagCompound entityTags) {
+        if (player == null || isComplete(player)) {
+            return false;
+        }
+        if (!acceptsDamageType(killedDamageType)) {
+            return false;
+        }
+        if (!matchesEntityType(entityId, assignableToTargetClass)) {
+            return false;
+        }
+        if (!ignoreNBT && !NbtTagComparison.compareCompounds(targetTags, entityTags, true)) {
+            return false;
+        }
+        int next = advancedCount(getUsersProgress(player));
+        setUserProgress(player, next);
+        if (reachesRequired(next)) {
+            setComplete(player);
+        }
+        return true;
     }
 
     /**

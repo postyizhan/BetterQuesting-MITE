@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.UUID;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 class TaskHuntTest {
@@ -498,6 +499,181 @@ class TaskHuntTest {
 
         assertEquals(ResourceKey.parse("bq_standard:hunt"), task.getFactoryID());
         assertEquals("bq_standard.task.hunt", task.getUnlocalisedName());
+    }
+
+    @Nested
+    class ApplyTest {
+
+        private TaskHunt huntTask(int required) {
+            TaskHunt task = new TaskHunt();
+            task.idName = "Zombie";
+            task.subtypes = false;
+            task.required = required;
+            return task;
+        }
+
+        @Test
+        void firstKillCountsOnceAndStaysIncomplete() {
+            TaskHunt task = huntTask(3);
+
+            assertTrue(task.applyKill(PLAYER_A, "Zombie", false, null, null));
+
+            assertEquals(1, (int) task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void thirdKillCompletesAndFourthIsRejected() {
+            TaskHunt task = huntTask(3);
+
+            assertTrue(task.applyKill(PLAYER_A, "Zombie", false, null, null));
+            assertTrue(task.applyKill(PLAYER_A, "Zombie", false, null, null));
+            assertFalse(task.isComplete(PLAYER_A));
+            assertTrue(task.applyKill(PLAYER_A, "Zombie", false, null, null));
+            assertTrue(task.isComplete(PLAYER_A));
+            assertFalse(task.applyKill(PLAYER_A, "Zombie", false, null, null));
+
+            assertEquals(3, (int) task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void mismatchingDamageTypeIsRejected() {
+            TaskHunt task = huntTask(3);
+            task.damageType = "arrow";
+
+            assertFalse(task.applyKill(PLAYER_A, "Zombie", false, "fall", null));
+            assertFalse(task.applyKill(PLAYER_A, "Zombie", false, null, null));
+
+            assertEquals(0, (int) task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void matchingDamageTypeIsAcceptedCaseInsensitively() {
+            TaskHunt task = huntTask(3);
+            task.damageType = "arrow";
+
+            assertTrue(task.applyKill(PLAYER_A, "Zombie", false, "ARROW", null));
+
+            assertEquals(1, (int) task.getUsersProgress(PLAYER_A));
+        }
+
+        @Test
+        void mismatchingEntityTypeIsRejected() {
+            TaskHunt task = huntTask(3);
+
+            assertFalse(task.applyKill(PLAYER_A, "Skeleton", false, null, null));
+            assertFalse(task.applyKill(PLAYER_A, null, false, null, null));
+
+            assertEquals(0, (int) task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void subtypeModeUsesAssignabilityInsteadOfId() {
+            TaskHunt task = huntTask(3);
+            task.subtypes = true;
+
+            assertFalse(task.applyKill(PLAYER_A, "Zombie", false, null, null));
+            assertTrue(task.applyKill(PLAYER_A, "minecraft:husk", true, null, null));
+
+            assertEquals(1, (int) task.getUsersProgress(PLAYER_A));
+        }
+
+        @Test
+        void nbtMismatchIsRejectedWhenNbtIsNotIgnored() {
+            TaskHunt task = huntTask(3);
+            task.ignoreNBT = false;
+            task.targetTags.setInteger("a", 1);
+            NBTTagCompound wrong = new NBTTagCompound();
+            wrong.setInteger("a", 2);
+
+            assertFalse(task.applyKill(PLAYER_A, "Zombie", false, null, wrong));
+            assertFalse(task.applyKill(PLAYER_A, "Zombie", false, null, null));
+
+            assertEquals(0, (int) task.getUsersProgress(PLAYER_A));
+        }
+
+        @Test
+        void nbtMatchWithExtraKeysIsAcceptedWhenNbtIsNotIgnored() {
+            TaskHunt task = huntTask(3);
+            task.ignoreNBT = false;
+            task.targetTags.setInteger("a", 1);
+            NBTTagCompound sample = new NBTTagCompound();
+            sample.setInteger("a", 1);
+            sample.setString("extra", "ignored");
+
+            assertTrue(task.applyKill(PLAYER_A, "Zombie", false, null, sample));
+
+            assertEquals(1, (int) task.getUsersProgress(PLAYER_A));
+        }
+
+        @Test
+        void ignoredNbtSkipsTheComparison() {
+            TaskHunt task = huntTask(3);
+            task.ignoreNBT = true;
+            task.targetTags.setInteger("a", 1);
+            NBTTagCompound wrong = new NBTTagCompound();
+            wrong.setInteger("a", 2);
+
+            assertTrue(task.applyKill(PLAYER_A, "Zombie", false, null, wrong));
+
+            assertEquals(1, (int) task.getUsersProgress(PLAYER_A));
+        }
+
+        @Test
+        void nullPlayerAndCompletedPlayerAreRejected() {
+            TaskHunt task = huntTask(1);
+
+            assertFalse(task.applyKill(null, "Zombie", false, null, null));
+            assertTrue(task.applyKill(PLAYER_A, "Zombie", false, null, null));
+            assertTrue(task.isComplete(PLAYER_A));
+            assertFalse(task.applyKill(PLAYER_A, "Zombie", false, null, null));
+
+            assertEquals(1, (int) task.getUsersProgress(PLAYER_A));
+        }
+
+        @Test
+        void playersAreIsolatedFromEachOther() {
+            TaskHunt task = huntTask(2);
+            assertTrue(task.applyKill(PLAYER_A, "Zombie", false, null, null));
+            assertFalse(task.isComplete(PLAYER_A));
+            assertTrue(task.applyKill(PLAYER_A, "Zombie", false, null, null));
+
+            assertEquals(2, (int) task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+
+            assertFalse(task.applyKill(PLAYER_A, "Zombie", false, null, null));
+
+            assertEquals(2, (int) task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+
+            assertTrue(task.applyKill(PLAYER_B, "Zombie", false, null, null));
+
+            assertEquals(1, (int) task.getUsersProgress(PLAYER_B));
+            assertFalse(task.isComplete(PLAYER_B));
+            assertEquals(2, (int) task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+
+            assertTrue(task.applyKill(PLAYER_B, "Zombie", false, null, null));
+
+            assertEquals(2, (int) task.getUsersProgress(PLAYER_A));
+            assertEquals(2, (int) task.getUsersProgress(PLAYER_B));
+            assertTrue(task.isComplete(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_B));
+        }
+
+        @Test
+        void nonPositiveRequiredIsCompletedByTheFirstKill() {
+            TaskHunt task = huntTask(0);
+
+            assertTrue(task.applyKill(PLAYER_A, "Zombie", false, null, null));
+            assertTrue(task.isComplete(PLAYER_A));
+            assertFalse(task.applyKill(PLAYER_A, "Zombie", false, null, null));
+
+            assertEquals(0, (int) task.getUsersProgress(PLAYER_A));
+        }
     }
 
     private static NBTTagCompound entry(UUID uuid, int value) {
