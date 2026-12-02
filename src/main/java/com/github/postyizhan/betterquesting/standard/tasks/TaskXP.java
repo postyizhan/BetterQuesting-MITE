@@ -1,0 +1,168 @@
+package com.github.postyizhan.betterquesting.standard.tasks;
+
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
+import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
+import com.github.postyizhan.betterquesting.api.util.ResourceKey;
+import com.github.postyizhan.betterquesting.standard.tasks.base.TaskProgressableBase;
+import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskXP;
+import java.util.UUID;
+import net.minecraft.NBTTagCompound;
+
+/**
+ * XP task configuration plus the pure value rules upstream applies in {@code detect} /
+ * {@code tickTask}.
+ *
+ * <p>The XP event bridge is not wired up yet: this class only persists the editor-facing settings,
+ * the per-player XP progress ({@code long}) and the value-only cost / completion rules. Reading the
+ * player's XP, level-to-XP conversion ({@code XPHelper}), granting completion and marking quests
+ * dirty all need live game objects and are out of scope.
+ */
+public class TaskXP extends TaskProgressableBase<Long> {
+
+    /** Whether {@link #amount} is a level count ({@code true}) or a raw XP amount ({@code false}). */
+    public boolean levels = true;
+
+    /** Target amount: levels when {@link #levels} is set, otherwise raw XP. */
+    public int amount = 30;
+
+    /** Whether the player's XP is spent while progressing ({@code true}) or merely observed. */
+    public boolean consume = true;
+
+    /**
+     * Reads the upstream key names verbatim.
+     *
+     * <p>{@code amount} is only read when the key holds a numeric tag, which keeps the default
+     * {@code 30} for an absent or non-numeric value. This differs from most tasks, where an empty
+     * compound reads a numeric field as {@code 0}, and mirrors upstream's
+     * {@code hasKey("amount", TAG_ANY_NUMERIC) ? getInteger("amount") : 30}. The value is read
+     * through {@link NbtNumbers#readAsInt} rather than {@code getInteger}, because MITE's
+     * {@code getInteger} throws on byte / short tags.
+     *
+     * <p>{@code isLevels} / {@code consume} are only read when the key holds a byte tag, so an
+     * absent or wrongly typed value yields {@code false} instead of keeping the field defaults
+     * {@code true}. An empty compound therefore reads back as {@code amount == 30},
+     * {@code levels == false}, {@code consume == false}; this mirrors upstream and is relied on by
+     * the editor when loading freshly created tasks.
+     */
+    @Override
+    public void readFromNBT(NBTTagCompound nbt) {
+        amount = NbtCompat.isNumeric(nbt, "amount") ? NbtNumbers.readAsInt(nbt.getTag("amount")) : 30;
+        levels = readBooleanOrFalse(nbt, "isLevels");
+        consume = readBooleanOrFalse(nbt, "consume");
+    }
+
+    /**
+     * Reads a boolean tag, yielding {@code false} when the key is absent or does not hold a byte
+     * tag. {@code getBoolean} is deliberately not used: like {@code getInteger}, MITE's
+     * implementation throws when the key holds any tag type other than byte (id 1).
+     */
+    private static boolean readBooleanOrFalse(NBTTagCompound nbt, String key) {
+        return NbtCompat.getTagId(nbt, key) == 1 && nbt.getBoolean(key);
+    }
+
+    /**
+     * Writes every key unconditionally so the compound keeps a stable shape regardless of values.
+     */
+    @Override
+    public NBTTagCompound writeToNBT(NBTTagCompound nbt) {
+        nbt.setInteger("amount", amount);
+        nbt.setBoolean("isLevels", levels);
+        nbt.setBoolean("consume", consume);
+        return nbt;
+    }
+
+    @Override
+    public ResourceKey getFactoryID() {
+        return FactoryTaskXP.INSTANCE.getRegistryName();
+    }
+
+    @Override
+    public String getUnlocalisedName() {
+        return "bq_standard.task.xp";
+    }
+
+    /**
+     * Returns the recorded XP progress of {@code uuid}, or {@code 0L} when nothing has been
+     * recorded yet. A {@code null} uuid yields {@code 0L}, satisfying the
+     * {@link TaskProgressableBase} contract, in line with {@code setUserProgress} ignoring
+     * {@code null}.
+     */
+    @Override
+    public Long getUsersProgress(UUID uuid) {
+        if (uuid == null) {
+            return 0L;
+        }
+        Long progress = userProgress.get(uuid);
+        return progress == null ? 0L : progress;
+    }
+
+    /**
+     * Reads the {@code value} key as a {@code long}, yielding {@code 0L} when the key is absent or
+     * does not hold a numeric tag (ids 1..6). Integral tags widen exactly, so a stored {@code long}
+     * survives a round trip; float / double tags narrow to {@code long} by truncation toward zero,
+     * matching upstream, whose {@code NBTPrimitive.getLong} routes the float tag through
+     * {@code (long) data} and the double tag through {@code (long) data}.
+     */
+    @Override
+    public Long readUserProgressFromNBT(NBTTagCompound nbt) {
+        int tagId = NbtCompat.getTagId(nbt, "value");
+        return tagId >= 1 && tagId <= 6 ? NbtNumbers.readAsNumber(nbt.getTag("value")).longValue() : 0L;
+    }
+
+    /**
+     * Writes {@code progress} as the {@code value} long. A {@code null} progress is written as
+     * {@code 0L} rather than thrown on unboxing; the base class never stores {@code null} values,
+     * so this only guards against a subclass or external caller passing one in.
+     */
+    @Override
+    public void writeUserProgressToNBT(NBTTagCompound nbt, Long progress) {
+        nbt.setLong("value", progress == null ? 0L : progress);
+    }
+
+    /**
+     * Returns the XP to spend on one detection pass, following upstream {@code detect} lines 96-97
+     * ({@code remaining = rawXP - progress; cost = Math.min(remaining, plrXP)}).
+     *
+     * <p><b>Upstream quirk reproduced on purpose:</b> when {@code progress > rawXp} the result is
+     * negative (at most {@code rawXp - progress}), and upstream then does {@code progress += cost},
+     * moving the progress <em>backwards</em> while adding XP to the player. Callers that want to
+     * avoid this must guarantee {@code progress <= rawXp} themselves; this method does not clamp.
+     *
+     * @param rawXp the target in raw XP (already converted from levels when {@link #levels} is set)
+     * @param progress the player's recorded progress
+     * @param availableXp the player's currently available XP
+     */
+    public long costToConsume(long rawXp, long progress, long availableXp) {
+        long remaining = rawXp - progress;
+        return Math.min(remaining, availableXp);
+    }
+
+    /**
+     * Returns the progress after spending {@code cost} XP, following upstream {@code detect} line
+     * 102 ({@code progress += cost}). The value is not clamped to {@code rawXp}: upstream stores the
+     * exact sum, which can overshoot the target when the player had more XP than was remaining.
+     */
+    public long afterConsuming(long progress, long cost) {
+        return progress + cost;
+    }
+
+    /**
+     * Returns whether {@code progress} meets the target, the comparison upstream uses to grant
+     * completion in {@code detect} line 113 ({@code totalXP >= rawXP}) and {@code tickTask} line
+     * 140. The boundary is inclusive.
+     */
+    public boolean isSatisfied(long progress, long rawXp) {
+        return progress >= rawXp;
+    }
+
+    /**
+     * Returns the progress value to store in non-consume mode: upstream does not accumulate XP in
+     * that mode, it overwrites the stored progress with the player's current XP whenever the two
+     * differ ({@code detect} line 107 {@code setUserProgress(pInfo.UUID, plrXP)} and
+     * {@code tickTask} line 133). The value is therefore the player's XP itself, so progress can
+     * also go down when the player spends XP.
+     */
+    public long syncedProgress(long playerXp) {
+        return playerXp;
+    }
+}
