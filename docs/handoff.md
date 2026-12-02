@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `test(gui): 锁定只读任务列表打开路径的生产接线`（本条 docs 提交之前共 128 个提交，含本条为 129；最后一个功能提交是「锁定只读任务列表打开路径的生产接线」）。若 `git log --oneline | wc -l` 已明显大于 129，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `feat(gui): 任务列表面板加实底背景与边框`（本条 docs 提交之前共 133 个提交，含本条为 134）。若 `git log --oneline | wc -l` 已明显大于 134，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,14 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 128（本条 docs 提交之前；含本条为 129） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `test(gui): 锁定只读任务列表打开路径的生产接线`（其前一个是 `docs: 同步查询编辑基线与 §12.11 追加`） | `git log -3 --format=%s` |
-| 分支与远端 | `main`，与 `origin/main` **一致**（0 领先 / 0 落后）；早期「28 个提交未推」已解决，`3a7250c` 已合入 `main`（`36bb01c`） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
-| 工作树 | 干净（本次对 `docs/handoff.md` 的基线更新随本条 docs 提交入库） | `git status --porcelain` |
-| 主源码 | 232 个文件 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 130 个文件（其中 123 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1453 个测试、0 failure、0 error、0 skipped**，124 个测试类（2026-12-02 载体实测，`clean test --rerun-tasks`；`1415 → 1423` 滚轮 +8，`1423 → 1438` 搜索过滤 +15，`1438 → 1451` 查询编辑 +13，`1451 → 1453` 打开路径接线锁 +2）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令见 §3）。**在载体上跑之前先读 §9「载体（Linux aarch64）」**：JDK 不在 PATH，且 `1.6.4-MITE.jar` 必须手工预置 |
+| 提交数 | 133（本条 docs 提交之前；含本条为 134） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat(gui): 任务列表面板加实底背景与边框`（其前一个是 `docs(evidence): 归档真机游戏内任务列表两帧与容器注入快照取证`） | `git log -3 --format=%s` |
+| 分支与远端 | 写作时 `origin/main == 33e1ae5`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
+| 工作树 | 本条 docs 提交**只含 `docs/`**。写作期间同一工作区被另一批次连续提交（`0cb70d7` 面板居中、`33e1ae5` 面板背景/边框），两者都已包含在本表基线里 | `git status --porcelain` |
+| 主源码 | 233 个文件（按快照 `33e1ae5` 的提交内容计数） | `git archive 33e1ae5 \| tar -x -C <tmp> && find <tmp>/src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 132 个文件（其中 125 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | 同上，`src/test/java` |
+| 测试基线 | **1471 个测试、0 failure、0 error、0 skipped**，126 个测试类（2026-12-02 23:11 在快照 `33e1ae5` 的**隔离副本**上实测；`1451 → 1453` 打开路径接线锁 +2，`1453 → 1464` 面板居中 bounds +11，`1464 → 1471` 面板背景/边框 +7）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | 命令见 §12.13.1 |
+
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
 - `FishModLoader/` 是本地克隆的参考仓库，已进 `.gitignore`；构建实际用 Maven 坐标 `FishModLoader:3.4.2`，不引用该目录。
@@ -1043,10 +1044,10 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 |---|---|---|
 | 工作 1：保留 canvas/panel/theme 架构，不以 ManyLib 替换 | **部分** | canvas/panel 逻辑层与坐标契约已落地（§12.1–12.3）；**theme/resource registry 尚未迁移**，上游 `GuiColorStatic` 等主题常量一个都没搬 |
 | 工作 2a：`GuiScreenCanvas`、scene、transform、rectangle | 已完成（逻辑层） | `GuiScreenCanvasAdapter`、`CanvasScrollTransform`、`CanvasRect`；`MiteCanvasScreen` 提供生产 Screen 子类 |
-| 工作 2b：基础 canvas/panel、文本、按钮、滚动条、物品槽 | **只有文本与矩形填充** | `CanvasTextCommand`/`CanvasRectCommand`；**按钮、滚动条、物品槽尚无命令类型**，`CanvasCommand` 是闭集，加类型要同时改 `CanvasCommandComposition` 与 `PanelRenderProjection` |
+| 工作 2b：基础 canvas/panel、文本、按钮、滚动条、物品槽 | **文本 + 面板底色/边框（矩形填充）** | `CanvasTextCommand`/`CanvasRectCommand`；面板 chrome 由 `CanvasPanelChrome` 直发（`33e1ae5`，真机未复验）；**按钮、滚动条、物品槽尚无命令类型**，`CanvasCommand` 是闭集，加类型要同时改 `CanvasCommandComposition` 与 `PanelRenderProjection` |
 | 工作 2c：theme/resource registry | **未开始** | 见工作 1 |
-| 工作 2d：主页、任务线、任务详情、搜索、书签 | **只有一个只读任务列表，搜索只有数据层** | §12.7 的 `QuestListCanvasModel`：标题 + 每任务三行，无交互；§12.11 加了 `QuestListSearch` 过滤与 canvas 重载，但**没有键盘输入接线**，游戏里还输不进查询；任务线/详情/书签均无 |
-| 工作 2e：任务书打开热键 | **已实现，零运行时验证** | ManyLib `ConfigHotkey`（`betterquesting.openQuests`，默认 `B`，INGAME + PRESS）经 client entrypoint 在 ManyLib handler 阶段注册，回调只调用唯一的 `QuestListScreenOpener.openQuestList()`；见 §12.8/§12.9。真实客户端按键未验证 |
+| 工作 2d：主页、任务线、任务详情、搜索、书签 | **只读任务列表已能在真机打开（空库）**；搜索只有数据层 | §12.7 的 `QuestListCanvasModel`：标题 + 每任务三行，无交互；§12.11 加了 `QuestListSearch` 过滤与 canvas 重载，但**没有键盘输入接线**，游戏里还输不进查询；任务线/详情/书签均无。真机只画过「Quest Lines / No quests」（§12.13），**真实任务行从未在游戏里显示过** |
+| 工作 2e：任务书打开热键 | **已实现，并在真机验证** | ManyLib `ConfigHotkey`（`betterquesting.openQuests`，默认 `B`，INGAME + PRESS）经 client entrypoint 在 ManyLib handler 阶段注册，回调只调用唯一的 `QuestListScreenOpener.openQuestList()`；见 §12.8/§12.9。2026-12-02 22:3x（两张截图入库时间 22:34:44 / 22:34:46）在 Windows RTX 5080 + 真实单人世界里**真人按 B 成功打开**（画面与边界见 §12.13）。仍未验证：其他按键配置、ManyLib 配置页是否显示这一项、多人/专服环境 |
 | 工作 3：Tessellator/GL11/剪裁/字体/tooltip/输入/缩放/纹理封装在客户端适配层 | **剪裁、字体与鼠标滚轮已封装，其余未做** | `MiteCanvasDrawTarget` 封装了 `GL11.glScissor`、`Gui.drawRect`、`FontRenderer.drawString`、`ScaledResolution` 换算；`MiteCanvasScreen.handleMouseInput` 读 `Mouse.getEventDWheel`（§12.10）。**tooltip、纹理绑定、键盘文本输入、物品渲染未封装**；缩放逻辑层有（`CanvasScrollTransform`）且滚轮已接到它的 `scrollBy`，但键鼠事件之外的输入源（拖拽滚动条、键盘翻页）未接 |
 | 工作 4：注册 `betterquesting`/`bq_standard` 资源域，迁移纹理、声音、语言文件 | **未开始** | `QuestListCanvasModel.DEFAULT_TITLE` 是英文字面量而非 translation key，javadoc 明写「Lang files are not migrated yet」 |
 | 工作 5：不迁 designer、NBT 编辑器、importer、完整 party editor | 符合（范围内） | 这四个都没碰 |
@@ -1056,16 +1057,16 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 
 | plan.md 验收 | 状态 |
 |---|---|
-| 854×480、1280×720 与多个 GUI scale 下可查看、滚动、搜索任务 | **零运行时验证**。坐标契约在逻辑层覆盖了缩放与滚动（`CanvasScrollTransform`），滚动输入已在 §12.10 接到滚轮，搜索过滤在 §12.11 有数据层但**没有键盘输入**；从没在真实分辨率下画过一帧，打开路径（热键 → `QuestListScreenOpener` → `displayGuiScreen`）也未运行 |
+| 854×480、1280×720 与多个 GUI scale 下可查看、滚动、搜索任务 | **部分验证（仅「打开并画出一帧空列表」）**。2026-12-02 在 Windows 真机 854×480（GUI scale 2）+ 单人世界里按 B 打开过一帧（§12.13）；但画面只有「Quest Lines / No quests」，**没有真实任务行、没有滚动、没有搜索输入**，1280×720 与其他 GUI scale、其他分辨率都未试过。逻辑层仍由 `CanvasScrollTransform` + §12.10 滚轮 + §12.11 搜索过滤支撑 |
 | 中英文无关键缺失 key，长文本可换行或滚动 | **未开始**。没有语言文件；`QuestListCanvasModel.MAX_LINE_LENGTH = 96` 是 UTF-16 码元上限而非像素宽度，**不换行、不测量**，溢出靠 clip 兜住 |
 | 服务端状态变化会刷新客户端任务状态 | **未做**。`LoginQuestSnapshot` 是登录时一次性快照；`network/sync` 没有后续 quest 变更推送，`QuestListScreenContent` 也没有订阅任何变更源 |
 | 专用服务器不会加载任何 GUI、GL 或 Minecraft 客户端类 | **纯 JVM 测试覆盖，未做专服 smoke**。`ClientPackageIsolationTest` 锁住非 `client/` 路径不出现客户端类字样，但 `platform/fml/client/` 天然被 `/client/` 子串豁免（§12.2）；`MiteCanvasDrawTarget` 静态引用 `org.lwjgl.opengl.GL11`，**若被任何 common 代码路径触碰会在专服 `NoClassDefFoundError`**。目前没有 common 代码引用它，这一点没有任何测试锁住 |
 
 跨条目的硬缺口（上面表里反复出现的）：
 
-- **零运行时验证**：没跑过 `runClient`，没在 1.6.4-MITE 客户端里加载过任何一个 GUI，没观察过一帧画面。整层的正确性目前只有 JVM 单元测试支撑。
-- **零视觉验证**：scissor 是否真的把字形挡住、裁剪后的填充是否与预期像素一致、缩放下是否有半像素缝、`Gui.drawRect` 结尾 `glDisable(GL_BLEND)` 对后续文本的实际影响——全部未观察（最后一条见 `docs/platform-probes.md`「仍然只能靠运行时确认的」）。
-- **`MiteCanvasDrawTarget` 的 GL 调用从未执行过**：它依赖 `Minecraft.getMinecraft()`、`displayWidth/Height`、`GLAllocation`、`GL11`，这些在 JVM 测试里无法构造；`MiteCanvasScreenTest` 用的是注入的假 target。所以「渲染适配器 → 真实绘制目标 → 屏幕」这条链路的**最后一跳**仍未跑通。
+- **运行时验证：2026-12-02 部分解除**。真机按 B 打开过一帧空任务列表（§12.13，证据等级 A）；容器内用软件 GL + 注入快照画出过一屏演示任务（等级 B）。**仍属未验证**：真实任务行（登录同步当前送来的是空快照）、滚动、搜索输入、其他分辨率/GUI scale、多人/专服。
+- **视觉验证：只在「文字能按坐标画出来」这一层成立**。scissor 是否真的把字形挡住、裁剪后的填充是否与预期像素一致、缩放下是否有半像素缝、`Gui.drawRect` 结尾 `glDisable(GL_BLEND)` 对后续文本的实际影响——全部未观察（最后一条见 `docs/platform-probes.md`「仍然只能靠运行时确认的」）。真机那帧没有填充矩形，所以 `fillRectangle` 在真机上仍是零观察。
+- **`MiteCanvasDrawTarget` 的 GL 调用：已真实执行过（文字）**。真机帧证明 `requireClient()`/`requireFontRenderer()`/`FontRenderer.drawString` 这条链在真实客户端里跑通；但 `fillRectangle`、scissor 深度、状态恢复仍未被单独取证。JVM 测试里它依旧无法构造（`MiteCanvasScreenTest` 用注入的假 target），所以「渲染适配器 → 真实绘制目标 → 屏幕」这条链路只剩「非文字绘制」部分未跑通。
 - **异源审核状态**：§12.1–12.7 的**所有**阶段 5 提交，提交信息里都没有 codex/审核记录——无法从 Git 判断哪些批次过了硬规则第 6 条的异源审核。handoff 原文对 §12.4–12.5 曾写「本批未过异源审核」，对 §12.1–12.3 没有提及。接手时若要补审，用 `codex exec review --base <阶段起点> --title stage5`；**在补审前不要把这批当成审过的**。**§12.8 与 §12.9 是例外**：两批都由 `gemini-4-hydrogen-sonar` 只读审过实际 diff（写稿是 GLM，异源），结论 `VERDICT: PASS`，记录在各自小节里。
 - **与 `plan.md` 对表方法**：本表是按 `plan.md` 条目逐条打勾的，不是按提交数推断；以后每批收尾时更新本表，而不是只改 §12.x 的叙述。
 
@@ -1116,6 +1117,8 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 
 **证据等级**：JVM 测试只覆盖「选哪个 snapshot / 是否打开 / 打开哪个 Screen / clip 是否与 bounds 一致」；`displayGuiScreen` 的真实跳转、`MiteCanvasDrawTarget` 的 GL 调用仍**没有**在 runClient 中观察过——类 javadoc 已如实写明，不要把它读成「GUI 已能显示」。`openQuestList()` 目前**没有调用方**，plan.md 阶段 5 的「任务书打开热键」仍未做。
 
+> **§12.13 更新（2026-12-02 23:xx）**：本节末的「未验证」已被真机证据改变——`displayGuiScreen` 跳转与文字绘制在 Windows 真机上真实发生过（证据等级 A，见 §12.13）；「`openQuestList()` 没有调用方」也已由 §12.9 的热键补上。本段保留为 `7adcc0f` 当时的真实状态。
+
 **异源审核**：写稿 = opencode/GLM 5.4，审稿 = `gemini-4-hydrogen-sonar`（只读，实际 diff 全文经本机 Agent2API 网关送审）。第一轮 `VERDICT: PASS` 但指出 `screens.create(...)` 返回 null 会变成 `displayGuiScreen(null)`（关闭当前界面）却仍返回 true 的 fail-closed 漏洞；本批内已修并加测试锁定，第二轮复审 `VERDICT: PASS`，无阻塞问题。审核输出首轮因 `max_tokens=4000` 被截断（`finish_reason=length`），未把截断的结论当通过，扩到 8000 重跑取到完整 verdict。
 
 ### 12.9 ManyLib 打开热键（`cefefae`）
@@ -1133,6 +1136,8 @@ plan.md 阶段 5 工作 2e「任务书打开热键」的最小实现：默认 `B
 **专服隔离**：两个新类都在 `platform/fml/client/`，唯一触达路径是 `fml.mod.json` 的 `"client"` entrypoint；common 代码零引用。`ClientPackageIsolationTest` 的 `/client/` 子串豁免照旧（§12.2 的弱点仍在），所以这里靠的是 entrypoint 的 side 语义，不是那个测试。
 
 **证据等级**：JVM 测试只覆盖「注册了什么、回调决策、是否绑定到 keybind」；**没有跑过游戏**，`B` 键在真实客户端里能否打开屏幕、ManyLib 配置页是否真的显示这一项，均未观察。类 javadoc 已如实写明。
+
+> **§12.13 更新（2026-12-02 23:xx）**：`B` 键已在 Windows 真机 + 单人世界里真人按下并成功打开任务列表（证据等级 A）；ManyLib 配置页是否显示这一项仍未观察。
 
 **异源审核**：写稿 = opencode/GLM 5.4，审稿 = `gemini-4-hydrogen-sonar`（只读，实际 diff 全文）。两轮均 `VERDICT: PASS`，无阻塞问题；第一轮的非阻塞建议（测试没证明回调真的绑上 keybind）已用公开 getter 补测锁定，并用反转法确认删掉 `setCallback` 后恰好该测试失败。
 
@@ -1198,4 +1203,108 @@ plan.md 阶段 5 验收里「可搜索」的**数据层**（`9f1e83e`）：一�
 - 审核（真实执行）：写稿 opencode/GLM 5.4，`gemini-4-hydrogen-sonar` 只读审实际 diff 两轮，均 `VERDICT: PASS`；第一轮的非阻断意见（漏锁视口参数、注释可绕过）已按最小改法修掉，第二轮确认。
 - **未验证**：`displayGuiScreen` 真实跳转、`MiteCanvasDrawTarget` 的 GL 调用、热键在真实客户端按键——都还没在 `runClient` 里出现过。§12.6 里「跑一次 runClient」仍是阶段 5 最紧的缺口。
 
+> **§12.13 更新（2026-12-02 23:xx）**：本条「未验证」已被真机证据覆盖（`displayGuiScreen` 跳转 + 文字绘制 + 真人按 B，证据等级 A）。但仍不要读成「GUI 已好用」：真机只画过空列表的一帧，面板背景/边框与真实任务行都还没有。
+
 **第二轮审核留下的已知残余风险**（低，未处理）：块注释内单独成一行的 `client::displayGuiScreen`（无 `*` 前缀）仍能让逐行匹配通过；`openerWiresQuestListContentThroughTheCanvasScreenFactory` 里另外 4 条是子串匹配，理论上可被注释绕过。进一步收紧（正则剥离注释）会误伤字符串字面量，收益不抵成本。**另有两个同类上游缺口**（第二轮审核提出，属后续独立小批次）：`BetterQuestingClientMod` 向 ManyLib 注册 `QuestListHotkeys::register` 没有测试；`QuestListHotkeysTest` 只断言回调非空，没锁住绑定的目标是 `QuestListScreenOpener::openQuestList`。
+
+### 12.13 运行时证据与 2026-12-02 的基线快照（`33e1ae5`）
+
+本节把「阶段 5 到底验证到哪一步」固化成可复现的基线。**本节不含代码改动**，只记录已提交的事实；数字全部在快照提交上重新测过，不引用旧基线。
+
+写作时的现场：同一工作区正被另一批次连续提交（`0cb70d7` 面板居中、`33e1ae5` 面板背景/边框），两次提交都落在本轮真机取证之后。所以本节**不在工作区跑测试**，而是按提交 `git archive` 到仓库外再测——否则测到的是「某次提交 + 当时未提交改动」的混合状态，数字无法对应任何提交。
+
+#### 12.13.1 基线（可复现）
+
+| 项 | 值 |
+|---|---|
+| 快照提交 | `33e1ae5`（`feat(gui): 任务列表面板加实底背景与边框`），2026-12-02 23:07 |
+| 测试基线 | **1471 tests / 0 failures / 0 errors / 0 skipped**，126 个测试类（2026-12-02 23:11 实测） |
+| 主源码 / 测试源码 | 233 / 132 个 `.java`（按提交内容计数） |
+| 远端 | 写作时 `origin/main == 33e1ae5`；本地只领先本条 docs 提交，push 后回读一致 |
+| 测试数演进 | `1451 → 1453`（`4cf7f97` 打开路径接线锁 +2）→ `1464`（`0cb70d7` 面板居中 bounds +11）→ `1471`（`33e1ae5` 面板背景/边框 +7） |
+
+为什么用隔离副本：工作区在写作期间被另一个批次连续提交，直接 `./gradlew test` 可能测到「某次提交 + 当时未提交改动」的混合状态。做法是 `git archive <commit>` 到仓库外的空目录再跑全量，然后从 `build/test-results/test/*.xml` 逐文件求和 `tests/failures/errors/skipped`：
+
+```sh
+git archive 33e1ae5 | tar -x -C /tmp/bqmite-baseline-33e1ae5
+cd /tmp/bqmite-baseline-33e1ae5
+JAVA_HOME=~/.local/opt/jdk-17.0.21.1+2 PATH=$JAVA_HOME/bin:$PATH \
+  bash ./gradlew --no-daemon test --rerun-tasks --console=plain   # BUILD SUCCESSFUL in 38s
+python3 - <<'PY'
+import glob, xml.etree.ElementTree as ET
+tot = [0, 0, 0, 0]
+for f in glob.glob('build/test-results/test/*.xml'):
+    r = ET.parse(f).getroot()
+    for i, k in enumerate(('tests', 'failures', 'errors', 'skipped')):
+        tot[i] += int(r.get(k, 0))
+print(len(glob.glob('build/test-results/test/*.xml')), tot)   # 126 [1471, 0, 0, 0]
+PY
+```
+
+#### 12.13.2 `displayGuiScreen` 接线状态与面板几何
+
+- **唯一显示入口**仍是 `QuestListScreenOpener.openQuestList()`（`src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/QuestListScreenOpener.java:127-137`）：`ClientQuestState.INSTANCE::current` → `scaledBounds(client)` → `MiteCanvasScreen::new` → `client::displayGuiScreen` 四个生产实参。`4cf7f97` 的源码级锁（`QuestListScreenWiringTest`）仍有效：删掉任一条实参都会 FAILED（三次反转当时都真实执行过）。
+- **面板几何已改**（`0cb70d7`）：`scaledBounds` 原来是整屏 `new CanvasRect(0, 0, width, height)`，现在委托 `panelBounds(w, h)`——`margin = max(6, min(w, h) / 8)`、四边等距、宽高被边距吃光时返回 `null`（沿用原有 fail-closed，不臆造矩形）。新增 `QuestListScreenPanelBoundsTest`（+11，基线 1453 → 1464）。该提交信息记录 `gemini-4-hydrogen-sonar` 只读审两轮 PASS；**我复核的是「代码内容与测试数一致、全量全绿」，没有逐条复核那轮的审核意见**。
+- **真机两帧早于 `0cb70d7`**（截图入库 22:34，提交 23:03），所以画面里文字仍从屏幕左上角起画；**「居中带边距之后」的画面还没有人看过**。
+- **面板底色与边框已提交**（`33e1ae5`，晚于真机两帧）：新增纯逻辑 `CanvasPanelChrome.frame(rect)`——1 条全幅背景 `0xE0101010` + 4 条 1 单位边框 `0xFF3C3C3C`（上/下/左/右），null 或非正尺寸返回空列表；`MiteCanvasScreen.drawScreen` 用 controller 已发布的 clip 作为面板矩形，先把 chrome 直发到本屏 `CanvasDrawTarget`，再 `super.drawScreen` 委托内容（detached 控制器不画 chrome）。**该批次没有改 `CanvasRenderAdapter` 的选择/裁剪契约**，JVM 测试 1464 → 1471（+7）；真机画面未复验。
+
+#### 12.13.3 runClient 可启动性与所需前置（三种环境，结论不同）
+
+| 环境 | 结论 | 前置 / 依据 |
+|---|---|---|
+| 本机载体 Linux **aarch64 原生** | **不可启动** | LWJGL 2.9.0 的 `natives-linux` 只有 i386（`ELFCLASS32`）与 x86-64（`e_machine=0x3e`）本地库，客户端在 `org.lwjgl.Sys.<clinit>` 抛 `UnsatisfiedLinkError`。`./gradlew runClient` 仍以 `BUILD SUCCESSFUL` / exit 0 结束——**退出码是假阳性**，判据要看 `run/logs/latest.log`。证据 `docs/evidence/runclient-2026-12-02/00-native-aarch64-lwjgl32-failure.log` |
+| Linux **x86_64 容器**（qemu binfmt / `--platform linux/amd64` + Xvfb + Mesa llvmpipe） | **可启动、可出帧** | 两个必需 workaround（都实测过）：① LWJGL 2.9.0 在该环境里选了 **32 位** `liblwjgl.so`，须把 64 位 natives 覆盖成 32 位文件名并用 `java.library.path` / `org.lwjgl.librarypath` 指过去；② 资产目录里 1120 个 macOS `._*` 文件（父批次实测计数）会让 `SoundPool.addSound` 抛 `StringIndexOutOfBoundsException`，须用跳过点号文件的干净 assets 镜像。§9 里「装 Xvfb 也没用」只对**原生 aarch64** 成立 |
+| **Windows + 真实 GPU**（RTX 5080） | **可启动、可出帧、按 `B` 能打开任务列表** | 主人手动跑开发客户端 → 单人世界 → 按 `B`；2026-12-02 22:3x。**这是目前唯一拿到「热键 → 打开 → 画出一帧」的证据环境** |
+
+容器路线拿不到「进世界按 B」的证据：注入的 X11 鼠标/键盘事件（XTEST、XSendEvent，有/无 openbox，焦点确认在游戏窗口）全部不被客户端处理，点击后画面仍是标题画面（`02-after-singleplayer-click.png` 是阴性对照）。要么有真实输入源，要么上真机。
+
+#### 12.13.4 单帧画面证据（路径 / 等级 / 能证明什么）
+
+下表的文件都在 `docs/evidence/runclient-2026-12-02/` 下（`git ls-files docs/evidence` 可核）。
+
+| 文件 | 尺寸 · md5 | 证据等级 | 能证明 / 不能证明 |
+|---|---|---|---|
+| `03-ingame-b-press1-win5080.png` | 854×480 · `71839cdb377cc8cb53c69cd1be040cdb` | **A：真机游戏内**（真实 GPU、真实单人世界、真人按键、生产代码路径，**无取证 harness**） | 证明 `B` → ManyLib 热键 → `openQuestList()` → `MiteCanvasScreen` → `MiteCanvasDrawTarget` 全链路成立，画面是任务列表标题「Quest Lines」+ 空列表文案「No quests」。**不能**证明真实任务行、滚动、搜索、多人 |
+| `04-ingame-b-press2-win5080.png` | 854×480 · `9fbca1be37bd736a05945230c9697c7b` | 同上（第二次按下、不同帧） | 第二帧内容与第一帧不同（世界/光影变化），说明是实时渲染而非静态图 |
+| `05-container-questlist-injected-snapshot.png` | 640×360 · `3a68d514ca793749f50a3bd8a5d092f5` | **B：软件 GL + 注入快照**（Xvfb + llvmpipe；`-Dbq.evidence.demoQuestList=1` 注入演示快照，`-Dbq.evidence.autoOpen=1` 的 mixin 调**生产入口**） | 证明渲染路径在非真机上也能画出 3 条演示任务。**不能**证明登录同步真的送来快照，**不能**证明按键分发。provenance 见同目录 `05-container-evidence-harness.diff`（该 harness 只存在于 `/tmp` 取证副本，从未进仓库） |
+| `01-title-screen-real-frame.png` | 854×480 · `74fd66b7bf00696731863832645283dd` | B：软件 GL，仅标题画面 | 客户端能真实出帧、资源加载完成；与任务列表无关 |
+| `02-after-singleplayer-click.png` | 854×480 · `9680cd202fd9da522f8b8b7d66476633` | 阴性对照 | 容器里注入的点击不被处理，点击后仍是标题画面 |
+
+**对真机证据做了独立像素核对**，不只依赖目视转述：854×480 下 GUI scale = 2，白色标题实测落在像素 `x=12..125, y=12..25`（宽度 113 px ≈ Minecraft 字体「Quest Lines」11 字符 × 6 px × 2），其下方 `y=40..53, x=12..109` 是 `0xFF808080` 的「No quests」（97 px ≈ 9 字符 × 6 px × 2）。坐标与「bounds 原点 (0,0) + `PADDING=6`，×GUI scale 2」的几何完全吻合——既证明这两行确实是本项目的 canvas 文本，也证明该帧用的是**整屏原点**那版 bounds（`0cb70d7` 之前）。
+
+**真机帧不能证明的（不要读成「GUI 已经好用」）**：
+
+- 空任务列表：**没有任何真实任务行**被画过，也没有画过滚动后的内容；
+- 这两帧里面板没有背景/边框（文字直接压在世界画面上）；`0cb70d7` 的居中与 `33e1ae5` 的背景/边框都在截图之后才提交，**修后的画面未复验**；
+- `fillRectangle` 在真机上仍是零观察：这两帧只画文字，而画矩形的 chrome 是 `33e1ae5` 之后才有的，它的真机表现还没人看过；
+- scissor 是否真的截住字形、alpha 门限、`Gui.drawRect` 结尾 `glDisable(GL_BLEND)` 对后续文本的影响，**都没有逐项观察**；
+- 854×480 之外的尺寸、其他 GUI scale、滚轮、搜索输入，均未在真机上出现。
+
+#### 12.13.5 阶段 5 剩余缺口（按 `plan.md`「阶段 5」顺序，不进入阶段 6-10）
+
+| `plan.md` 条目 | 状态 | 缺口 |
+|---|---|---|
+| 工作 1：保留 canvas/panel/theme 架构 | 部分 | canvas/panel 与坐标契约已落地；**theme/resource registry 未迁**，上游 `GuiColorStatic` 等主题常量一个没搬 |
+| 工作 2a：`GuiScreenCanvas`/scene/transform/rectangle | 逻辑层完成，真机画过一帧 | 无（就本条而言），但只覆盖文字 |
+| 工作 2b：基础 canvas/panel、文本、按钮、滚动条、物品槽 | 文本 + 面板底色/边框（真机未复验） | **按钮、滚动条、物品槽没有命令类型**；`CanvasCommand` 是闭集，加类型要同时改 `CanvasCommandComposition` 与 `PanelRenderProjection` |
+| 工作 2c：theme/resource registry | 未开始 | 同工作 1 |
+| 工作 2d：主页、任务线、任务详情、搜索、书签 | 只读列表可在真机打开（空库）；搜索只有数据层 | **键盘输入未接线**，游戏内输不进查询；任务线/详情/书签均无；真实任务行从未显示 |
+| 工作 2e：任务书打开热键 | **已实现并真机验证** | 其他键位配置、ManyLib 配置页是否显示该项、多人/专服未验证 |
+| 工作 3：Tessellator/GL11/剪裁/字体/tooltip/输入/缩放/纹理封装 | 剪裁、字体、滚轮已封装 | **tooltip、纹理绑定、键盘文本输入、物品渲染未封装**；拖拽滚动条/键盘翻页未接 |
+| 工作 4：注册 `betterquesting`/`bq_standard` 资源域，迁移纹理/声音/语言 | 未开始 | `DEFAULT_TITLE` 是英文字面量，javadoc 明写「Lang files are not migrated yet」 |
+| 工作 5：不迁 designer/NBT 编辑器/importer/party editor | 符合 | 都未碰 |
+| 工作 6：ManyLib 配置页、`openQuests` 组合热键、基础搜索/滚动/文本输入、HUD 通知 | 部分 | 热键、滚轮已接；**搜索无输入**；HUD 通知未做；配置页未验 |
+| 验收：854×480 / 1280×720 / 多 GUI scale 可查看、滚动、搜索 | **部分**：854×480 打开过一帧空列表 | 其他分辨率/scale、滚动、搜索全未验 |
+| 验收：中英文无关键缺失 key、长文本换行或滚动 | 未开始 | 无语言文件；`MAX_LINE_LENGTH = 96` 是码元上限，**不换行、不测量** |
+| 验收：服务端状态变化刷新客户端 | 未做 | `LoginQuestSnapshot` 是登录一次性快照，无后续推送，Screen 未订阅变更源 |
+| 验收：专服不加载任何 GUI/GL/Minecraft 客户端类 | 纯 JVM 锁，无专服 smoke | `platform/fml/client/` 被 `ClientPackageIsolationTest` 的 `/client/` 子串豁免；common 触达 `MiteCanvasDrawTarget` 会在专服 `NoClassDefFoundError`，**无测试锁住** |
+
+跨条目的真实硬缺口，按「下一步最该做」排序：① **真实任务数据从未进过画面**——登录同步链路是通的（`LoginSyncServerWiring` 的 `requiredQuestPayloadSource` → `CommonBootstrap.captureLoginQuestSnapshot`，服务端在玩家登录时发送；单人世界里屏幕能打开，本身就证明客户端收到了一个快照），但那个快照是**空**的，所以只画出 `No quests`；要验证真实列表，需要带任务定义的存档/专服。② 键盘输入未接线，搜索/编辑已就绪但游戏里用不上；③ 专服客户端类隔离无锁；④ 面板视觉（居中 + 背景/边框）代码已提交但**真机零观察**，`fillRectangle` 首次进入真机路径同样未观察。
+
+> 顺手纠正一条上游备注：`t_c8c47166` 的取证备注写过「登录同步的服务端发送端还不存在」，与现场代码不符（`CommonBootstrap.captureLoginQuestSnapshot` 与 `LoginSyncServerWiring` 都已接线并有测试）；当时的 demo harness 只是绕开了「世界没有任务」这一点，不是绕开「没有发送端」。不要引用那句话。
+
+#### 12.13.6 本节证据等级
+
+- 测试（真实执行）：快照 `33e1ae5` 的隔离副本 `test --rerun-tasks` = **1471/0/0/0**，126 类；XML mtime 2026-12-02 23:11。
+- 画面（真实存在、已入库）：A 级两帧 + B 级两帧，md5 见上表；A 级帧的文本位置经像素核对。
+- 未验证（明确列出）：居中 + 背景/边框之后的画面、真实任务行（登录同步送来的是空快照，非空快照从未验证）、滚动、搜索输入、其他分辨率、真机 `fillRectangle`、专服 smoke。
