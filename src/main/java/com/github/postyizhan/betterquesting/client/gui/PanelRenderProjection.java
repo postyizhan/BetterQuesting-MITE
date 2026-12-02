@@ -40,7 +40,10 @@ import java.util.Optional;
  * and moving it would reflow the run instead of trimming it. Rounding may therefore leave an anchor
  * up to half a draw unit outside the clip, on its half-open right or bottom edge. That tolerance is
  * deliberate, and it is the same one {@link CanvasDrawTarget#beginClip} already documents for a
- * glyph run whose anchor is inside the clip: the clip scope, not the anchor, bounds the pixels.</p>
+ * glyph run whose anchor is inside the clip: the clip scope, not the anchor, bounds the pixels. The
+ * wired renderer ({@link CanvasRenderAdapter#onDraw}) therefore dispatches these published commands
+ * verbatim inside one clip scope for this same clip; they must never be re-selected on their resolved
+ * coordinates, which would apply strict anchor containment and drop exactly these edge anchors.</p>
  *
  * <p>A child's {@link Entry#bounds()} is <em>not</em> translated, because a panel's bounds are its
  * transform viewport, which {@link CanvasScrollTransform} already defines in screen coordinates.</p>

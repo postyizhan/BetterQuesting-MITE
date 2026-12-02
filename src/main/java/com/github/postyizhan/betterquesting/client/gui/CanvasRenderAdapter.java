@@ -9,10 +9,24 @@ import java.util.Optional;
  *
  * <p>This is the only place in {@code client/gui} that turns published commands into draw calls, and
  * it is intentionally the thinnest possible layer: it selects nothing of its own and computes no
- * geometry. Command order is the model's own order, and clipping is delegated to
- * {@link CanvasCommandComposition}, so the composition invariants stay stated in exactly one place —
- * positive-area intersection for rectangles, anchor containment for text, half-open right and bottom
- * edges, and a command whose transform arithmetic is invalid excluded rather than escaping.</p>
+ * geometry. Clipping is delegated to {@link CanvasCommandComposition}, so the composition invariants
+ * stay stated in exactly one place — positive-area intersection for rectangles, anchor containment
+ * for text, half-open right and bottom edges, and a command whose transform arithmetic is invalid
+ * excluded rather than escaping.</p>
+ *
+ * <p>There are two entry points, and they deliberately differ in <em>who</em> selected the commands.</p>
+ * <ul>
+ * <li>The raw-model entry ({@link #draw(CanvasModel)} and {@link #draw(CanvasModel, CanvasRect)})
+ * is handed a model in the caller's own coordinate space; selection is this class's job and the
+ * composition does it, in the model's own order.</li>
+ * <li>The projection entry (a wired {@link #onDraw}) reads what a {@link PanelInteractionController}
+ * published. That projection already performed the <em>only</em> selection, in each panel's own
+ * content space, and resolved the survivors to draw coordinates. Those commands are dispatched
+ * verbatim and must <em>not</em> be re-selected here: a re-selection would run strict half-open
+ * anchor containment on resolved coordinates and drop a text anchor that rounding moved up to half
+ * a unit onto the clip's half-open edge, a tolerance the projection publishes on purpose.</li>
+ * </ul>
+ * <p>Command order is always the source's own order.</p>
  *
  * <p>Because the model's own filter selects text by its anchor alone, a glyph run inside the clip can
  * still overflow it. That is why a clipped draw also opens one {@link CanvasDrawTarget#beginClip}
@@ -96,12 +110,7 @@ public final class CanvasRenderAdapter implements CanvasAdapterListener {
             // Nothing survives the clip, so there is no reason to install a scissor for this frame.
             return 0;
         }
-        target.beginClip(clip.x(), clip.y(), clip.width(), clip.height());
-        try {
-            return dispatch(visible);
-        } finally {
-            target.endClip();
-        }
+        return drawWithinClip(visible, clip);
     }
 
     /**
@@ -117,7 +126,27 @@ public final class CanvasRenderAdapter implements CanvasAdapterListener {
             return;
         }
         PanelRenderProjection projection = interactionController.projection();
-        draw(projection.model(), projection.clip().orElse(null));
+        CanvasRect clip = projection.clip().orElse(null);
+        if (clip == null) {
+            return;
+        }
+        // The projection already selected every command in content space and resolved it to draw
+        // coordinates. Re-selecting those resolved coordinates here would drop a text anchor that
+        // rounding moved up to half a unit onto the clip's half-open edge - the tolerance the
+        // projection documents and the clip scope already bounds - so dispatch it verbatim.
+        drawWithinClip(projection.commands(), clip);
+    }
+
+    private int drawWithinClip(List<CanvasCommand> visible, CanvasRect clip) {
+        if (visible.isEmpty()) {
+            return 0;
+        }
+        target.beginClip(clip.x(), clip.y(), clip.width(), clip.height());
+        try {
+            return dispatch(visible);
+        } finally {
+            target.endClip();
+        }
     }
 
     private int dispatch(List<CanvasCommand> commands) {

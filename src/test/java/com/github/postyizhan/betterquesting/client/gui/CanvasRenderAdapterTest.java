@@ -185,6 +185,43 @@ class CanvasRenderAdapterTest {
     }
 
     @Test
+    void dispatchesTheProjectsPublishedCommandsVerbatimAtTheHalfOpenEdge() {
+        CanvasRect bounds = new CanvasRect(0, 0, 100, 80);
+        // (83,66) at scale 1.2 resolves to (99.6,79.2): inside the half-open clip when selected in
+        // content space, but it rounds to (100,79) and x=100 is the first column outside the clip.
+        // The projection publishes it deliberately; the wired adapter must draw exactly that.
+        CanvasTextCommand edgeText = new CanvasTextCommand(83, 66, "edge", WHITE);
+        CanvasScrollTransform zoomed = CanvasScrollTransform.of(bounds, 200, 200, 1.2);
+        PanelLayoutSnapshot layout = PanelLayoutSnapshot.builder(bounds)
+            .addChild("zoomed", bounds, CanvasModel.of(List.of(edgeText)), zoomed)
+            .build();
+        PanelInteractionController controller = new PanelInteractionController(
+            new PanelInteractionState(
+                new PanelFocusModel(layout, List.of("zoomed")),
+                PanelHistorySnapshotAdapter.from(PanelHistoryModel.of(4).push("home"))));
+        RecordingCanvasDrawTarget target = new RecordingCanvasDrawTarget();
+        CanvasRenderAdapter renderer = new CanvasRenderAdapter(target, controller);
+        ProbeScreen screen = new ProbeScreen(CanvasModel.empty(), controller, renderer);
+
+        screen.resize(100, 80).initGui();
+        renderer.onDraw(CanvasModel.empty(), 0, 0, 0.0F);
+
+        assertEquals(List.of(new CanvasTextCommand(100, 79, "edge", WHITE)),
+            controller.projection().commands());
+        assertEquals(List.of(
+            "clip:0,0,100,80",
+            "text:100,79,'edge',#FFFFFFFF",
+            "endClip"), target.events());
+
+        // The raw-model entry still applies anchor containment: a resolved-space model handed to it
+        // is filtered exactly as before, so the two paths stay deliberately distinct.
+        RecordingCanvasDrawTarget rawTarget = new RecordingCanvasDrawTarget();
+        assertEquals(0, new CanvasRenderAdapter(rawTarget).draw(
+            CanvasModel.of(List.of(new CanvasTextCommand(100, 79, "edge", WHITE))), bounds));
+        assertEquals(List.of(), rawTarget.events());
+    }
+
+    @Test
     void theDrawSeamKeepsNoPlatformRenderingDependency() throws IOException {
         List<String> forbidden = List.of(
             "net." + "minecraft", "org." + "lwjgl", "GL" + "11", "Tessellator", "Font" + "Renderer");
