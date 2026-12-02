@@ -1,0 +1,173 @@
+diff --git a/src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/BetterQuestingClientMod.java b/src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/BetterQuestingClientMod.java
+index 84f3f29..63a22dd 100644
+--- a/src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/BetterQuestingClientMod.java
++++ b/src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/BetterQuestingClientMod.java
+@@ -16,5 +16,7 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
+     @Override
+     public void onInitializeClient() {
+         InitializationHandler.getInstance().registerInitializationHandler(QuestListHotkeys::register);
++        // EVIDENCE-ONLY line, present only in the throwaway /tmp screenshot copy.
++        EvidenceQuestSnapshotHarness.startIfRequested();
+     }
+ }
+diff --git a/src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/EvidenceQuestSnapshotHarness.java b/src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/EvidenceQuestSnapshotHarness.java
+new file mode 100644
+index 0000000..7565cc6
+--- /dev/null
++++ b/src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/EvidenceQuestSnapshotHarness.java
+@@ -0,0 +1,90 @@
++package com.github.postyizhan.betterquesting.platform.fml.client;
++
++import com.github.postyizhan.betterquesting.api.enums.EnumLogic;
++import com.github.postyizhan.betterquesting.api.enums.EnumQuestVisibility;
++import com.github.postyizhan.betterquesting.client.state.ClientQuestState;
++import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
++import java.util.List;
++import java.util.UUID;
++
++/**
++ * EVIDENCE-ONLY harness. Lives only in the throwaway screenshot copy under /tmp, never committed.
++ *
++ * <p>Why: the login bulk-sync sender does not exist on the server side yet, so a singleplayer world
++ * never publishes a {@code LoginQuestSnapshot}; without one the hotkey declines to open the screen
++ * and no screenshot is possible. With {@code -Dbq.evidence.demoQuestList=1} this harness publishes a
++ * fixed demo snapshot so the real rendering path (hotkey -> opener -> MiteCanvasScreen ->
++ * MiteCanvasDrawTarget -> platform GL) can be exercised.</p>
++ *
++ * <p>Evidence boundary: proves the rendering path draws the list; it does NOT prove that the
++ * production login sync delivers a snapshot.</p>
++ */
++final class EvidenceQuestSnapshotHarness {
++    private EvidenceQuestSnapshotHarness() {
++    }
++
++    static void startIfRequested() {
++        if (System.getProperty("bq.evidence.demoQuestList") == null) {
++            return;
++        }
++        Thread thread = new Thread(EvidenceQuestSnapshotHarness::publishLoop, "bq-evidence-snapshot");
++        thread.setDaemon(true);
++        thread.start();
++        System.out.println("[bq-evidence] harness started");
++    }
++
++    private static void publishLoop() {
++        while (true) {
++            try {
++                Thread.sleep(500L);
++                if (ClientQuestState.INSTANCE.current().isPresent()) {
++                    continue;
++                }
++                ClientQuestState.INSTANCE.openConnectionLease().publish(demoSnapshot());
++                System.out.println("[bq-evidence] demo quest snapshot published");
++            } catch (InterruptedException interrupted) {
++                Thread.currentThread().interrupt();
++                return;
++            } catch (Throwable failure) {
++                System.out.println("[bq-evidence] publish failed: " + failure);
++                try {
++                    Thread.sleep(2000L);
++                } catch (InterruptedException interrupted) {
++                    Thread.currentThread().interrupt();
++                    return;
++                }
++            }
++        }
++    }
++
++    private static LoginQuestSnapshot demoSnapshot() {
++        return new LoginQuestSnapshot(List.of(
++            quest("1f0a2c3d-0000-4000-8000-000000000001", "MITE 起点",
++                "证据演示任务：证明只读任务列表在真实客户端里渲染。", true),
++            quest("1f0a2c3d-0000-4000-8000-000000000002", "Stone Age",
++                "Gather wood, craft a workbench, survive the first night.", false),
++            quest("1f0a2c3d-0000-4000-8000-000000000003", "Iron Tools",
++                "Smelt iron and upgrade the tool set.", false)));
++    }
++
++    private static LoginQuestSnapshot.Quest quest(String uuid, String name, String description, boolean main) {
++        return new LoginQuestSnapshot.Quest(
++            UUID.fromString(uuid),
++            name,
++            description,
++            EnumQuestVisibility.NORMAL,
++            EnumLogic.AND,
++            EnumLogic.AND,
++            0,
++            false,
++            false,
++            false,
++            false,
++            main,
++            false,
++            false,
++            false,
++            true,
++            List.of());
++    }
++}
+diff --git a/src/main/java/com/github/postyizhan/betterquesting/platform/fml/mixin/client/GuiMainMenuEvidenceMixin.java b/src/main/java/com/github/postyizhan/betterquesting/platform/fml/mixin/client/GuiMainMenuEvidenceMixin.java
+new file mode 100644
+index 0000000..23db2c6
+--- /dev/null
++++ b/src/main/java/com/github/postyizhan/betterquesting/platform/fml/mixin/client/GuiMainMenuEvidenceMixin.java
+@@ -0,0 +1,45 @@
++package com.github.postyizhan.betterquesting.platform.fml.mixin.client;
++
++import com.github.postyizhan.betterquesting.platform.fml.client.QuestListScreenOpener;
++import net.minecraft.GuiMainMenu;
++import net.minecraft.Minecraft;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++
++/**
++ * EVIDENCE-ONLY mixin. Exists only in the throwaway screenshot copy under /tmp, never committed.
++ *
++ * <p>The container's Xvfb gives the client a window that LWJGL treats as unfocused, so synthetic
++ * key/mouse events are dropped and the "press B" route cannot be automated. With
++ * {@code -Dbq.evidence.autoOpen=1} this mixin calls the production entry point
++ * {@link QuestListScreenOpener#openQuestList()} from the render thread (the same thread the hotkey
++ * callback runs on) after the main menu has drawn a few frames.</p>
++ *
++ * <p>Evidence boundary: the screen is opened through the production opener and rendered by the real
++ * platform path; the keybinding dispatch itself is not exercised by this harness.</p>
++ */
++@Mixin(GuiMainMenu.class)
++public abstract class GuiMainMenuEvidenceMixin {
++    private static int betterquesting$frames;
++
++    @Inject(method = "drawScreen(IIF)V", at = @At("TAIL"))
++    private void betterquesting$openQuestListForEvidence(int mouseX, int mouseY, float partialTicks,
++                                                         CallbackInfo ci) {
++        if (System.getProperty("bq.evidence.autoOpen") == null) {
++            return;
++        }
++        if (++betterquesting$frames < 30) {
++            return;
++        }
++        Minecraft client = Minecraft.getMinecraft();
++        if (client == null || !(client.currentScreen instanceof GuiMainMenu)) {
++            return;
++        }
++        System.out.println("[bq-evidence] autoOpen: calling QuestListScreenOpener.openQuestList()");
++        boolean opened = QuestListScreenOpener.openQuestList();
++        System.out.println("[bq-evidence] autoOpen result=" + opened
++            + " screen=" + (client.currentScreen == null ? "null" : client.currentScreen.getClass().getName()));
++    }
++}
+diff --git a/src/main/resources/betterquesting.mixins.json b/src/main/resources/betterquesting.mixins.json
+index 141344d..fcb49e4 100644
+--- a/src/main/resources/betterquesting.mixins.json
++++ b/src/main/resources/betterquesting.mixins.json
+@@ -10,7 +10,8 @@
+   ],
+   "client": [
+     "FontRendererMixin",
+-    "client.NetClientHandlerLoginSyncMixin"
++    "client.NetClientHandlerLoginSyncMixin",
++    "client.GuiMainMenuEvidenceMixin"
+   ],
+   "injectors": {
+     "defaultRequire": 1
