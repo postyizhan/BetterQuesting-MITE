@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.questing;
 
+import com.github.postyizhan.betterquesting.api.enums.EnumQuestState;
 import com.github.postyizhan.betterquesting.api.enums.EnumLogic;
 import com.github.postyizhan.betterquesting.api.enums.EnumQuestVisibility;
 import com.github.postyizhan.betterquesting.api.properties.IPropertyType;
@@ -299,6 +300,57 @@ public class QuestInstance implements IQuest {
     @Override
     public IDatabaseNBT<ITask, NBTTagList, NBTTagList> getTasks() {
         return tasks;
+    }
+
+    /**
+     * Whether the basic claim precondition holds for one player, following upstream
+     * {@code betterquesting.questing.QuestInstance.canClaimBasically(EntityPlayer)} (QuestInstance.java:235-240):
+     * the player must have a completion entry that is not yet claimed, and the quest must not be submittable.
+     * <p>
+     * Because {@link #hasClaimed(UUID)} is {@code true} whenever the quest has no rewards, this method is
+     * always {@code false} for a reward-less quest.
+     */
+    public boolean canClaimBasically(UUID uuid) {
+        NBTTagCompound entry = getCompletionInfo(uuid);
+        return entry != null && !hasClaimed(uuid) && !canSubmit(uuid);
+    }
+
+    /**
+     * Resolves the display state of this quest for one player, following upstream
+     * {@code betterquesting.questing.QuestInstance.getState(EntityPlayer)} (QuestInstance.java:401-415) with the
+     * prerequisite completion lookup injected by the caller (see {@link #isUnlocked(UUID, Predicate)}).
+     * <ol>
+     *     <li>Complete and {@link #canClaimBasically(UUID)}: {@link EnumQuestState#UNCLAIMED}.</li>
+     *     <li>Complete, {@code REPEAT_TIME > -1} and not claimed: {@link EnumQuestState#REPEATABLE}.</li>
+     *     <li>Otherwise complete: {@link EnumQuestState#COMPLETED}.</li>
+     *     <li>Not complete but unlocked: {@link EnumQuestState#UNLOCKED}; else {@link EnumQuestState#LOCKED}.</li>
+     * </ol>
+     * A quest without rewards never reports {@code UNCLAIMED} or {@code REPEATABLE}: {@link #hasClaimed(UUID)}
+     * is {@code true} there, so a completed reward-less quest is always {@code COMPLETED}.
+     * A {@code null} {@code uuid} is never complete ({@code canSubmit(null)} is {@code false}, and
+     * {@link #isComplete(UUID)} only consults the completion map), so it resolves to {@code UNLOCKED} or
+     * {@code LOCKED} depending on the prerequisites.
+     * <p>
+     * The predicate is only consulted on the "not complete" branch, but {@link #isUnlocked(UUID, Predicate)}
+     * null-checks it before its empty-prerequisites early return, so a {@code null} predicate is rejected for
+     * every incomplete quest, even one without prerequisites. A completed quest never looks at the predicate.
+     *
+     * @param uuid the player to resolve the state for
+     * @param otherQuestComplete answers whether a given quest ID is complete; must not be {@code null} unless
+     *        the quest is already complete for {@code uuid}
+     * @return the state of this quest for the player
+     * @throws IllegalArgumentException if {@code otherQuestComplete} is {@code null} and the quest is not
+     *        complete for {@code uuid} (see {@link #isUnlocked(UUID, Predicate)})
+     */
+    public EnumQuestState getState(UUID uuid, Predicate<UUID> otherQuestComplete) {
+        if (isComplete(uuid)) {
+            if (canClaimBasically(uuid)) return EnumQuestState.UNCLAIMED;
+            if (qInfo.getProperty(NativeProps.REPEAT_TIME) > -1 && !hasClaimed(uuid)) return EnumQuestState.REPEATABLE;
+            return EnumQuestState.COMPLETED;
+        } else if (isUnlocked(uuid, otherQuestComplete)) {
+            return EnumQuestState.UNLOCKED;
+        }
+        return EnumQuestState.LOCKED;
     }
 
     @Override
