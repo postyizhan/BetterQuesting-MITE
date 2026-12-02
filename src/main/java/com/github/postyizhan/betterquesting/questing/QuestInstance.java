@@ -7,6 +7,7 @@ import com.github.postyizhan.betterquesting.api.properties.IPropertyType;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuest;
 import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
+import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.api.questing.tasks.ITask;
 import com.github.postyizhan.betterquesting.api.storage.DBEntry;
 import com.github.postyizhan.betterquesting.api.storage.IDatabaseNBT;
@@ -465,6 +466,69 @@ public class QuestInstance implements IQuest {
     public boolean canClaimBasically(UUID uuid) {
         NBTTagCompound entry = getCompletionInfo(uuid);
         return entry != null && !hasClaimed(uuid) && !canSubmit(uuid);
+    }
+
+    /**
+     * Whether the player may claim every reward of this quest, following upstream
+     * {@code betterquesting.questing.QuestInstance.canClaim(EntityPlayer, boolean)} (QuestInstance.java:243-253)
+     * with a UUID instead of a player and without the {@code forceChoice} / {@code RewardChoice} branch: the
+     * basic claim precondition ({@link #canClaimBasically(UUID)}) must hold and every stored reward must
+     * answer {@link IReward#canClaim(UUID)} with {@code true}.
+     * <p>
+     * A quest without rewards is never claimable through this method: {@link #hasClaimed(UUID)} is {@code true}
+     * there, so {@code canClaimBasically} is {@code false} and the result is {@code false}, exactly as upstream.
+     * A {@code null} reward entry is skipped (upstream would throw here).
+     *
+     * @param playerId the player to check, may be {@code null}
+     * @return whether all rewards may be claimed by the player right now
+     */
+    public boolean canClaimAll(UUID playerId) {
+        if (!canClaimBasically(playerId)) return false;
+        for (DBEntry<IReward> entry : rewards.getEntries()) {
+            IReward reward = entry.getValue();
+            if (reward != null && !reward.canClaim(playerId)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Hands out every reward of this quest to the player and marks the quest as claimed, the claim-side
+     * counterpart of upstream {@code betterquesting.questing.QuestInstance.claimReward(EntityPlayer, boolean)}
+     * (QuestInstance.java:256-293) with a UUID instead of a player, without {@code forceChoice}, party
+     * ({@code syncQuestRewards}) expansion and quest-cache dirtying, and with a per-reward result.
+     * <ol>
+     *     <li>{@code playerId == null} or {@code target == null} returns {@code false} and grants nothing.</li>
+     *     <li>{@link #canClaimAll(UUID)} being {@code false} returns {@code false} <em>before</em> anything is
+     *     handed out: no reward's {@code claim} is called at all.</li>
+     *     <li>Otherwise every stored reward's {@link IReward#claim(UUID, RewardClaimTarget)} is called once, in
+     *     storage order. A {@code false} result is recorded but does <em>not</em> stop the loop, matching upstream,
+     *     which neither checks the results nor rolls anything back. {@code null} entries are skipped.</li>
+     *     <li>The quest is only marked claimed ({@link #setClaimed(UUID, long)} with
+     *     {@link RewardClaimTarget#nowMillis()}) when every reward reported success; that is also the only case
+     *     returning {@code true}.</li>
+     * </ol>
+     * <b>Risk:</b> on a partial failure the quest is <em>not</em> marked claimed, so the player sees the quest as
+     * unclaimed and may retry, yet the rewards that already succeeded are not rolled back and will be handed out
+     * again on that retry. Callers that cannot tolerate this must pre-validate the payout or handle the failure
+     * themselves.
+     *
+     * @param playerId the claiming player, must not be {@code null}
+     * @param target the player-side capabilities used for the payout, must not be {@code null}
+     * @return {@code true} only when every reward was handed out in full and the quest is now claimed
+     */
+    public boolean claimRewards(UUID playerId, RewardClaimTarget target) {
+        if (playerId == null || target == null) return false;
+        if (!canClaimAll(playerId)) return false;
+
+        boolean allClaimed = true;
+        for (DBEntry<IReward> entry : rewards.getEntries()) {
+            IReward reward = entry.getValue();
+            if (reward != null && !reward.claim(playerId, target)) allClaimed = false;
+        }
+
+        if (!allClaimed) return false;
+        setClaimed(playerId, target.nowMillis());
+        return true;
     }
 
     /**
