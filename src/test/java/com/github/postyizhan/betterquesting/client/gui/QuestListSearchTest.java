@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.client.gui;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -69,6 +70,150 @@ class QuestListSearchTest {
         assertTrue(search.query().length() <= QuestListSearch.MAX_QUERY_LENGTH);
         assertTrue(search.length() <= QuestListSearch.MAX_QUERY_LENGTH);
         assertTrue(search.matches(quest(FIRST, "İ".repeat(64), "unrelated")));
+    }
+
+    @Test
+    void appendedBuildsTheQueryInOrder() {
+        QuestListSearch search = QuestListSearch.empty().appended('a').appended('b').appended('c');
+
+        assertEquals("abc", search.query());
+        assertEquals(3, search.length());
+        assertEquals(QuestListSearch.of("abc"), search);
+    }
+
+    @Test
+    void appendedLowercasesTheTypedCharacter() {
+        QuestListSearch search = QuestListSearch.empty().appended('A');
+
+        assertEquals("a", search.query());
+        assertEquals(QuestListSearch.of("a"), search);
+    }
+
+    @Test
+    void appendedIgnoresControlCharacters() {
+        QuestListSearch empty = QuestListSearch.empty();
+        QuestListSearch search = QuestListSearch.of("key");
+
+        assertSame(empty, empty.appended('\n'));
+        assertSame(empty, empty.appended('\t'));
+        assertSame(empty, empty.appended('\u0000'));
+        assertSame(search, search.appended('\n'));
+        assertSame(search, search.appended('\t'));
+        assertSame(search, search.appended('\u0000'));
+        assertEquals("key", search.query());
+        assertEquals(3, search.length());
+    }
+
+    @Test
+    void appendedIgnoresLoneSurrogates() {
+        QuestListSearch search = QuestListSearch.of("key");
+
+        assertSame(search, search.appended('\uD83D'));
+        assertSame(search, search.appended('\uDE00'));
+        assertEquals("key", search.query());
+        assertEquals(3, search.length());
+    }
+
+    @Test
+    void appendedKeepsTheLengthBound() {
+        QuestListSearch full = QuestListSearch.of("a".repeat(QuestListSearch.MAX_QUERY_LENGTH));
+
+        QuestListSearch appended = full.appended('b');
+
+        assertEquals(QuestListSearch.MAX_QUERY_LENGTH, appended.length());
+        assertSame(full, appended);
+        assertEquals("a".repeat(QuestListSearch.MAX_QUERY_LENGTH), appended.query());
+    }
+
+    @Test
+    void appendedDoesNotSplitATrailingSurrogatePair() {
+        String straddling = "x".repeat(QuestListSearch.MAX_QUERY_LENGTH - 2) + "😀";
+        QuestListSearch full = QuestListSearch.of(straddling);
+        assertEquals(QuestListSearch.MAX_QUERY_LENGTH, full.length());
+
+        QuestListSearch appended = full.appended('y');
+
+        assertEquals(QuestListSearch.MAX_QUERY_LENGTH, appended.length());
+        assertSame(full, appended);
+        assertEquals(straddling, appended.query());
+        assertTrue(hasNoLoneSurrogate(appended.query()));
+    }
+
+    @Test
+    void appendedKeepsInternalSpaces() {
+        QuestListSearch search = QuestListSearch.of("a b").appended('c');
+
+        assertEquals("a bc", search.query());
+        assertEquals(4, search.length());
+    }
+
+    @Test
+    void appendedWhitespaceOnlyStaysEmpty() {
+        QuestListSearch blank = QuestListSearch.empty().appended(' ');
+
+        assertTrue(blank.isEmpty());
+        assertSame(QuestListSearch.empty(), blank);
+
+        QuestListSearch trailing = QuestListSearch.of("a").appended(' ');
+
+        assertEquals("a ", trailing.query());
+        assertEquals(2, trailing.length());
+        assertFalse(trailing.isEmpty());
+    }
+
+    @Test
+    void withoutLastCharacterRemovesOneCodePoint() {
+        QuestListSearch search = QuestListSearch.of("abc");
+
+        QuestListSearch shortened = search.withoutLastCharacter();
+
+        assertEquals("ab", shortened.query());
+        assertEquals(2, shortened.length());
+        assertEquals(QuestListSearch.of("ab"), shortened);
+        assertEquals("abc", search.query());
+    }
+
+    @Test
+    void withoutLastCharacterRemovesAWholeSurrogatePair() {
+        QuestListSearch search = QuestListSearch.of("a😀");
+
+        assertEquals(3, search.length());
+        QuestListSearch shortened = search.withoutLastCharacter();
+
+        assertEquals("a", shortened.query());
+        assertEquals(1, shortened.length());
+        assertTrue(hasNoLoneSurrogate(shortened.query()));
+    }
+
+    @Test
+    void withoutLastCharacterOnEmptyStaysEmpty() {
+        QuestListSearch shortened = QuestListSearch.empty().withoutLastCharacter();
+
+        assertSame(QuestListSearch.empty(), shortened);
+        assertTrue(shortened.isEmpty());
+        assertEquals("", shortened.query());
+        assertEquals(0, shortened.length());
+    }
+
+    @Test
+    void withoutLastCharacterToEmptySharesTheEmptyValue() {
+        QuestListSearch single = QuestListSearch.of("a").withoutLastCharacter();
+        QuestListSearch pairOnly = QuestListSearch.of("😀").withoutLastCharacter();
+
+        assertSame(QuestListSearch.empty(), single);
+        assertSame(QuestListSearch.empty(), pairOnly);
+        assertTrue(single.isEmpty());
+        assertTrue(pairOnly.isEmpty());
+    }
+
+    @Test
+    void withoutLastCharacterRemovesATypedSpaceWithoutStripping() {
+        QuestListSearch withSpace = QuestListSearch.of("a").appended(' ');
+        assertEquals("a ", withSpace.query());
+
+        assertEquals("a", withSpace.withoutLastCharacter().query());
+        assertEquals("a ", QuestListSearch.of("a b").withoutLastCharacter().query());
+        assertEquals("a", QuestListSearch.of("a b").withoutLastCharacter().withoutLastCharacter().query());
     }
 
     @Test
@@ -237,6 +382,21 @@ class QuestListSearchTest {
         assertEquals(3, QuestListCanvasModel.hiddenQuestCount(snapshot, search));
         assertEquals(new CanvasTextCommand(6, 2876, "... 3 more quests not shown", 0xFF808080),
             commands.get(commands.size() - 1));
+    }
+
+    private static boolean hasNoLoneSurrogate(String value) {
+        for (int index = 0; index < value.length(); index++) {
+            char current = value.charAt(index);
+            if (Character.isHighSurrogate(current)) {
+                if (index + 1 >= value.length() || !Character.isLowSurrogate(value.charAt(index + 1))) {
+                    return false;
+                }
+                index++;
+            } else if (Character.isLowSurrogate(current)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static List<String> texts(List<CanvasCommand> commands) {
