@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `feat(questing): 增加物品与经验奖励的配置与工厂注册`（本条 docs 提交之前共 177 个提交，含本条为 178）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），第十一次停在 1643/0 基线、漏掉 Hunt 计数边界收口（见 §12.24），第十二次停在 1647/0 基线、漏掉 NBT 标签匹配工具（见 §12.25），第十三次停在 1678/0 基线、漏掉 BlockBreak 任务（见 §12.26），第十四次停在 1771/0 基线、漏掉物品规格匹配（见 §12.27），第十五次停在 1831/0 基线、漏掉 InteractItem 任务（见 §12.28），第十六次停在 1918/0 基线、漏掉 InteractEntity 任务（见 §12.29），第十七次停在 2002/0 基线、漏掉 Retrieval 任务（见 §12.30），第十八次停在 2066/0 基线、漏掉 OptionalRetrieval（见 §12.31），第十九次停在 2114/0 基线、漏掉 Scoreboard 任务（见 §12.32），第二十次停在 2163/0 基线、漏掉 XP 任务（见 §12.33），第二十一次停在 2210/0 基线、漏掉物品与经验奖励（见 §12.34），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `feat(questing): 增加命令与计分板奖励的配置`（本条 docs 提交之前共 179 个提交，含本条为 180）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），第十一次停在 1643/0 基线、漏掉 Hunt 计数边界收口（见 §12.24），第十二次停在 1647/0 基线、漏掉 NBT 标签匹配工具（见 §12.25），第十三次停在 1678/0 基线、漏掉 BlockBreak 任务（见 §12.26），第十四次停在 1771/0 基线、漏掉物品规格匹配（见 §12.27），第十五次停在 1831/0 基线、漏掉 InteractItem 任务（见 §12.28），第十六次停在 1918/0 基线、漏掉 InteractEntity 任务（见 §12.29），第十七次停在 2002/0 基线、漏掉 Retrieval 任务（见 §12.30），第十八次停在 2066/0 基线、漏掉 OptionalRetrieval（见 §12.31），第十九次停在 2114/0 基线、漏掉 Scoreboard 任务（见 §12.32），第二十次停在 2163/0 基线、漏掉 XP 任务（见 §12.33），第二十一次停在 2210/0 基线、漏掉物品与经验奖励（见 §12.34），第二十二次停在 2251/0 基线、漏掉命令与计分板奖励（见 §12.35），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 177（本条 docs 提交之前；含本条为 178） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat(questing): 增加物品与经验奖励的配置与工厂注册`（其前一个是 `docs: 同步基线到 2210/0 并记录 XP 任务（§12.33）`） | `git log -3 --format=%s` |
-| 分支与远端 | 写作时 `origin/main == eab548b`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
+| 提交数 | 179（本条 docs 提交之前；含本条为 180） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat(questing): 增加命令与计分板奖励的配置`（其前一个是 `docs: 同步基线到 2251/0 并记录物品与经验奖励（§12.34）`） | `git log -3 --format=%s` |
+| 分支与远端 | 写作时 `origin/main == 6508b7f`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 本条 docs 提交**只含 `docs/`** | `git status --porcelain` |
 | 主源码 | 247 个文件 | `find src/main/java -name '*.java' \| wc -l` |
 | 测试源码 | 142 个文件（其中 135 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **2251 个测试、0 failure、0 error、0 skipped**，192 个测试类（2026-12-03 09:2x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18），`1531 → 1537` 存储层保存重载 +6（§12.19），`1537 → 1559` Location 配置与纯几何 +22（§12.20），`1559 → 1583` Meeting 配置与实体类型匹配 +24（§12.21），`1583 → 1608` 计数任务基类 +25（§12.22），`1608 → 1643` Hunt 计数 +35（§12.23），`1643 → 1647` Hunt 计数边界与空安全 +4（§12.24），`1647 → 1678` NBT 标签匹配工具 +31（§12.25），`1678 → 1771` BlockBreak 任务 +93（§12.26），`1771 → 1831` 物品规格匹配 +60（§12.27），`1831 → 1918` InteractItem 任务 +87（§12.28），`1918 → 2002` InteractEntity 任务 +84（§12.29），`2002 → 2066` Retrieval 任务 +64（§12.30），`2066 → 2114` OptionalRetrieval +48（§12.31），`2114 → 2163` Scoreboard 任务 +49（§12.32），`2163 → 2210` XP 任务 +47（§12.33），`2210 → 2251` 物品与经验奖励 +41（§12.34））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
+| 测试基线 | **2297 个测试、0 failure、0 error、0 skipped**，196 个测试类（2026-12-03 10:0x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18），`1531 → 1537` 存储层保存重载 +6（§12.19），`1537 → 1559` Location 配置与纯几何 +22（§12.20），`1559 → 1583` Meeting 配置与实体类型匹配 +24（§12.21），`1583 → 1608` 计数任务基类 +25（§12.22），`1608 → 1643` Hunt 计数 +35（§12.23），`1643 → 1647` Hunt 计数边界与空安全 +4（§12.24），`1647 → 1678` NBT 标签匹配工具 +31（§12.25），`1678 → 1771` BlockBreak 任务 +93（§12.26），`1771 → 1831` 物品规格匹配 +60（§12.27），`1831 → 1918` InteractItem 任务 +87（§12.28），`1918 → 2002` InteractEntity 任务 +84（§12.29），`2002 → 2066` Retrieval 任务 +64（§12.30），`2066 → 2114` OptionalRetrieval +48（§12.31），`2114 → 2163` Scoreboard 任务 +49（§12.32），`2163 → 2210` XP 任务 +47（§12.33），`2210 → 2251` 物品与经验奖励 +41（§12.34），`2251 → 2297` 命令与计分板奖励 +46（§12.35））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
 
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
@@ -1756,3 +1756,22 @@ PY
 - 审核（真实执行）：opencode/GLM 5.4 写稿；`gemini-4-hydrogen-sonar` 只读审实际 diff 两轮——R1 PASS（三条非阻断：冗余 `instanceof`、两处 `readBooleanOrFalse` 重复、后续可收拢到 `AbstractReward`），R2 PASS（确认 tag 副本防御不改变上游可观察序列化格式）。剩余未修的一条非阻断：`element.getTag("tag")` 目前假定一定存在，建议加空值判断以防未来 `ItemTypeSpec` 省略空 tag。
 - **真实测试抓出的两处问题**：① 测试把「写 meta=-1」期望成写出 32767（实为读时才归一化）；② `writeToNBT` 直接把 `spec.tags` 交给 `setTag`，MITE 存引用导致写出后被污染。②是**产品缺陷**，已改成每个元素写副本。
 - **未验证**：奖励发放、`canClaim`、背包满/掉落处理、命令奖励、`AbstractReward` 的 `ignoreDisabled` 门都未接；专服未启动；无画面产出。
+
+### 12.35 命令与计分板奖励的配置（`6508b7f`，2026-12-03 10:0x）
+
+阶段 7 奖励顺序的第三、五项（Command、Scoreboard）的纯配置片。**命令执行、计分板写入与 `claimReward` 全部未接。**
+
+| 内容 | 语义 |
+|---|---|
+| `RewardCommand` | `command`、`hideCommand`、`viaPlayer`、`ignoreDisabled`；非字符串 `command` 用 `tagId == 8` 守卫读成 `""` |
+| `RewardScoreboard` | `score`、`type`、`value`、`relative`、`ignoreDisabled`；字段默认对齐上游 `score="Reputation"`/`type="dummy"`/`value=1`/`relative=true`；**写出时 `type` 硬编码 `"dummy"`**（上游 `RewardScoreboard.java:102` 行为，读入值不写回，测试 `nonDummyTypeIsWrittenBackAsDummy` 锁定） |
+| `ignoreDisabled` 差异 | 这两个奖励上游都覆写 `getDefaultIgnoreDisabled()` 返回 **true**（RewardCommand.java:49-52、RewardScoreboard.java:52-55），所以默认 true、键缺失 → true；与 §12.34 的 `RewardItem`/`RewardXP`（默认 false）不同 |
+| 工厂 | `bq_standard:command`、`bq_standard:scoreboard`；`StandardRewardFactories.register()` 幂等，四个奖励 ID 互不覆盖 |
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **2297 tests / 0 failures / 0 errors / 0 skipped**，196 个测试类（基线 2251 +46）。
+- 反转（真实执行，命中）：把 `RewardScoreboard.writeToNBT` 的硬编码 `"dummy"` 改成写回 `type` → `nonDummyTypeIsWrittenBackAsDummy` FAILED（24 tests completed, 1 failed），还原后全绿。
+- 审核（真实执行）：opencode/GLM 5.4 写稿；`gemini-4-hydrogen-sonar` 只读审实际 diff 三轮——R1 PASS（三条非阻断，其中「`ignoreDisabled` 默认值应与上游覆写一致」被证实是我给的规格错误）、R2 PASS（确认默认值已按上游改） 、R3 PASS（确认补测只收紧断言）。已补的测试：往返把 `ignoreDisabled`/`relative` 取与默认相反的 `false`（防实现写死 true）、`loadFromData` 空 compound 断言 `type == ""`。
+- **未修的非阻断**：`ignoreDisabled` 键存在但非 byte 标签时回退 `true`（上游 `hasKey ? getBoolean : default` 在错类型时会得到 `false`），已在 javadoc 显式记录。
+- **未验证**：命令执行身份/权限、计分板写入、`claimReward`/`canClaim` 全部未接；专服未启动；无画面产出。
