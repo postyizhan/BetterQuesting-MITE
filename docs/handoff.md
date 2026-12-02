@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `test(questing): 锁定 Checkbox 任务的存储层保存重载往返`（本条 docs 提交之前共 146 个提交，含本条为 147）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `feat(questing): 增加 Location 任务的配置编解码与范围判定`（本条 docs 提交之前共 147 个提交，含本条为 148）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 146（本条 docs 提交之前；含本条为 147） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `test(questing): 锁定 Checkbox 任务的存储层保存重载往返`（其前一个是 `docs: 同步基线到 1531/0 并记录 Checkbox 任务纯逻辑片（§12.18）`） | `git log -3 --format=%s` |
-| 分支与远端 | 写作时 `origin/main == e5a85f0`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
+| 提交数 | 147（本条 docs 提交之前；含本条为 148） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat(questing): 增加 Location 任务的配置编解码与范围判定`（其前一个是 `docs: 同步基线到 1537/0 并记录 Checkbox 存储层保存重载（§12.19）`） | `git log -3 --format=%s` |
+| 分支与远端 | 写作时 `origin/main == 872070c`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 本条 docs 提交**只含 `docs/`** | `git status --porcelain` |
-| 主源码 | 240 个文件 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 138 个文件（其中 131 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1537 个测试、0 failure、0 error、0 skipped**，132 个测试类（2026-12-03 01:1x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18），`1531 → 1537` 存储层保存重载 +6（§12.19））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
+| 主源码 | 242 个文件 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 139 个文件（其中 132 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1559 个测试、0 failure、0 error、0 skipped**，133 个测试类（2026-12-03 01:4x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18），`1531 → 1537` 存储层保存重载 +6（§12.19），`1537 → 1559` Location 配置与纯几何 +22（§12.20））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
 
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
@@ -1431,3 +1431,29 @@ PY
 - 反转（真实执行，命中）：把 `TaskBase.readProgressFromNBT` 的 `merge == false` 清空分支停掉（改成 `!merge && false`）→ `progressReplaceDropsPlayersAbsentFromIncomingList` FAILED，还原后全绿。
 - 审核（真实执行）：写稿 opencode/GLM 5.4，`gemini-4-hydrogen-sonar` 只读审实际 diff：BLOCKING 无、`VERDICT: PASS`；两条非阻断均未采纳——① `register()` 提到 `@BeforeAll`（每个用例显式注册与既有 `StorageCompatibilityTest` 口径一致，且不依赖执行顺序）；② 辅助方法硬编码 `completeUsers` 键（同包测试，键名本身就是被测契约，改名应当让测试红）。
 - **未验证**：真实存档文件（`QuestProgressPersistence` 落盘 → 重启 → 读回）未跑；本片只到 `TaskStorage` 这一层。专服未启动。**注意**：`TaskStorage` 的进度读只在 `task.getFactoryID().equals(id)` 时才生效，若真实存档里出现别的工厂 ID，会走 placeholder 分支——这条路径本片未覆盖。
+
+### 12.20 Location 任务的配置与纯几何（`872070c`，2026-12-03 01:4x）
+
+`plan.md` 阶段 6 第 2 组是 `Location / Meeting / Hunt`。上游 `TaskLocation` 的 `internalDetect` 里混着平台对象（世界 provider、结构查找、视线 ray trace、发放完成）与纯几何两部分，本片只搬**配置 codec + 位置判定**，`detect` 一律不做（本仓库 `ITask` 也没有 `detect`）。
+
+| 新增 | 语义 |
+|---|---|
+| `standard/tasks/TaskLocation` | 12 个字段与默认值照上游：`name`（`New Location`）、`structure`、`biome(-1)`、`x/y/z`、`dim`、`range(-1)`、`visible`、`hideInfo`、`invert`、`taxiCab`；`writeToNBT` **总是写满全部键**（`biome` 即使 -1、布尔即使 false）；`readFromNBT` 兼容旧键 `invertDistance`，`biome` 只在数值标签时才读 |
+| `distanceTo(x,y,z)` | `taxiCab == false` 欧氏距离；`true` 为 `|dx|+|dy|+|dz|` |
+| `isWithinRange(dim,x,y,z)` | 只覆盖上游「`dimension == dim` 且（`range <= 0` 或距离 `<= range`）」，边界含等号 |
+| `standard/tasks/factory/FactoryTaskLocation` + `StandardTaskFactories` | 单例工厂 `bq_standard:location`，幂等注册里加一行 |
+
+**决策 / 已知语义**：
+
+1. **空 / 残缺 compound 读出来是「同维度无限范围」**，不是「半径 0 的精确点」：上游用 `getInteger`，缺 `range` 键得 `0`，而 `range <= 0` 在判定里就代表无限。javadoc 明确写了「无限判断必须统一用 `range <= 0`，不能用 `range == -1`」，避免后续 UI/校验两套口径。
+2. **`isWithinRange` 只是检测的一部分**，biome / structure / `visible` 视线 / `invert` 取反 / 发放完成全部未实现，检测也还没接到游戏循环——`true` 不代表游戏里能完成。javadoc 与提交信息都写明了这一点。
+3. **发现并修掉一个平台 bug**：MITE 的 `NBTTagCompound.getInteger` 在 1 号 byte / 2 号 short 标签上抛 `ReportedException: Reading NBT data`，而 `NbtCompat.isNumeric` 认 1..6 号数值标签——两者口径不一致。`biome` 读取改为 `NbtCompat.isNumeric(...) ? NbtNumbers.readAsInt(nbt.getTag("biome")) : -1`（`NbtNumbers` 是仓库里既有的、按 tag id 分派的唯一收窄实现）。
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **1559 tests / 0 failures / 0 errors / 0 skipped**，133 个测试类（基线 1537 +22，全在新增 `TaskLocationTest`）。
+- 反转（真实执行，`--rerun-tasks`，两条都命中）：① 去掉 `isWithinRange` 的维度比较 → `differentDimensionIsRejectedEvenWithUnlimitedRange` FAILED；② `biome` 改回 `nbt.getInteger("biome")` → `nonNumericBiomeIsTreatedAsUnset` 与 `readingEmptyCompoundYieldsUpstreamDefaultsInsteadOfFieldDefaults` 双双 FAILED（正是这个反转暴露了上面第 3 条平台 bug，修复后全绿）。
+- 审核（真实执行）：写稿 opencode/GLM 5.4，`gemini-4-hydrogen-sonar` 只读审实际 diff 两轮，BLOCKING 均无、`VERDICT: PASS`。第一轮三条非阻断：已采纳两条（`range == 0` 语义写进 javadoc；补 byte/short 数值 `biome` 用例——正是这条用例炸出了平台 bug），未采纳重复命名建议（复核认为 `isWithinRange` + javadoc 足以限定范围）。第二轮两条非阻断未采纳：① 只测 byte/short/int 三种数值标签（long/float/double 的收窄行为由 `NbtNumbers` 自身既有测试覆盖）；② `loadFromData` 断言 `instanceof` 冗余（保留为「工厂返回具体类型」的显式契约）。
+- **未验证**：`Location` 从未在游戏里创建、检测、完成或存档；biome/结构/视线三项判定完全没有实现；专服未启动。
+
+**下一片建议**：`TaskMeeting`（同组第二个）的配置 + 纯判定（上游按 `range` 内是否有其他玩家计数），同样不需要画面；之后是 `TaskHunt`（需要实体类型与击杀计数，仍是纯值语义，但事件桥留待后续）。
