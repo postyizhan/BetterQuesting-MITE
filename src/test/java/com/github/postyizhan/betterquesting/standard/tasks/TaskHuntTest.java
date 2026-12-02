@@ -396,6 +396,73 @@ class TaskHuntTest {
         assertTrue(task.reachesRequired(-2));
     }
 
+    /**
+     * {@code Integer.MAX_VALUE + 1} wraps negative, and the former {@code Math.min(required, ...)}
+     * would then return that negative value. A count already at the cap must saturate instead.
+     */
+    @Test
+    void advancedCountSaturatesAtIntegerMaxValue() {
+        TaskHunt smallRequired = new TaskHunt();
+        smallRequired.required = 5;
+
+        assertEquals(5, smallRequired.advancedCount(Integer.MAX_VALUE));
+
+        TaskHunt maxRequired = new TaskHunt();
+        maxRequired.required = Integer.MAX_VALUE;
+
+        assertEquals(Integer.MAX_VALUE, maxRequired.advancedCount(Integer.MAX_VALUE));
+        assertTrue(maxRequired.advancedCount(Integer.MAX_VALUE) >= 0);
+    }
+
+    /**
+     * Upstream's {@code Math.min(required, Math.max(0, count) + 1)} yields {@code required} for a
+     * {@code required <= 0} task even when the stored count is below the target, so a non-positive
+     * {@code required} must never advance to {@code 1}.
+     */
+    @Test
+    void advancedCountWithNonPositiveRequiredReturnsRequiredForBelowTargetCount() {
+        TaskHunt zeroRequired = new TaskHunt();
+        zeroRequired.required = 0;
+
+        assertEquals(0, zeroRequired.advancedCount(-1));
+        assertEquals(0, zeroRequired.advancedCount(-100));
+        assertEquals(0, zeroRequired.advancedCount(5));
+
+        TaskHunt negativeRequired = new TaskHunt();
+        negativeRequired.required = -3;
+
+        assertEquals(-3, negativeRequired.advancedCount(-10));
+    }
+
+    /**
+     * {@code writeUserProgressToNBT} takes a boxed {@code Integer}; a {@code null} reaching it must
+     * be written as {@code 0} rather than failing on unboxing. {@code setUserProgress} drops
+     * {@code null} values, so a {@code null} can only reach the write path through a subclass that
+     * stores what its reader returns verbatim; that subclass is simulated here.
+     */
+    @Test
+    void writeUserProgressWithNullProgressWritesZero() {
+        TaskHunt nullValued = new TaskHunt() {
+            @Override
+            public Integer readUserProgressFromNBT(NBTTagCompound nbt) {
+                return null;
+            }
+
+            @Override
+            protected void setUserProgress(UUID uuid, Integer progress) {
+                userProgress.put(uuid, progress);
+            }
+        };
+        nullValued.readProgressFromNBT(progressNbt(entry(PLAYER_A, 2)), false);
+
+        NBTTagCompound written = assertDoesNotThrow(
+            () -> nullValued.writeProgressToNBT(new NBTTagCompound(), null));
+
+        assertEquals(List.of(PLAYER_A), writtenProgressUuids(written));
+        NBTTagList list = NbtCompat.getListOrEmpty(written, "userProgress");
+        assertEquals(0, NbtCompat.getCompoundAt(list, 0).getInteger("value"));
+    }
+
     @Test
     void registrationIsIdempotent() {
         StandardTaskFactories.register();

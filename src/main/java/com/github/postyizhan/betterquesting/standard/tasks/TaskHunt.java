@@ -112,7 +112,9 @@ public class TaskHunt extends TaskProgressableBase<Integer> {
     }
 
     /**
-     * 未知身份（null）返回 0，与 setUserProgress 忽略 null 的约定一致。
+     * Returns the recorded kill count of {@code uuid}, or {@code 0} when nothing has been recorded
+     * yet. A {@code null} uuid yields {@code 0}, satisfying the {@link TaskProgressableBase}
+     * contract, in line with {@code setUserProgress} ignoring {@code null}.
      */
     @Override
     public Integer getUsersProgress(UUID uuid) {
@@ -128,9 +130,14 @@ public class TaskHunt extends TaskProgressableBase<Integer> {
         return NbtCompat.isNumeric(nbt, "value") ? NbtNumbers.readAsInt(nbt.getTag("value")) : 0;
     }
 
+    /**
+     * Writes {@code progress} as the {@code value} integer. A {@code null} progress is written as
+     * {@code 0} rather than thrown on unboxing; the base class never stores {@code null} values,
+     * so this only guards against a subclass or external caller passing one in.
+     */
     @Override
     public void writeUserProgressToNBT(NBTTagCompound nbt, Integer progress) {
-        nbt.setInteger("value", progress);
+        nbt.setInteger("value", progress == null ? 0 : progress);
     }
 
     /**
@@ -174,15 +181,25 @@ public class TaskHunt extends TaskProgressableBase<Integer> {
      * never exceeds the target. A negative {@code currentCount} (corrupt or hand-edited save) is
      * treated as {@code 0} first so one kill can never move the count backwards.
      *
+     * <p>A {@code currentCount} already at or above {@link #required} is returned unchanged as
+     * {@link #required} without incrementing first, so the {@code + 1} cannot overflow at
+     * {@code Integer.MAX_VALUE} and wrap the result negative.
+     *
      * <p>Because upstream compares {@code np >= required} after advancing, a {@code required <= 0}
      * task is satisfied by the first qualifying kill ({@code Math.min} then yields {@code required}
-     * or less); this method reproduces that value rather than second-guessing it.
+     * or less); this method reproduces that value rather than second-guessing it. Specifically,
+     * when {@code required <= 0} this method returns {@code required} directly, whatever
+     * {@code currentCount} is (including a count below {@code required}, which upstream would
+     * clamp to {@code required} as well).
      *
      * <p>Only covers the pure value part: the kill event bridge is not wired up yet, and the
      * "skip users already complete" check is left to the caller.
      */
     public int advancedCount(int currentCount) {
-        return Math.min(required, Math.max(0, currentCount) + 1);
+        if (required <= 0 || currentCount >= required) {
+            return required;
+        }
+        return Math.max(0, currentCount) + 1;
     }
 
     /**

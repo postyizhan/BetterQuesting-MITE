@@ -41,8 +41,24 @@ public abstract class TaskProgressableBase<T> extends TaskBase {
     /**
      * Returns the recorded progress of {@code uuid}, or the type's zero value when nothing has been
      * recorded yet.
+     *
+     * <p><b>Contract:</b> implementations must return the zero value for {@code uuid == null}
+     * rather than throwing. {@link #userProgress} is a {@link TreeMap}, whose {@code get(null)}
+     * throws {@code NullPointerException}, so a subclass must not pass a {@code null} uuid through
+     * to the map unchecked. {@link #progressOf} relies on this and is the preferred way for
+     * callers to obtain a default without consulting {@code null} themselves.
      */
     public abstract T getUsersProgress(UUID uuid);
+
+    /**
+     * Returns the progress of {@code uuid}, or {@code zero} when {@code uuid} is {@code null}. This
+     * is the single place that maps an unknown identity to a caller-chosen default; it delegates to
+     * {@link #getUsersProgress} for non-null uuids, which already yields the type's zero value for
+     * a player without a record, so {@code zero} is normally that same value.
+     */
+    protected final T progressOf(UUID uuid, T zero) {
+        return uuid == null ? zero : getUsersProgress(uuid);
+    }
 
     @Override
     public void resetUser(UUID uuid) {

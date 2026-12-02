@@ -62,6 +62,10 @@ class TaskProgressableBaseTest {
         public String getUnlocalisedName() {
             return "test.counting";
         }
+
+        Integer progressOrZero(UUID uuid) {
+            return progressOf(uuid, 0);
+        }
     }
 
     @Test
@@ -116,6 +120,21 @@ class TaskProgressableBaseTest {
 
         assertEquals(0, progressList(task, null).tagCount());
         assertEquals(0, task.getUsersProgress(PLAYER_A));
+    }
+
+    /**
+     * {@code CountingTask.getUsersProgress} passes the uuid straight to the {@link java.util.TreeMap},
+     * which throws on {@code null}; {@code progressOf} must therefore short-circuit before
+     * delegating. Non-null uuids must still go through {@code getUsersProgress}.
+     */
+    @Test
+    void progressOfReturnsZeroForNullUuid() {
+        CountingTask task = new CountingTask();
+        task.setUserProgress(PLAYER_A, 3);
+
+        assertEquals(0, task.progressOrZero(null));
+        assertEquals(3, task.progressOrZero(PLAYER_A));
+        assertEquals(0, task.progressOrZero(PLAYER_C));
     }
 
     @Test
