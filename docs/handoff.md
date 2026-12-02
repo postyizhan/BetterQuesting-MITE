@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `test(platform): 锁定专服路径不引用客户端专用类型`（本条 docs 提交之前共 137 个提交，含本条为 138）。若 `git log --oneline | wc -l` 已明显大于 138，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `feat(gui): 查询编辑可重建任务列表画布并重置滚动`（本条 docs 提交之前共 139 个提交，含本条为 140）。若 `git log --oneline | wc -l` 已明显大于 140，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 137（本条 docs 提交之前；含本条为 138） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `test(platform): 锁定专服路径不引用客户端专用类型`（其前一个是 `docs(evidence): 归档 S1+S2 后面板底的容器取证帧与说明`） | `git log -3 --format=%s` |
-| 分支与远端 | 写作时 `origin/main == ee839d6`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
+| 提交数 | 139（本条 docs 提交之前；含本条为 140） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat(gui): 查询编辑可重建任务列表画布并重置滚动`（其前一个是 `test(platform): 锁定专服路径不引用客户端专用类型`） | `git log -3 --format=%s` |
+| 分支与远端 | 写作时 `origin/main == 250467b`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 本条 docs 提交**只含 `docs/`** | `git status --porcelain` |
-| 主源码 | 233 个文件 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 133 个文件（其中 126 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1476 个测试、0 failure、0 error、0 skipped**，127 个测试类（2026-12-03 00:1x 在工作区 `./gradlew --offline clean test` 实测；`1471 → 1474` 为 `33e1ae5` 之后的面板修复与取证帧批次，`1474 → 1476` 为专服客户端类隔离锁 +2，见 §12.14）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
+| 主源码 | 234 个文件 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 134 个文件（其中 127 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1487 个测试、0 failure、0 error、0 skipped**，128 个测试类（2026-12-03 00:5x 在工作区 `./gradlew --offline clean test` 实测；`1476 → 1487` 为查询编辑→画布重建 +11，见 §12.15）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
 
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
@@ -1325,3 +1325,25 @@ PY
   - 操作教训：`./gradlew test --tests <类>` 在「只改源码字节、没改测试输入」时可能被判 UP-TO-DATE（实测 1s `BUILD SUCCESSFUL`，实际没跑）；做实反转验证必须加 `--rerun-tasks`。
 - 审核（真实执行）：写稿 opencode/GLM 5.4，`gemini-4-hydrogen-sonar` 只读审实际 diff：BLOCKING 无；一条非阻断（`/client/` 对点号全限定名永远不命中）已修并复审 `VERDICT: PASS`。
 - **未验证**：专服从未真正启动过；这是源码级锁，不是运行时证明。`ClientPackageIsolationTest` 的 `/client/` 豁免口径本身没有改动。
+
+### 12.15 查询编辑 → 画布重建（键盘接线第 1 片，`250467b`，2026-12-03 00:5x）
+
+阶段 5 验收要求「可搜索」。搜索的**数据层**（`QuestListSearch`）与**画布过滤**（`QuestListCanvasModel.of(snapshot, search)`）早已合入（§12.11），但缺一条把编辑后的查询变成新画布的通路，所以游戏里既输不进查询、也没有内容替换入口。本片只做纯逻辑，**不碰任何 Screen/平台类，也不改 `onKeyTyped` 的键位映射**：
+
+| 新增 | 语义 |
+|---|---|
+| `PanelInteractionState.withContent(CanvasModel, int contentHeight)` | 换根面板画布 + 按 `max(视口高, contentHeight)` 重算 transform（视口/宽度/scale 不变），焦点/激活/导航/历史原样保留；**滚动重置到顶部**；`null` 画布、非正高度、任何 `IllegalArgumentException` 都 fail-closed 返回原状态 |
+| `PanelInteractionController.replaceContent(CanvasModel, int)` | 唯一内容替换入口，走既有 `publish` 门：detached / null / 相等都返回 `false` 且不改状态、不刷新投影 |
+| `QuestListQueryState` | 纯值会话（snapshot + bounds + query）：`appended(char)` / `withoutLastCharacter()` / `cleared()` 返回新实例或 `this`，`canvas()` / `contentHeight()` / `visibleQuestCount()` 按需派生，`tryOf` 对不可用 bounds fail-closed |
+
+**决策**：查询变化后滚动**重置到顶部**，不保留旧 offset——过滤改变了可见集合，旧 offset 会指向无关行。javadoc 与测试都写明了这一点。
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **1487 tests / 0 failures / 0 errors / 0 skipped**，128 个测试类（基线 1476 +11，全在新增 `QuestListQueryContentTest`）。
+- 反转（真实执行，两次都命中）：`withContent` 保留旧 scroll → `filteringToStillTallContentStillResetsScroll` FAILED；把 `contentHeight <= 0` 放宽成 `< 0` → `withContentRejectsNullAndNonPositive` FAILED。两次改动都已还原。
+  - 教训：`typingFiltersTheCanvasAndResetsScrollToTop` 单独并不足以证明「重置」——过滤后内容短于视口时构造器自己会 clamp 到 0，保留旧 scroll 也只得到 0。真正区分重置与 clamp 的用例必须让新内容**仍然高于视口**（`filteringToStillTallContentStillResetsScroll`）。
+- 审核（真实执行）：写稿 opencode/GLM 5.4，`gemini-4-hydrogen-sonar` 只读审实际 diff：BLOCKING 无，VERDICT PASS；三条非阻断中两条已采纳（`==` 取代 `equals`、补 `tryOf`/`cleared` 用例），第三条（超大 bounds）不成立——`CanvasRect` 构造器自身就限制 `MAX_DIMENSION=16384`。
+- **未验证**：键盘仍未接到游戏，游戏内**仍然输不进查询**；`MiteCanvasScreen.keyTyped` / `GuiScreenCanvasAdapter` / `QuestListScreenOpener` 一个都没改；查询编辑在真实客户端里的输入法、键位、字符集表现全部未观察。
+
+**下一片（已定）**：把键盘接到平台壳——`MiteCanvasScreen.keyTyped` 对可打印字符走 `QuestListQueryState.appended` + `controller.replaceContent`，退格走 `withoutLastCharacter`，并把 `QuestListQueryState` 从 `QuestListScreenOpener` 传进屏幕；另加一条源码级接线锁（照 `QuestListScreenWiringTest` 的口径），因为真实按键分发无法在 headless JVM 里验证。
