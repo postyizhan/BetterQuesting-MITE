@@ -1,9 +1,13 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.postyizhan.betterquesting.api.enums.EnumLogic;
+import com.github.postyizhan.betterquesting.api.enums.EnumQuestVisibility;
 import com.github.postyizhan.betterquesting.client.gui.CanvasDrawTarget;
 import com.github.postyizhan.betterquesting.client.gui.CanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
@@ -14,8 +18,14 @@ import com.github.postyizhan.betterquesting.client.gui.PanelHistorySnapshotAdapt
 import com.github.postyizhan.betterquesting.client.gui.PanelInteractionController;
 import com.github.postyizhan.betterquesting.client.gui.PanelInteractionState;
 import com.github.postyizhan.betterquesting.client.gui.PanelLayoutSnapshot;
+import com.github.postyizhan.betterquesting.client.gui.QuestListCanvasModel;
+import com.github.postyizhan.betterquesting.client.gui.QuestListQueryState;
+import com.github.postyizhan.betterquesting.client.gui.QuestListScreenContent;
+import com.github.postyizhan.betterquesting.client.gui.QuestListSearch;
+import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import net.minecraft.GuiScreen;
 import org.junit.jupiter.api.Test;
 
@@ -168,6 +178,117 @@ class MiteCanvasScreenTest {
 
         assertTrue(screen.controller().isPresent());
         assertEquals(MiteCanvasDrawTarget.class, screen.target().getClass());
+        assertNull(screen.queryState());
+    }
+
+    /**
+     * A typed printable key must re-filter the canvas the controller projects, without closing the
+     * screen: the title carries the bracketed query and the session is replaced. This calls
+     * {@code keyTyped} directly — the real dispatch from a physical key through the 1.6.4 input
+     * loop cannot be exercised in a headless JVM and is not verified by this test.
+     */
+    @Test
+    void typedCharacterRefiltersTheProjectionAndKeepsTheScreenOpen() {
+        CanvasRect panelBounds = new CanvasRect(5, 4, 20, 10);
+        LoginQuestSnapshot snapshot = snapshot(
+            quest(UUID.fromString("00000000-0000-0000-0000-000000000001"), "Quarry", "digs stone"),
+            quest(UUID.fromString("00000000-0000-0000-0000-000000000002"), "Beta", "no match"));
+        QuestListScreenContent content = QuestListScreenContent.of(snapshot, panelBounds);
+        PanelInteractionController controller = new PanelInteractionController(content.state());
+        QuestListQueryState initial = QuestListQueryState.of(snapshot, panelBounds);
+        RecordingTarget target = new RecordingTarget();
+
+        MiteCanvasScreen screen = new MiteCanvasScreen(
+            content.canvas(), controller, target, panelBounds, initial);
+        screen.width = SCREEN.width();
+        screen.height = SCREEN.height();
+        emptyButtonList(screen);
+        screen.initGui();
+        assertTrue(screen.controller().orElseThrow().isAttached());
+        assertEquals("Quest Lines", textOf(screen.drawModel(), 0));
+
+        screen.keyTyped('q', 16);
+
+        assertEquals(QuestListSearch.of("q"), screen.queryState().query());
+        List<String> texts = texts(screen.drawModel());
+        assertEquals("Quest Lines [q] 1", texts.get(0));
+        assertTrue(texts.contains("Quarry"));
+        assertFalse(texts.contains("Beta"));
+        assertEquals(QuestListCanvasModel.of(snapshot, QuestListSearch.of("q")).commands(),
+            controller.state().focusModel().layout().canvas().commands());
+        assertTrue(target.events.isEmpty(), "keyTyped must not draw");
+    }
+
+    /**
+     * A backspace with nothing to delete is not a search edit: the session stays empty and the key
+     * falls through to the platform. In a headless JVM {@code super.keyTyped} only reacts to
+     * Escape, so the observable contract here is "no exception, no session change"; that a real
+     * Backspace press reaches this path is a client-only observation.
+     */
+    @Test
+    void backspaceOnEmptyQueryFallsThroughToThePlatform() {
+        CanvasRect panelBounds = new CanvasRect(5, 4, 20, 10);
+        LoginQuestSnapshot snapshot = snapshot(
+            quest(UUID.fromString("00000000-0000-0000-0000-000000000001"), "Alpha", "a"));
+        QuestListScreenContent content = QuestListScreenContent.of(snapshot, panelBounds);
+        PanelInteractionController controller = new PanelInteractionController(content.state());
+        QuestListQueryState initial = QuestListQueryState.of(snapshot, panelBounds);
+        MiteCanvasScreen screen = new MiteCanvasScreen(
+            content.canvas(), controller, new RecordingTarget(), panelBounds, initial);
+        screen.width = SCREEN.width();
+        screen.height = SCREEN.height();
+        emptyButtonList(screen);
+        screen.initGui();
+        PanelInteractionState before = controller.state();
+
+        screen.keyTyped('\b', 14);
+
+        assertTrue(screen.queryState().query().isEmpty());
+        assertSame(initial, screen.queryState());
+        assertSame(before, controller.state());
+    }
+
+    @Test
+    void typedCharacterOnDetachedControllerFallsThroughAndKeepsTheSession() {
+        CanvasRect panelBounds = new CanvasRect(5, 4, 20, 10);
+        LoginQuestSnapshot snapshot = snapshot(
+            quest(UUID.fromString("00000000-0000-0000-0000-000000000001"), "Alpha", "a"));
+        QuestListScreenContent content = QuestListScreenContent.of(snapshot, panelBounds);
+        PanelInteractionController controller = new PanelInteractionController(content.state());
+        QuestListQueryState initial = QuestListQueryState.of(snapshot, panelBounds);
+        MiteCanvasScreen screen = new MiteCanvasScreen(
+            content.canvas(), controller, new RecordingTarget(), panelBounds, initial);
+
+        assertFalse(controller.isAttached());
+        screen.keyTyped('q', 16);
+
+        assertSame(initial, screen.queryState());
+        assertFalse(controller.isAttached());
+    }
+
+    private static String textOf(CanvasModel canvas, int index) {
+        return ((CanvasTextCommand) canvas.commands().get(index)).text();
+    }
+
+    private static List<String> texts(CanvasModel canvas) {
+        List<String> texts = new ArrayList<>();
+        for (var command : canvas.commands()) {
+            if (command instanceof CanvasTextCommand text) {
+                texts.add(text.text());
+            }
+        }
+        return texts;
+    }
+
+    private static LoginQuestSnapshot snapshot(LoginQuestSnapshot.Quest... quests) {
+        return new LoginQuestSnapshot(List.of(quests));
+    }
+
+    private static LoginQuestSnapshot.Quest quest(UUID questId, String name, String description) {
+        return new LoginQuestSnapshot.Quest(
+            questId, name, description, EnumQuestVisibility.NORMAL,
+            EnumLogic.AND, EnumLogic.AND, -1, true, false, false, false,
+            false, false, false, false, true, List.of());
     }
 
     private static PanelInteractionController controller() {

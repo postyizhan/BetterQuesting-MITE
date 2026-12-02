@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.platform.fml.client;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.postyizhan.betterquesting.api.enums.EnumLogic;
@@ -11,6 +12,7 @@ import com.github.postyizhan.betterquesting.client.gui.CanvasDrawTarget;
 import com.github.postyizhan.betterquesting.client.gui.CanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.PanelInteractionController;
+import com.github.postyizhan.betterquesting.client.gui.QuestListQueryState;
 import com.github.postyizhan.betterquesting.client.gui.QuestListScreenContent;
 import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
 import java.util.ArrayList;
@@ -121,6 +123,44 @@ class QuestListScreenOpenerTest {
         assertEquals(Optional.of(BOUNDS), screen.controller().orElseThrow().clip());
     }
 
+    @Test
+    void openHandsTheQuerySessionToTheScreenFactory() {
+        LoginQuestSnapshot snapshot = snapshot(quest(FIRST, "Alpha", "First description"));
+        QueryCapturingFactory screens = new QueryCapturingFactory();
+        RecordingSink sink = new RecordingSink();
+
+        boolean opened = new QuestListScreenOpener(
+            () -> Optional.of(snapshot),
+            () -> BOUNDS,
+            screens,
+            sink).open();
+
+        assertTrue(opened);
+        assertNotNull(screens.query);
+        assertEquals(snapshot, screens.query.snapshot());
+        assertEquals(BOUNDS, screens.query.bounds());
+        assertTrue(screens.query.query().isEmpty());
+        assertEquals(1, screens.creates);
+        assertEquals(1, sink.opens);
+        assertInstanceOf(MiteCanvasScreen.class, sink.screen);
+    }
+
+    @Test
+    void boundsUnusableForQueryOpensNothing() {
+        RecordingFactory screens = new RecordingFactory();
+        RecordingSink sink = new RecordingSink();
+
+        boolean opened = new QuestListScreenOpener(
+            () -> Optional.of(snapshot(quest(FIRST, "Alpha", "a"))),
+            () -> new CanvasRect(0, 0, 0, 100),
+            screens,
+            sink).open();
+
+        assertFalse(opened);
+        assertEquals(0, screens.creates);
+        assertEquals(0, sink.opens);
+    }
+
     private static LoginQuestSnapshot snapshot(LoginQuestSnapshot.Quest... quests) {
         return new LoginQuestSnapshot(List.of(quests));
     }
@@ -175,6 +215,28 @@ class QuestListScreenOpenerTest {
         ) {
             creates++;
             return nullScreen ? null : new MiteCanvasScreen(model, controller, panelBounds);
+        }
+    }
+
+    private static final class QueryCapturingFactory implements QuestListScreenOpener.ScreenFactory {
+        private int creates;
+        private QuestListQueryState query;
+
+        @Override
+        public GuiScreen create(
+            CanvasModel model, PanelInteractionController controller, CanvasRect panelBounds,
+            QuestListQueryState query
+        ) {
+            creates++;
+            this.query = query;
+            return new MiteCanvasScreen(model, controller, panelBounds);
+        }
+
+        @Override
+        public GuiScreen create(
+            CanvasModel model, PanelInteractionController controller, CanvasRect panelBounds
+        ) {
+            throw new AssertionError("open() must use the 4-argument create(model, controller, panelBounds, query)");
         }
     }
 

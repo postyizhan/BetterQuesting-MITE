@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.platform.fml.client;
 import com.github.postyizhan.betterquesting.client.gui.CanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.PanelInteractionController;
+import com.github.postyizhan.betterquesting.client.gui.QuestListQueryState;
 import com.github.postyizhan.betterquesting.client.gui.QuestListScreenContent;
 import com.github.postyizhan.betterquesting.client.state.ClientQuestState;
 import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
@@ -31,6 +32,12 @@ import net.minecraft.ScaledResolution;
  * screen the platform initialises. The content transform and the controller's projection clip
  * both refer to this same panel rectangle, so text is drawn relative to the panel origin and
  * clipped to it, never to the screen origin.</p>
+ *
+ * <p>The screen also receives a {@link QuestListQueryState} for the same snapshot and panel, so
+ * that keyboard input can be turned into a re-filtered canvas without reopening the screen. A
+ * {@code null} session leaves the screen read-only: it then accepts no text input at all. Only
+ * this wiring can be checked in a JVM; whether a real key press reaches the screen is a
+ * {@code runClient} observation and is not claimed here.</p>
  *
  * <p>Evidence level: JVM tests can only cover the decisions — which snapshot is chosen, whether a
  * screen is opened, and which screen instance that is. The actual {@code displayGuiScreen} transition
@@ -61,6 +68,21 @@ public final class QuestListScreenOpener {
          * built without it; such a screen simply paints no chrome.
          */
         GuiScreen create(CanvasModel model, PanelInteractionController controller, CanvasRect panelBounds);
+
+        /**
+         * Creates a screen that also receives the query session {@code query}, which lets typed
+         * keys re-filter the canvas. A factory that does not support text input may ignore it;
+         * {@code query} is {@code null} when no usable session exists, and such a screen stays
+         * read-only.
+         */
+        default GuiScreen create(
+            CanvasModel model,
+            PanelInteractionController controller,
+            CanvasRect panelBounds,
+            QuestListQueryState query
+        ) {
+            return create(model, controller, panelBounds);
+        }
 
         /** Creates a screen that ignores the panel rectangle; delegates with {@code null}. */
         default GuiScreen create(CanvasModel model, PanelInteractionController controller) {
@@ -119,7 +141,8 @@ public final class QuestListScreenOpener {
             return false;
         }
         PanelInteractionController controller = new PanelInteractionController(content.state());
-        GuiScreen screen = screens.create(content.canvas(), controller, panelBounds);
+        QuestListQueryState query = QuestListQueryState.tryOf(snapshot.get(), panelBounds).orElse(null);
+        GuiScreen screen = screens.create(content.canvas(), controller, panelBounds, query);
         if (screen == null) {
             return false;
         }

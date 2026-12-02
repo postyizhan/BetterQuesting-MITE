@@ -9,7 +9,10 @@ import com.github.postyizhan.betterquesting.client.gui.CanvasRenderAdapter;
 import com.github.postyizhan.betterquesting.client.gui.GuiScreenCanvasAdapter;
 import com.github.postyizhan.betterquesting.client.gui.PanelInteractionController;
 import com.github.postyizhan.betterquesting.client.gui.QuestListCanvasModel;
+import com.github.postyizhan.betterquesting.client.gui.QuestListKeyInput;
+import com.github.postyizhan.betterquesting.client.gui.QuestListQueryState;
 import java.util.Objects;
+import java.util.Optional;
 import org.lwjgl.input.Mouse;
 
 /**
@@ -30,17 +33,36 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
     private final CanvasDrawTarget target;
     /** The panel rectangle the chrome is painted into; {@code null} when the caller supplied none. */
     private final CanvasRect panelBounds;
+    /**
+     * The search session typed keys edit, or {@code null} when this screen takes no text input.
+     * Only ever read and written on the client main thread, from {@link #keyTyped}; it is not
+     * {@code final} because every accepted key installs the next session.
+     */
+    private QuestListQueryState queryState;
 
     /** Creates a screen backed by the real MITE draw target. */
     public MiteCanvasScreen(CanvasModel model, PanelInteractionController controller) {
-        this(model, controller, new MiteCanvasDrawTarget(), null);
+        this(model, controller, new MiteCanvasDrawTarget(), null, null);
     }
 
     /** Creates a screen that also paints its panel background and border into {@code panelBounds}. */
     public MiteCanvasScreen(
         CanvasModel model, PanelInteractionController controller, CanvasRect panelBounds
     ) {
-        this(model, controller, new MiteCanvasDrawTarget(), panelBounds);
+        this(model, controller, new MiteCanvasDrawTarget(), panelBounds, null);
+    }
+
+    /**
+     * Creates a screen that also turns typed keys into search edits of {@code queryState}. A
+     * {@code null} session keeps the screen read-only: no key is ever treated as text input.
+     */
+    public MiteCanvasScreen(
+        CanvasModel model,
+        PanelInteractionController controller,
+        CanvasRect panelBounds,
+        QuestListQueryState queryState
+    ) {
+        this(model, controller, new MiteCanvasDrawTarget(), panelBounds, queryState);
     }
 
     /**
@@ -52,7 +74,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         PanelInteractionController controller,
         CanvasDrawTarget target
     ) {
-        this(model, controller, target, null);
+        this(model, controller, target, null, null);
     }
 
     MiteCanvasScreen(
@@ -61,14 +83,68 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         CanvasDrawTarget target,
         CanvasRect panelBounds
     ) {
+        this(model, controller, target, panelBounds, null);
+    }
+
+    MiteCanvasScreen(
+        CanvasModel model,
+        PanelInteractionController controller,
+        CanvasDrawTarget target,
+        CanvasRect panelBounds,
+        QuestListQueryState queryState
+    ) {
         super(model, Objects.requireNonNull(controller, "controller"), renderer(target, controller));
         this.target = Objects.requireNonNull(target, "target");
         this.panelBounds = panelBounds;
+        this.queryState = queryState;
     }
 
     /** Returns the target owned by this screen for package-local wiring assertions. */
     CanvasDrawTarget target() {
         return target;
+    }
+
+    /** Returns the current search session, or {@code null} when this screen takes no text input. */
+    QuestListQueryState queryState() {
+        return queryState;
+    }
+
+    /**
+     * Offers a key to the search session before the platform sees it. A key that edits the query
+     * rebuilds the canvas and installs it through
+     * {@link PanelInteractionController#replaceContent(CanvasModel, int)}, which also resets the
+     * scroll offset to the top; only when that installation really succeeded is the key consumed
+     * and the new session kept.
+     *
+     * <p>The key is <em>not</em> swallowed when the installation fails — a controller that is
+     * detached (before {@code initGui} or after {@code onGuiClosed}) or a replacement equal to the
+     * published state both report {@code false}. In those cases the session is left untouched and
+     * the key falls through to {@code super}, so a screen that cannot display the edit never eats
+     * the event. Escape, a backspace on an empty query, control characters and a {@code null}
+     * session are not search edits either ({@link QuestListKeyInput}) and also fall through, which
+     * is what lets Escape close the screen through the inherited 1.6.4 handling.</p>
+     *
+     * <p><strong>Real key dispatch has not been verified in a client.</strong> The mapping from a
+     * physical key to this callback rests on the javap contract of {@code GuiScreen.keyTyped}; a
+     * JVM test can only call this method directly.</p>
+     */
+    @Override
+    protected void keyTyped(char character, int keyCode) {
+        QuestListQueryState current = queryState;
+        if (current != null) {
+            Optional<QuestListQueryState> edited = QuestListKeyInput.apply(current, character, keyCode);
+            if (edited.isPresent()) {
+                QuestListQueryState next = edited.get();
+                boolean installed = controller()
+                    .map(controller -> controller.replaceContent(next.canvas(), next.contentHeight()))
+                    .orElse(false);
+                if (installed) {
+                    queryState = next;
+                    return;
+                }
+            }
+        }
+        super.keyTyped(character, keyCode);
     }
 
     /**
