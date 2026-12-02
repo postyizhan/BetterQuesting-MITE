@@ -679,6 +679,61 @@ class TaskXPTest {
     }
 
     @Nested
+    class RequiredXp {
+
+        @Test
+        void levelsAreConvertedThroughTheVanillaCurve() {
+            TaskXP task = new TaskXP();
+            task.levels = true;
+            task.amount = 16;
+
+            assertEquals(352L, task.requiredXp());
+        }
+
+        @Test
+        void rawXpIsReturnedUnchanged() {
+            TaskXP task = new TaskXP();
+            task.levels = false;
+            task.amount = 123;
+
+            assertEquals(123L, task.requiredXp());
+        }
+
+        @Test
+        void zeroLevelsNeedZeroXp() {
+            TaskXP task = new TaskXP();
+            task.levels = true;
+            task.amount = 0;
+
+            assertEquals(0L, task.requiredXp());
+        }
+
+        @Test
+        void negativeRawAmountIsClampedToZero() {
+            TaskXP task = new TaskXP();
+            task.levels = false;
+            task.amount = -5;
+
+            assertEquals(0L, task.requiredXp());
+        }
+
+        @Test
+        void oneLevelTaskCompletesOnceThePlayerHoldsSevenXp() {
+            TaskXP task = new TaskXP();
+            task.levels = true;
+            task.amount = 1;
+            long rawXp = task.requiredXp();
+            assertEquals(7L, rawXp);
+            assertEquals(0L, task.getUsersProgress(PLAYER_A));
+
+            assertTrue(task.applyPlayerXp(PLAYER_A, 10L, rawXp));
+
+            assertEquals(7L, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+    }
+
+    @Nested
     class Factory {
 
         @Test

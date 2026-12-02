@@ -147,6 +147,23 @@ public class TaskXP extends TaskProgressableBase<Long> {
     }
 
     /**
+     * Returns the task's target in raw XP, following upstream {@code detect} line 94 and
+     * {@code tickTask} line 137 ({@code rawXP = levels ? XPHelper.getLevelXP(amount) : amount}).
+     * With {@link #levels} set, {@link #amount} is a level count and is converted through
+     * {@link XpCurve#levelXp}; otherwise it is already a raw XP amount and is returned unchanged.
+     * A negative {@link #amount} yields {@code 0L}: upstream would hand the negative value on
+     * (making the task complete for everyone with any progress), but a negative level or XP target
+     * cannot come from the editor and only arises from a corrupted or hand-edited save file, which
+     * is not worth reproducing.
+     */
+    public long requiredXp() {
+        if (levels) {
+            return XpCurve.levelXp(amount);
+        }
+        return Math.max(0L, amount);
+    }
+
+    /**
      * Returns whether {@code progress} meets the target, the comparison upstream uses to grant
      * completion in {@code detect} line 113 ({@code totalXP >= rawXP}) and {@code tickTask} line
      * 140. The boundary is inclusive.
