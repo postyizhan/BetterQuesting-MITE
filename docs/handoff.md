@@ -1918,7 +1918,7 @@ PY
 | 方法 | 语义 |
 |---|---|
 | `canClaimBasically(UUID)` | `getCompletionInfo(uuid) != null && !hasClaimed(uuid) && !canSubmit(uuid)`；`uuid == null` → false |
-| `getState(UUID, Predicate<UUID>)` | `null` → LOCKED；已完成 → `canClaimBasically` ? UNCLAIMED : (`REPEAT_TIME > -1 && !hasClaimed` ? REPEATABLE : COMPLETED)；未完成 → `isUnlocked(...)` ? UNLOCKED : LOCKED |
+| `getState(UUID, Predicate<UUID>)` | 已完成 → `canClaimBasically` ? UNCLAIMED : (`REPEAT_TIME > -1 && !hasClaimed` ? REPEATABLE : COMPLETED)；未完成 → `isUnlocked(...)` ? UNLOCKED : LOCKED。`null` uuid **不走专用分支**，按未完成路径处理：无前置时 UNLOCKED，有未满足前置时 LOCKED |
 
 未改 `IQuest` 接口；跨任务完成查询仍由注入的 `Predicate<UUID>` 提供。
 
@@ -1926,7 +1926,7 @@ PY
 
 - 测试（真实执行）：`./gradlew --offline clean test` = **2537 tests / 0 failures / 0 errors / 0 skipped**，235 个测试类（基线 2516 +21）。
 - 反转（真实执行，命中）：把 `canClaimBasically` 里的 `!hasClaimed` 改成 `hasClaimed` → `completedRepeatableQuestWithoutRewardsIsStillCompleted` FAILED，还原后全绿。
-- 审核：**本片没有做异源审核**（夜间到点，时间用在两次测试修正上）——下轮接手应先补审 `a068ee7` 的 diff。
+- 审核（真实执行，事后补做）：`gemini-4-hydrogen-sonar` 只读审 `git show a068ee7` 一轮 **`VERDICT: PASS`**，无阻断；非阻断指出「`null` uuid 实际按未完成路径走（无前置 → UNLOCKED），与本文早先写法不符」——已按代码与测试改正本文表格。
 - **覆盖缺口（必须知道）**：`UNCLAIMED` 与 `REPEATABLE` 两个分支目前**没有测试锁定**。原因：`hasClaimed` 在 `rewards.size() <= 0` 时恒为 true，要造出「未领取」必须有一个真实 `IReward` 实现（`RewardStorage` 里放一个 stub 奖励）。这两条是最容易回归的分支，下一片应优先补。
 - **过程如实记录**：本片第一次写出 6 个失败用例（测试前置条件与 `hasClaimed` 语义冲突：辅助方法给 quest 加了奖励 stub），整片改动已回滚后重做；重做时让写稿方自己跑测试到全绿。回滚与重做的痕迹只在会话里，仓库历史只有最终提交。
 
@@ -1946,5 +1946,5 @@ PY
 **证据等级**：
 
 - 测试（真实执行）：`./gradlew --offline clean test` = **2553 tests / 0 failures / 0 errors / 0 skipped**，236 个测试类（基线 2537 +16）。
-- 审核：**未做异源审核**（测试-only 片，且夜间到点）——与 §12.43 一起列为下轮接手的第一件事。
+- 审核（真实执行，事后补做）：`gemini-4-hydrogen-sonar` 只读审 `git show 7eb2da5` 一轮 **`VERDICT: PASS`**，无阻断；非阻断只有两条文字建议（测试注释里残留「earlier draft」过程记录、本文对 REPEATABLE 的表述顺序）。
 - 本片无产品代码变更，无反转验证。
