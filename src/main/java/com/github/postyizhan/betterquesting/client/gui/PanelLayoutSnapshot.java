@@ -254,6 +254,15 @@ public final class PanelLayoutSnapshot {
         return new Builder(bounds, canvas, transform, parent, children);
     }
 
+    /**
+     * Returns an equivalent layout whose transform is {@code nextTransform}. Children, parent,
+     * canvas, and bounds are carried over unchanged; the new transform's viewport must still equal
+     * {@link #bounds()}, which the {@link Builder} validates.
+     */
+    public PanelLayoutSnapshot withTransform(CanvasScrollTransform nextTransform) {
+        return toBuilder().transform(nextTransform).build();
+    }
+
     @Override
     public boolean equals(Object other) {
         if (this == other) {

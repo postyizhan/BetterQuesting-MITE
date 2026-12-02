@@ -33,4 +33,8 @@ public interface CanvasAdapterListener {
     ) {
         return false;
     }
+
+    default boolean onScroll(CanvasModel model, double contentDeltaY) {
+        return false;
+    }
 }

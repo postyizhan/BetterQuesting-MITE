@@ -267,6 +267,33 @@ public final class PanelInteractionState {
                 focusModel, PanelActivationIntent.none(), navigationModel, historySnapshot);
     }
 
+    /**
+     * Scrolls the panel's content along the Y axis by {@code contentDeltaY} content units. A
+     * non-finite or zero delta returns this value unchanged, and so does a delta that leaves the
+     * transform where it already was (a scroll boundary clamps the transform to the same value).
+     * Activation, navigation, and history are carried over untouched. Any
+     * {@link IllegalArgumentException} fails closed to this value: an input path must never throw.
+     */
+    public PanelInteractionState scrollContentBy(double contentDeltaY) {
+        if (!Double.isFinite(contentDeltaY) || contentDeltaY == 0.0) {
+            return this;
+        }
+        try {
+            PanelLayoutSnapshot layout = focusModel.layout();
+            CanvasScrollTransform next = layout.transform().scrollBy(0.0, contentDeltaY);
+            if (next.equals(layout.transform())) {
+                return this;
+            }
+            return new PanelInteractionState(
+                focusModel.relayout(layout.withTransform(next)),
+                activationIntent,
+                navigationModel,
+                historySnapshot);
+        } catch (IllegalArgumentException rejectedScroll) {
+            return this;
+        }
+    }
+
     private PanelInteractionState withFocus(PanelFocusModel nextFocus) {
         if (nextFocus == focusModel) {
             return this;

@@ -259,6 +259,20 @@ public final class PanelFocusModel {
         return hitRoute.targetId(mouseX, mouseY).filter(indexById::containsKey);
     }
 
+    /**
+     * Rebinds this focus value to {@code nextLayout}. Scrolling only changes the coordinate
+     * mapping, not a user intent, so the focusable list and the focused ID are kept as they are;
+     * an unknown focused ID is dropped by the constructor's existing sanitize logic. A null or
+     * equivalent layout returns this value unchanged.
+     */
+    public PanelFocusModel relayout(PanelLayoutSnapshot nextLayout) {
+        if (nextLayout == null || nextLayout.equals(layout)) {
+            return this;
+        }
+        return new PanelFocusModel(
+            nextLayout, new PanelInputHitRoute(nextLayout), focusableNodeIds, focusedNodeId);
+    }
+
     private PanelFocusModel navigate(int offset) {
         if (focusableNodeIds.isEmpty()) {
             return this;

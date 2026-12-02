@@ -187,6 +187,23 @@ public class GuiScreenCanvasAdapter extends GuiScreen {
         }
     }
 
+    /**
+     * Routes one scroll step, already converted into content units, into the screen: the
+     * controller is offered it first and the renderer listener second; only a step neither
+     * consumes returns {@code false}. This method reads no platform input — reading the wheel
+     * event is the platform shell's job — and it must not be called from {@code drawScreen},
+     * because drawing must never change interaction state.
+     */
+    public boolean handleScroll(double contentDeltaY) {
+        CanvasModel current = model;
+        PanelInteractionController interactionController = controller;
+        if (interactionController != null
+            && interactionController.onScroll(current, contentDeltaY)) {
+            return true;
+        }
+        return listener.onScroll(current, contentDeltaY);
+    }
+
     @Override
     public boolean doesGuiPauseGame() {
         return false;

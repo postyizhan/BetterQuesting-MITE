@@ -30,8 +30,9 @@ import java.util.Optional;
  *
  * <p>Every callback fails closed instead of throwing: a null model, an unusable screen size, an
  * event that arrives before {@code onInit} or after {@code onClose}, a non-primary button,
- * out-of-bound coordinates, a non-focusable target, and an unmapped key all leave the current state
- * untouched and report the event as unconsumed, so the adapter falls back to its superclass.</p>
+ * out-of-bound coordinates, a non-focusable target, an unmapped key, and a zero or non-finite
+ * scroll delta all leave the current state untouched and report the event as unconsumed, so the
+ * adapter falls back to its superclass.</p>
  */
 public final class PanelInteractionController implements CanvasAdapterListener {
     /**
@@ -139,6 +140,19 @@ public final class PanelInteractionController implements CanvasAdapterListener {
                 current.navigationModel().back()));
             default -> false;
         };
+    }
+
+    /**
+     * Scrolls the published content by {@code contentDeltaY} content units. A null model or a zero
+     * or non-finite delta is not a scroll; a delta that does not change the transform (short
+     * content, or already at a boundary) is published as no change and reported unconsumed.
+     */
+    @Override
+    public boolean onScroll(CanvasModel model, double contentDeltaY) {
+        if (model == null || !Double.isFinite(contentDeltaY) || contentDeltaY == 0.0) {
+            return false;
+        }
+        return publish(snapshot.state().scrollContentBy(contentDeltaY));
     }
 
     /**
