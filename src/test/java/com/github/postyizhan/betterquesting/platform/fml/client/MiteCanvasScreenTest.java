@@ -22,6 +22,12 @@ import org.junit.jupiter.api.Test;
 class MiteCanvasScreenTest {
     private static final CanvasRect SCREEN = new CanvasRect(0, 0, 40, 30);
 
+    /**
+     * The controller clip is the whole screen here, so the chrome and the projection happen to
+     * share a rectangle; this test only proves the projection wiring. That the chrome follows the
+     * panel rectangle rather than the controller clip is pinned by
+     * {@link #chromeFollowsThePanelRectangleInsteadOfTheControllerClip()}.
+     */
     @Test
     void bridgeWiresTheControllerProjectionIntoTheRendererTarget() {
         CanvasModel input = CanvasModel.of(List.of(new CanvasTextCommand(99, 99, "input", 1)));
@@ -33,7 +39,7 @@ class MiteCanvasScreenTest {
                 PanelHistorySnapshotAdapter.from(PanelHistoryModel.of(2).push("home"))));
         RecordingTarget target = new RecordingTarget();
 
-        MiteCanvasScreen screen = new MiteCanvasScreen(input, controller, target);
+        MiteCanvasScreen screen = new MiteCanvasScreen(input, controller, target, SCREEN);
         screen.width = SCREEN.width();
         screen.height = SCREEN.height();
         emptyButtonList(screen);
@@ -49,6 +55,94 @@ class MiteCanvasScreenTest {
             "fill:0,29,40,1,#ff3c3c3c",
             "fill:0,0,1,30,#ff3c3c3c",
             "fill:39,0,1,30,#ff3c3c3c",
+            "clip:0,0,40,30",
+            "text:2,3,published",
+            "endClip"), target.events);
+    }
+
+    @Test
+    void chromeFollowsThePanelBoundsNotTheControllerClip() {
+        CanvasRect panel = new CanvasRect(5, 5, 10, 10);
+        CanvasModel canvas = CanvasModel.of(List.of(new CanvasTextCommand(2, 3, "published", 0xFFFFFFFF)));
+        PanelLayoutSnapshot layout = PanelLayoutSnapshot.builder(SCREEN).canvas(canvas).build();
+        PanelInteractionController controller = new PanelInteractionController(
+            new PanelInteractionState(
+                new PanelFocusModel(layout, List.of()),
+                PanelHistorySnapshotAdapter.from(PanelHistoryModel.of(2).push("home"))));
+        RecordingTarget target = new RecordingTarget();
+        MiteCanvasScreen screen = new MiteCanvasScreen(CanvasModel.empty(), controller, target, panel);
+
+        screen.width = SCREEN.width();
+        screen.height = SCREEN.height();
+        emptyButtonList(screen);
+        screen.initGui();
+        screen.drawScreen(7, 8, 0.25F);
+
+        assertEquals(List.of(
+            "fill:5,5,10,10,#e0101010",
+            "fill:5,5,10,1,#ff3c3c3c",
+            "fill:5,14,10,1,#ff3c3c3c",
+            "fill:5,5,1,10,#ff3c3c3c",
+            "fill:14,5,1,10,#ff3c3c3c",
+            "clip:0,0,40,30",
+            "text:2,3,published",
+            "endClip"), target.events);
+    }
+
+    @Test
+    void screenWithoutPanelBoundsPaintsNoChromeButStillDrawsTheProjection() {
+        CanvasModel canvas = CanvasModel.of(List.of(new CanvasTextCommand(2, 3, "published", 0xFFFFFFFF)));
+        PanelLayoutSnapshot layout = PanelLayoutSnapshot.builder(SCREEN).canvas(canvas).build();
+        PanelInteractionController controller = new PanelInteractionController(
+            new PanelInteractionState(
+                new PanelFocusModel(layout, List.of()),
+                PanelHistorySnapshotAdapter.from(PanelHistoryModel.of(2).push("home"))));
+        RecordingTarget target = new RecordingTarget();
+        MiteCanvasScreen screen = new MiteCanvasScreen(CanvasModel.empty(), controller, target);
+
+        screen.width = SCREEN.width();
+        screen.height = SCREEN.height();
+        emptyButtonList(screen);
+        screen.initGui();
+        screen.drawScreen(7, 8, 0.25F);
+
+        assertEquals(List.of(
+            "clip:0,0,40,30",
+            "text:2,3,published",
+            "endClip"), target.events);
+    }
+
+    /**
+     * The controller's published clip is the full screen ({@code 0,0,40,30}) while the screen was
+     * built with a different panel rectangle ({@code 5,4,20,10}). The chrome must be painted into
+     * the panel rectangle and only the content clip must follow the controller; painting the chrome
+     * against the controller clip would produce a full-screen dark fill and a border on the screen
+     * edges.
+     */
+    @Test
+    void chromeFollowsThePanelRectangleInsteadOfTheControllerClip() {
+        CanvasRect panelBounds = new CanvasRect(5, 4, 20, 10);
+        CanvasModel canvas = CanvasModel.of(List.of(new CanvasTextCommand(2, 3, "published", 0xFFFFFFFF)));
+        PanelLayoutSnapshot layout = PanelLayoutSnapshot.builder(SCREEN).canvas(canvas).build();
+        PanelInteractionController controller = new PanelInteractionController(
+            new PanelInteractionState(
+                new PanelFocusModel(layout, List.of()),
+                PanelHistorySnapshotAdapter.from(PanelHistoryModel.of(2).push("home"))));
+        RecordingTarget target = new RecordingTarget();
+
+        MiteCanvasScreen screen = new MiteCanvasScreen(CanvasModel.empty(), controller, target, panelBounds);
+        screen.width = SCREEN.width();
+        screen.height = SCREEN.height();
+        emptyButtonList(screen);
+        screen.initGui();
+        screen.drawScreen(7, 8, 0.25F);
+
+        assertEquals(List.of(
+            "fill:5,4,20,10,#e0101010",
+            "fill:5,4,20,1,#ff3c3c3c",
+            "fill:5,13,20,1,#ff3c3c3c",
+            "fill:5,4,1,10,#ff3c3c3c",
+            "fill:24,4,1,10,#ff3c3c3c",
             "clip:0,0,40,30",
             "text:2,3,published",
             "endClip"), target.events);

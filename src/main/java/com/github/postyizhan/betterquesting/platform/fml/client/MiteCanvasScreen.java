@@ -28,10 +28,19 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
     public static final double CONTENT_UNITS_PER_WHEEL_NOTCH = 3 * QuestListCanvasModel.LINE_HEIGHT;
 
     private final CanvasDrawTarget target;
+    /** The panel rectangle the chrome is painted into; {@code null} when the caller supplied none. */
+    private final CanvasRect panelBounds;
 
     /** Creates a screen backed by the real MITE draw target. */
     public MiteCanvasScreen(CanvasModel model, PanelInteractionController controller) {
-        this(model, controller, new MiteCanvasDrawTarget());
+        this(model, controller, new MiteCanvasDrawTarget(), null);
+    }
+
+    /** Creates a screen that also paints its panel background and border into {@code panelBounds}. */
+    public MiteCanvasScreen(
+        CanvasModel model, PanelInteractionController controller, CanvasRect panelBounds
+    ) {
+        this(model, controller, new MiteCanvasDrawTarget(), panelBounds);
     }
 
     /**
@@ -43,8 +52,18 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         PanelInteractionController controller,
         CanvasDrawTarget target
     ) {
+        this(model, controller, target, null);
+    }
+
+    MiteCanvasScreen(
+        CanvasModel model,
+        PanelInteractionController controller,
+        CanvasDrawTarget target,
+        CanvasRect panelBounds
+    ) {
         super(model, Objects.requireNonNull(controller, "controller"), renderer(target, controller));
         this.target = Objects.requireNonNull(target, "target");
+        this.panelBounds = panelBounds;
     }
 
     /** Returns the target owned by this screen for package-local wiring assertions. */
@@ -53,21 +72,23 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
     }
 
     /**
-     * Paints the panel background and border from the clip the controller already published, then
+     * Paints the panel background and border into the panel rectangle the opener handed in, then
      * hands the frame to the superclass, whose renderer draws the projection on top of it. The
-     * chrome is issued directly to this screen's target rather than through the renderer, so the
-     * renderer's selection and clipping contract stays untouched. A detached controller publishes
-     * no clip, so nothing is painted and the frame is only delegated.
+     * rectangle is used instead of the controller's clip on purpose: that clip is the whole screen,
+     * so painting against it would darken the entire frame and put the border on the screen edges.
+     * The chrome is issued directly to this screen's target rather than through the renderer, so the
+     * renderer's selection and clipping contract stays untouched. A screen built without a panel
+     * rectangle paints no chrome and only delegates.
      */
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
-        controller().flatMap(PanelInteractionController::clip).ifPresent(panel -> {
-            for (CanvasRectCommand command : CanvasPanelChrome.frame(panel)) {
+        if (panelBounds != null) {
+            for (CanvasRectCommand command : CanvasPanelChrome.frame(panelBounds)) {
                 CanvasRect rectangle = command.rectangle();
                 target.fillRectangle(
                     rectangle.x(), rectangle.y(), rectangle.width(), rectangle.height(), command.color());
             }
-        });
+        }
         super.drawScreen(mouseX, mouseY, partialTicks);
     }
 

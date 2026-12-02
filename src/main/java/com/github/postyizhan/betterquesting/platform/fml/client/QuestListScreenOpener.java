@@ -55,8 +55,17 @@ public final class QuestListScreenOpener {
     /** Builds the platform screen that will be displayed. */
     @FunctionalInterface
     public interface ScreenFactory {
-        /** Creates a screen for the given canvas and interaction controller. */
-        GuiScreen create(CanvasModel model, PanelInteractionController controller);
+        /**
+         * Creates a screen for the given canvas, interaction controller and panel rectangle. A
+         * factory that does not care about the panel (tests, detached screens) may return a screen
+         * built without it; such a screen simply paints no chrome.
+         */
+        GuiScreen create(CanvasModel model, PanelInteractionController controller, CanvasRect panelBounds);
+
+        /** Creates a screen that ignores the panel rectangle; delegates with {@code null}. */
+        default GuiScreen create(CanvasModel model, PanelInteractionController controller) {
+            return create(model, controller, null);
+        }
     }
 
     /** Receives the screen to display. */
@@ -103,13 +112,14 @@ public final class QuestListScreenOpener {
         if (snapshot == null || snapshot.isEmpty()) {
             return false;
         }
-        QuestListScreenContent content = QuestListScreenContent.tryOf(snapshot.get(), bounds.current())
+        CanvasRect panelBounds = bounds.current();
+        QuestListScreenContent content = QuestListScreenContent.tryOf(snapshot.get(), panelBounds)
             .orElse(null);
         if (content == null) {
             return false;
         }
         PanelInteractionController controller = new PanelInteractionController(content.state());
-        GuiScreen screen = screens.create(content.canvas(), controller);
+        GuiScreen screen = screens.create(content.canvas(), controller, panelBounds);
         if (screen == null) {
             return false;
         }

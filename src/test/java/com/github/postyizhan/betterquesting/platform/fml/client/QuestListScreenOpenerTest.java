@@ -102,7 +102,7 @@ class QuestListScreenOpenerTest {
         boolean opened = new QuestListScreenOpener(
             () -> Optional.of(snapshot),
             () -> BOUNDS,
-            (model, controller) -> new MiteCanvasScreen(model, controller, target),
+            (model, controller, panelBounds) -> new MiteCanvasScreen(model, controller, target, panelBounds),
             sink).open();
 
         assertTrue(opened);
@@ -170,9 +170,11 @@ class QuestListScreenOpenerTest {
         }
 
         @Override
-        public GuiScreen create(CanvasModel model, PanelInteractionController controller) {
+        public GuiScreen create(
+            CanvasModel model, PanelInteractionController controller, CanvasRect panelBounds
+        ) {
             creates++;
-            return nullScreen ? null : new MiteCanvasScreen(model, controller);
+            return nullScreen ? null : new MiteCanvasScreen(model, controller, panelBounds);
         }
     }
 
