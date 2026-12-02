@@ -290,4 +290,86 @@ public class TaskRetrieval extends TaskProgressableBase<int[]> {
         }
         return -1;
     }
+
+    /**
+     * Feeds {@code available} items of one candidate stack into {@code player}'s open counters and
+     * completes the task for that player when the counters are satisfied afterwards. This is the
+     * single-player part of upstream {@code Detector.run} (TaskRetrieval.java:332-380): the caller
+     * has already read the stack's id, damage, tags and ore dictionary membership, and this method
+     * only decides how many of the items count.
+     *
+     * <p>Per call:
+     * <ol>
+     *   <li>Nothing happens for a {@code null} player, {@code available <= 0} or a player who has
+     *       already completed the task.</li>
+     *   <li>The specs are visited in {@link #requiredItems} order. A spec that already reached its
+     *       {@code amount}, or that {@link #matchesRequired} rejects for this candidate, is left
+     *       alone. An open matching spec takes {@code min(amount - progress[i], what is left of
+     *       available)}, exactly upstream's {@code remCounts} rule (TaskRetrieval.java:335-370).</li>
+     *   <li>One stack may therefore feed several specs: whatever an earlier spec did not need is
+     *       still available to the next open matching spec, in list order, until {@code available}
+     *       is used up.</li>
+     * </ol>
+     *
+     * <p>The progress is stored through {@link #setUserProgress} only when at least one counter
+     * changed, and {@link #setComplete} is called only when {@link #isSatisfied} then holds.
+     *
+     * <p><b>{@code consume} is not handled here.</b> Nothing is removed from any inventory. The
+     * return value is the number of items that counted, and a {@code consume} caller decides on
+     * its basis how many items to remove from the stack. {@link #requireOnlyOneItem} only affects
+     * {@link #isSatisfied}, i.e. whether this call completes the task; it does not change the
+     * order in which the counters are fed. Upstream's {@code groupDetect} / non-consume reset of
+     * partially filled counters (TaskRetrieval.java:309-325) is likewise not part of this method.
+     *
+     * @param player the player whose counters are fed
+     * @param itemId registry name of the candidate item; {@code null} never matches the id branch
+     * @param itemMeta item damage of the candidate item
+     * @param itemDamageable whether the <em>target</em> item named by {@link ItemTypeSpec#itemId}
+     *                      is damageable, i.e. {@code Item.isDamageable()} of that item
+     * @param itemOreDictMatch whether the caller found the candidate item in the spec's
+     *                        {@link ItemTypeSpec#oreDict}
+     * @param itemTags NBT of the candidate item, or {@code null} for none
+     * @param available how many items the candidate stack holds; only this many can count
+     * @return the number of items that counted, between {@code 0} and {@code available};
+     *         {@code 0} means no counter changed
+     */
+    public int applyItem(UUID player, String itemId, int itemMeta, boolean itemDamageable,
+                         boolean itemOreDictMatch, NBTTagCompound itemTags, int available) {
+        if (player == null || available <= 0 || isComplete(player)) {
+            return 0;
+        }
+        int[] progress = getUsersProgress(player);
+        int left = feedOpenSpecs(progress, itemId, itemMeta, itemDamageable, itemOreDictMatch, itemTags, available);
+        int taken = available - left;
+        if (taken > 0) {
+            setUserProgress(player, progress);
+            if (isSatisfied(progress)) {
+                setComplete(player);
+            }
+        }
+        return taken;
+    }
+
+    /**
+     * Adds items to every open matching counter of {@code progress}, in {@link #requiredItems}
+     * order, each counter taking at most {@code amount - progress[i]} and at most what is left of
+     * {@code budget}. Mutates {@code progress} in place.
+     *
+     * @return the part of {@code budget} that no counter took
+     */
+    private int feedOpenSpecs(int[] progress, String itemId, int itemMeta, boolean damageable, boolean oreDictMatch, NBTTagCompound tags, int budget) {
+        int left = budget;
+        for (int i = 0; i < requiredItems.size() && left > 0; i++) {
+            if (progress[i] >= requiredItems.get(i).amount) {
+                continue;
+            }
+            if (!matchesRequired(i, itemId, itemMeta, damageable, oreDictMatch, tags)) {
+                continue;
+            }
+            int take = Math.min(requiredItems.get(i).amount - progress[i], left);
+            progress[i] += take;
+            left -= take;
+        }
+        return left;
+    }
 }

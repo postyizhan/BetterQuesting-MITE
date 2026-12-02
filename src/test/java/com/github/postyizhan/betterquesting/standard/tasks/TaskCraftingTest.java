@@ -972,6 +972,172 @@ class TaskCraftingTest {
     }
 
     @Nested
+    class ApplyCraftedTest {
+
+        @Test
+        void singleSpecCapsAtAmountAndCompletes() {
+            TaskCrafting task = singleSpecAmountTask(3);
+
+            assertTrue(task.applyCrafted(PLAYER_A, STONE, 0, false, false, null, 2));
+            assertArrayEquals(new int[] {2}, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+
+            assertTrue(task.applyCrafted(PLAYER_A, STONE, 0, false, false, null, 5));
+            assertArrayEquals(new int[] {3}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void everyMatchingSpecGetsTheFullAmount() {
+            TaskCrafting task = sameItemTwoSpecTask(2, 3);
+
+            assertTrue(task.applyCrafted(PLAYER_A, STONE, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {2, 3}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void matchingSpecsShareNothing() {
+            TaskCrafting task = sameItemTwoSpecTask(2, 3);
+
+            assertTrue(task.applyCrafted(PLAYER_A, STONE, 0, false, false, null, 2));
+            assertArrayEquals(new int[] {2, 2}, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void nonMatchingSpecStaysUntouched() {
+            TaskCrafting task = new TaskCrafting();
+            task.requiredItems.add(specOf(STONE, 0, 2, ""));
+            task.requiredItems.add(specOf(LOG, 0, 3, ""));
+
+            assertTrue(task.applyCrafted(PLAYER_A, STONE, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {2, 0}, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+
+            assertFalse(task.applyCrafted(PLAYER_A, PAPER, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {2, 0}, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void alreadyFullSpecIsNotExceededAndAloneYieldsFalse() {
+            TaskCrafting task = singleSpecAmountTask(2);
+
+            assertTrue(task.applyCrafted(PLAYER_A, STONE, 0, false, false, null, 2));
+            assertTrue(task.isComplete(PLAYER_A));
+
+            assertFalse(task.applyCrafted(PLAYER_A, STONE, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {2}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void zeroOrNegativeProducedChangesNothing() {
+            TaskCrafting task = singleSpecAmountTask(3);
+
+            assertFalse(task.applyCrafted(PLAYER_A, STONE, 0, false, false, null, 0));
+            assertFalse(task.applyCrafted(PLAYER_A, STONE, 0, false, false, null, -5));
+            assertArrayEquals(new int[] {0}, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+            assertEquals(0, userProgressEntryCount(task));
+        }
+
+        @Test
+        void nullPlayerChangesNothing() {
+            TaskCrafting task = singleSpecAmountTask(3);
+
+            assertFalse(task.applyCrafted(null, STONE, 0, false, false, null, 5));
+            assertArrayEquals(new int[] {0}, task.getUsersProgress(PLAYER_A));
+            assertEquals(0, userProgressEntryCount(task));
+        }
+
+        @Test
+        void completedPlayerChangesNothing() {
+            TaskCrafting task = singleSpecAmountTask(2);
+
+            assertTrue(task.applyCrafted(PLAYER_A, STONE, 0, false, false, null, 10));
+            assertTrue(task.isComplete(PLAYER_A));
+
+            assertFalse(task.applyCrafted(PLAYER_A, STONE, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {2}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void progressIsKeptPerPlayer() {
+            TaskCrafting task = singleSpecAmountTask(3);
+
+            assertTrue(task.applyCrafted(PLAYER_A, STONE, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {3}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+            assertArrayEquals(new int[] {0}, task.getUsersProgress(PLAYER_B));
+            assertFalse(task.isComplete(PLAYER_B));
+
+            assertTrue(task.applyCrafted(PLAYER_B, STONE, 0, false, false, null, 2));
+            assertArrayEquals(new int[] {2}, task.getUsersProgress(PLAYER_B));
+            assertFalse(task.isComplete(PLAYER_B));
+            assertArrayEquals(new int[] {3}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void oreDictBranchCountsWhenCallerReportsMatch() {
+            TaskCrafting task = new TaskCrafting();
+            task.requiredItems.add(specOf("", 0, 2, "logWood"));
+
+            assertFalse(task.applyCrafted(PLAYER_A, LOG, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {0}, task.getUsersProgress(PLAYER_A));
+            assertEquals(0, userProgressEntryCount(task));
+
+            assertTrue(task.applyCrafted(PLAYER_A, LOG, 0, false, true, null, 10));
+            assertArrayEquals(new int[] {2}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void metaIsIgnoredOnlyForDamageableTarget() {
+            TaskCrafting task = exactMetaTask();
+
+            assertFalse(task.applyCrafted(PLAYER_A, STONE, 9, false, false, null, 10));
+            assertTrue(task.applyCrafted(PLAYER_A, STONE, 9, true, false, null, 10));
+            assertArrayEquals(new int[] {1}, task.getUsersProgress(PLAYER_A));
+        }
+
+        @Test
+        void nbtMismatchCountsNothingWhenNbtIsChecked() {
+            TaskCrafting task = new TaskCrafting();
+            ItemTypeSpec spec = specOf(STONE, 0, 1, "");
+            spec.tags.setInteger("a", 1);
+            task.requiredItems.add(spec);
+            task.ignoreNBT = false;
+            NBTTagCompound mismatch = new NBTTagCompound();
+            mismatch.setInteger("a", 2);
+
+            assertFalse(task.applyCrafted(PLAYER_A, STONE, 0, false, false, mismatch, 10));
+            assertArrayEquals(new int[] {0}, task.getUsersProgress(PLAYER_A));
+            assertEquals(0, userProgressEntryCount(task));
+
+            assertTrue(task.applyCrafted(PLAYER_A, STONE, 0, false, false, spec.tags, 10));
+            assertArrayEquals(new int[] {1}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void allowFlagsDoNotGateCounting() {
+            TaskCrafting task = sameItemTwoSpecTask(2, 3);
+            task.allowCraft = false;
+            task.allowSmelt = false;
+            task.allowAnvil = false;
+            task.allowCraftedFromStatistics = false;
+
+            assertTrue(task.applyCrafted(PLAYER_A, STONE, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {2, 3}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+    }
+
+    @Nested
     class FactoryTest {
 
         @Test
@@ -1094,6 +1260,13 @@ class TaskCraftingTest {
         return task;
     }
 
+    private static TaskCrafting sameItemTwoSpecTask(int first, int second) {
+        TaskCrafting task = new TaskCrafting();
+        task.requiredItems.add(specOf(STONE, 0, first, ""));
+        task.requiredItems.add(specOf(STONE, 0, second, ""));
+        return task;
+    }
+
     private static TaskCrafting threeSpecAmountTask(int first, int second, int third) {
         TaskCrafting task = new TaskCrafting();
         task.requiredItems.add(specOf(STONE, 0, first, ""));
@@ -1132,6 +1305,10 @@ class TaskCraftingTest {
         NBTTagCompound nbt = new NBTTagCompound();
         nbt.setTag("userProgress", list);
         return nbt;
+    }
+
+    private static int userProgressEntryCount(TaskCrafting task) {
+        return NbtCompat.getListOrEmpty(task.writeProgressToNBT(new NBTTagCompound(), null), "userProgress").tagCount();
     }
 
     private static long countRegistrations(String registryName) {

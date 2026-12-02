@@ -695,6 +695,191 @@ class TaskRetrievalTest {
     }
 
     @Nested
+    class ApplyItemTest {
+
+        @Test
+        void singleSpecTakesWhatIsAvailableThenOnlyWhatIsMissing() {
+            TaskRetrieval task = singleSpecAmountTask(3);
+
+            assertEquals(2, task.applyItem(PLAYER_A, STONE, 0, false, false, null, 2));
+            assertArrayEquals(new int[] {2}, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+
+            assertEquals(1, task.applyItem(PLAYER_A, STONE, 0, false, false, null, 5));
+            assertArrayEquals(new int[] {3}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+
+            assertEquals(0, task.applyItem(PLAYER_A, STONE, 0, false, false, null, 5));
+            assertArrayEquals(new int[] {3}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void oneStackFeedsBothSpecsMatchingTheSameItem() {
+            TaskRetrieval task = sameItemTwoSpecTask(2, 3);
+
+            assertEquals(5, task.applyItem(PLAYER_A, STONE, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {2, 3}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void leftoverAfterAnEarlierSpecGoesToTheNextOpenSpec() {
+            TaskRetrieval task = sameItemTwoSpecTask(2, 3);
+
+            assertEquals(3, task.applyItem(PLAYER_A, STONE, 0, false, false, null, 3));
+            assertArrayEquals(new int[] {2, 1}, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+
+            assertEquals(2, task.applyItem(PLAYER_A, STONE, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {2, 3}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void onlyMatchingSpecIsFed() {
+            TaskRetrieval task = new TaskRetrieval();
+            task.requiredItems.add(specOf(STONE, 0, 2, ""));
+            task.requiredItems.add(specOf(LOG, 0, 3, ""));
+
+            assertEquals(2, task.applyItem(PLAYER_A, STONE, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {2, 0}, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+
+            assertEquals(0, task.applyItem(PLAYER_A, "minecraft:dirt", 0, false, false, null, 10));
+            assertArrayEquals(new int[] {2, 0}, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void zeroOrNegativeAvailableCountsNothing() {
+            TaskRetrieval task = singleSpecAmountTask(3);
+
+            assertEquals(0, task.applyItem(PLAYER_A, STONE, 0, false, false, null, 0));
+            assertEquals(0, task.applyItem(PLAYER_A, STONE, 0, false, false, null, -5));
+            assertArrayEquals(new int[] {0}, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+            assertEquals(0, userProgressEntryCount(task));
+        }
+
+        @Test
+        void nullPlayerCountsNothing() {
+            TaskRetrieval task = singleSpecAmountTask(3);
+
+            assertEquals(0, task.applyItem(null, STONE, 0, false, false, null, 5));
+            assertArrayEquals(new int[] {0}, task.getUsersProgress(PLAYER_A));
+            assertEquals(0, userProgressEntryCount(task));
+        }
+
+        @Test
+        void completedPlayerCountsNothing() {
+            TaskRetrieval task = new TaskRetrieval();
+            task.requiredItems.add(specOf(STONE, 0, 2, ""));
+            task.requiredItems.add(specOf(LOG, 0, 3, ""));
+            task.requireOnlyOneItem = true;
+            assertEquals(2, task.applyItem(PLAYER_A, STONE, 0, false, false, null, 10));
+            assertTrue(task.isComplete(PLAYER_A));
+
+            assertEquals(0, task.applyItem(PLAYER_A, LOG, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {2, 0}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void requireOnlyOneItemCompletesOnceOneSpecIsFull() {
+            TaskRetrieval task = new TaskRetrieval();
+            task.requiredItems.add(specOf(STONE, 0, 2, ""));
+            task.requiredItems.add(specOf(LOG, 0, 3, ""));
+            task.requireOnlyOneItem = true;
+
+            assertTrue(task.isSatisfied(new int[] {2, 0}));
+
+            assertEquals(2, task.applyItem(PLAYER_A, STONE, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {2, 0}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void requireOnlyOneItemStillFeedsSpecsInListOrder() {
+            TaskRetrieval task = sameItemTwoSpecTask(2, 3);
+            task.requireOnlyOneItem = true;
+
+            assertEquals(5, task.applyItem(PLAYER_A, STONE, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {2, 3}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void progressIsKeptPerPlayer() {
+            TaskRetrieval task = singleSpecAmountTask(3);
+
+            assertEquals(3, task.applyItem(PLAYER_A, STONE, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {3}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+            assertArrayEquals(new int[] {0}, task.getUsersProgress(PLAYER_B));
+            assertFalse(task.isComplete(PLAYER_B));
+
+            assertEquals(2, task.applyItem(PLAYER_B, STONE, 0, false, false, null, 2));
+            assertArrayEquals(new int[] {2}, task.getUsersProgress(PLAYER_B));
+            assertFalse(task.isComplete(PLAYER_B));
+            assertArrayEquals(new int[] {3}, task.getUsersProgress(PLAYER_A));
+        }
+
+        @Test
+        void oreDictBranchCountsWhenCallerReportsMatch() {
+            TaskRetrieval task = new TaskRetrieval();
+            task.requiredItems.add(specOf("", 0, 2, "logWood"));
+
+            assertEquals(0, task.applyItem(PLAYER_A, LOG, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {0}, task.getUsersProgress(PLAYER_A));
+
+            assertEquals(2, task.applyItem(PLAYER_A, LOG, 0, false, true, null, 10));
+            assertArrayEquals(new int[] {2}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void metaIsIgnoredOnlyForDamageableTarget() {
+            TaskRetrieval task = exactMetaTask();
+
+            assertEquals(0, task.applyItem(PLAYER_A, STONE, 9, false, false, null, 10));
+            assertEquals(1, task.applyItem(PLAYER_A, STONE, 9, true, false, null, 10));
+            assertArrayEquals(new int[] {1}, task.getUsersProgress(PLAYER_A));
+        }
+
+        @Test
+        void nbtMismatchCountsNothingWhenNbtIsChecked() {
+            TaskRetrieval task = new TaskRetrieval();
+            ItemTypeSpec spec = specOf(STONE, 0, 1, "");
+            spec.tags.setInteger("a", 1);
+            task.requiredItems.add(spec);
+            task.ignoreNBT = false;
+            NBTTagCompound mismatch = new NBTTagCompound();
+            mismatch.setInteger("a", 2);
+
+            assertEquals(0, task.applyItem(PLAYER_A, STONE, 0, false, false, mismatch, 10));
+            assertArrayEquals(new int[] {0}, task.getUsersProgress(PLAYER_A));
+            assertEquals(0, userProgressEntryCount(task));
+
+            assertEquals(1, task.applyItem(PLAYER_A, STONE, 0, false, false, spec.tags, 10));
+            assertArrayEquals(new int[] {1}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void consumeFlagDoesNotChangeCounting() {
+            TaskRetrieval task = sameItemTwoSpecTask(2, 3);
+            task.consume = true;
+
+            assertEquals(3, task.applyItem(PLAYER_A, STONE, 0, false, false, null, 3));
+            assertArrayEquals(new int[] {2, 1}, task.getUsersProgress(PLAYER_A));
+            assertEquals(2, task.applyItem(PLAYER_A, STONE, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {2, 3}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+    }
+
+    @Nested
     class FactoryTest {
 
         @Test
@@ -804,6 +989,13 @@ class TaskRetrievalTest {
         return task;
     }
 
+    private static TaskRetrieval sameItemTwoSpecTask(int first, int second) {
+        TaskRetrieval task = new TaskRetrieval();
+        task.requiredItems.add(specOf(STONE, 0, first, ""));
+        task.requiredItems.add(specOf(STONE, 0, second, ""));
+        return task;
+    }
+
     private static TaskRetrieval threeSpecAmountTask(int first, int second, int third) {
         TaskRetrieval task = new TaskRetrieval();
         task.requiredItems.add(specOf(STONE, 0, first, ""));
@@ -842,6 +1034,10 @@ class TaskRetrievalTest {
         NBTTagCompound nbt = new NBTTagCompound();
         nbt.setTag("userProgress", list);
         return nbt;
+    }
+
+    private static int userProgressEntryCount(TaskRetrieval task) {
+        return NbtCompat.getListOrEmpty(task.writeProgressToNBT(new NBTTagCompound(), null), "userProgress").tagCount();
     }
 
     private static long countRegistrations(String registryName) {

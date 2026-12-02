@@ -297,4 +297,79 @@ public class TaskCrafting extends TaskProgressableBase<int[]> {
         }
         return -1;
     }
+
+    /**
+     * Counts {@code produced} crafted items of one result stack into {@code player}'s open
+     * counters and completes the task for that player when every counter is satisfied afterwards.
+     * The caller has already read the stack's id, damage, tags and ore dictionary membership;
+     * this method only decides which counters grow.
+     *
+     * <p>Per call:
+     * <ol>
+     *   <li>Nothing happens for a {@code null} player, {@code produced <= 0} or a player who has
+     *       already completed the task (upstream {@code detect} skips complete players,
+     *       TaskCrafting.java:150).</li>
+     *   <li>A copy of the player's progress is taken and {@link #requiredItems} is visited in
+     *       order. Every spec that has not reached its {@code amount} and that
+     *       {@link #matchesRequired} accepts for this stack gets the <em>full</em>
+     *       {@code produced}: {@code progress[i] = min(progress[i] + produced, amount[i])}.
+     *       Nothing is shared between specs and nothing is deducted per spec; a spec that is
+     *       already full, or that does not match, is left alone.</li>
+     *   <li>One result stack therefore fills <em>every</em> open matching spec at once, each
+     *       capped at its own {@code amount}.</li>
+     * </ol>
+     *
+     * <p>The progress is stored through {@link #setUserProgress} only when at least one counter
+     * changed, and {@link #setComplete} is called only when {@link #isSatisfied} then holds, which
+     * requires <em>every</em> spec to be full; there is no "any one item" mode here.
+     *
+     * <p><b>This is upstream's rule, and it differs from {@link TaskRetrieval}.</b> Upstream
+     * {@code onItemInternal} (TaskCrafting.java:219-250) adds the whole stack size to each
+     * matching entry independently, so one stack of 10 fills both a spec needing 2 and a spec
+     * needing 3. {@link TaskRetrieval#applyItem} instead shares one stack's count across the open
+     * specs, because upstream's retrieval detector does (TaskRetrieval.java:335-370); the two task
+     * types simply have different upstream semantics and this method does not borrow the retrieval
+     * one. The {@code allowCraft} / {@code allowSmelt} / {@code allowAnvil} gates of upstream
+     * {@code onItemCraft} / {@code onItemSmelt} / {@code onItemAnvil} (TaskCrafting.java:189-203)
+     * are the caller's job and are not checked here.
+     *
+     * @param player the player whose counters are fed
+     * @param itemId registry name of the crafted item; {@code null} never matches the id branch
+     * @param itemMeta item damage of the crafted item
+     * @param itemDamageable whether the <em>target</em> item named by {@link ItemTypeSpec#itemId}
+     *                      is damageable, i.e. {@code Item.isDamageable()} of that item
+     * @param itemOreDictMatch whether the caller found the crafted item in the spec's
+     *                        {@link ItemTypeSpec#oreDict}
+     * @param itemTags NBT of the crafted item, or {@code null} for none
+     * @param produced how many items were crafted; added in full to every open matching spec
+     * @return whether at least one counter changed; a stack that matches only full specs, or no
+     *         spec at all, returns {@code false} and stores nothing
+     */
+    public boolean applyCrafted(UUID player, String itemId, int itemMeta, boolean itemDamageable,
+                                 boolean itemOreDictMatch, NBTTagCompound itemTags, int produced) {
+        if (player == null || produced <= 0 || isComplete(player)) {
+            return false;
+        }
+        int[] progress = getUsersProgress(player);
+        boolean changed = false;
+        for (int i = 0; i < requiredItems.size(); i++) {
+            int amount = requiredItems.get(i).amount;
+            if (progress[i] >= amount) {
+                continue;
+            }
+            if (!matchesRequired(i, itemId, itemMeta, itemDamageable, itemOreDictMatch, itemTags)) {
+                continue;
+            }
+            // 差额写法：避免 progress > 0 且 produced 接近 Integer.MAX_VALUE 时 int 加法溢出（与 TaskRetrieval 一致）
+            progress[i] += Math.min(amount - progress[i], produced);
+            changed = true;
+        }
+        if (changed) {
+            setUserProgress(player, progress);
+            if (isSatisfied(progress)) {
+                setComplete(player);
+            }
+        }
+        return changed;
+    }
 }
