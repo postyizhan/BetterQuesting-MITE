@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `feat(questing): 增加 Meeting 任务的配置编解码与实体类型匹配`（本条 docs 提交之前共 148 个提交，含本条为 149）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `feat(questing): 增加带每玩家计数的任务基类`（本条 docs 提交之前共 149 个提交，含本条为 150）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 148（本条 docs 提交之前；含本条为 149） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat(questing): 增加 Meeting 任务的配置编解码与实体类型匹配`（其前一个是 `docs: 同步基线到 1559/0 并记录 Location 配置与纯几何（§12.20）`） | `git log -3 --format=%s` |
-| 分支与远端 | 写作时 `origin/main == 15d9fac`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
+| 提交数 | 149（本条 docs 提交之前；含本条为 150） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat(questing): 增加带每玩家计数的任务基类`（其前一个是 `docs: 同步基线到 1583/0 并记录 Meeting 配置与类型匹配（§12.21）`） | `git log -3 --format=%s` |
+| 分支与远端 | 写作时 `origin/main == 797d1f0`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 本条 docs 提交**只含 `docs/`** | `git status --porcelain` |
-| 主源码 | 244 个文件 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 140 个文件（其中 133 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1583 个测试、0 failure、0 error、0 skipped**，134 个测试类（2026-12-03 01:5x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18），`1531 → 1537` 存储层保存重载 +6（§12.19），`1537 → 1559` Location 配置与纯几何 +22（§12.20），`1559 → 1583` Meeting 配置与实体类型匹配 +24（§12.21））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
+| 主源码 | 245 个文件 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 141 个文件（其中 134 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1608 个测试、0 failure、0 error、0 skipped**，135 个测试类（2026-12-03 02:1x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18），`1531 → 1537` 存储层保存重载 +6（§12.19），`1537 → 1559` Location 配置与纯几何 +22（§12.20），`1559 → 1583` Meeting 配置与实体类型匹配 +24（§12.21），`1583 → 1608` 计数任务基类 +25（§12.22））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
 
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
@@ -1483,3 +1483,29 @@ PY
 - **未验证**：`detect` 完全未实现（没有实体查询、没有 NBT 比较、没有发放完成）；`TaskMeeting` 从未在游戏里创建或完成；专服未启动。
 
 **下一片建议**：`TaskHunt`（同组第三个，需要实体类型 + 击杀计数，纯值语义仍可测），或 `TaskRetrieval` 的物品计数规则。两者都不需要画面。
+
+### 12.22 带每玩家计数的任务基类（`797d1f0`，2026-12-03 02:1x）
+
+阶段 6 第 3 组（Hunt）的前置。上游 `TaskHunt`/`TaskRetrieval` 都继承 `TaskProgressableBase<T>`，本片只搬基类，**不含任何具体任务**。
+
+| 新增 | 语义 |
+|---|---|
+| `standard/tasks/base/TaskProgressableBase<T>` | `TreeMap<UUID,T> userProgress`；`setUserProgress` 忽略 null uuid/value；`getUsersProgress` 抽象（子类缺省 0）；`resetUser` 覆盖后同时清完成集合与计数（`null` = 全部） |
+| 进度持久化 | 在父类 `completeUsers` 列表之外再写 `userProgress` 列表（每条 compound：`uuid` 字符串 + 子类定义的值键，Hunt 将是 `value`）；`merge=false` 清空、`true` 合并；只写 `users` 子集；空列表也写 tag |
+| 批量接口 | 用 `Map<UUID,T>`（`LinkedHashMap`，保持传入顺序）替代上游 `List<Tuple2<UUID,T>>`——本仓库没有 `Tuple2`，也不新建 |
+| 坏条目策略 | 非 10 号元素、`uuid` 非 8 号标签、`UUID.fromString` 的 `IllegalArgumentException`、子类值读取的 `IllegalArgumentException | net.minecraft.ReportedException` 四道门跳过；**`NullPointerException` 等实现缺陷不吞** |
+
+**决策**：
+
+1. `readProgressFromNBT` 走 `setUserProgress` 而不是直接 `put`：子类返回 `null` 时被忽略，否则 `getUsersProgress` 的「`containsKey` 区分有无记录」语义会被破坏，且写回时会把 null 交给子类（拆箱 NPE）。
+2. 脏标记仍不做：`QuestInstance` 在 quest 层 `markDirty`，任务对象再加一层会重复。
+3. catch 收窄到 `ReportedException`（MITE 的 NBT 读取异常）而不是 `RuntimeException`，避免把子类缺陷当成坏数据吞掉。
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **1608 tests / 0 failures / 0 errors / 0 skipped**，135 个测试类（基线 1583 +25，全在新增 `TaskProgressableBaseTest`，用一个内部 `CountingTask` 子类驱动）。
+- 反转（真实执行，`--rerun-tasks`，两条都命中）：① 去掉 `merge == false` 时对 `userProgress` 的清空 → `readProgressWithoutMergeDropsExistingProgress` FAILED；② 子集过滤取反（`!users.contains(uuid)`）→ `writeProgressWithSubsetWritesOnlyThatSubset` 与 `writeProgressOmitsPlayersNotInSubset` FAILED。
+- 审核（真实执行）：写稿 opencode/GLM 5.4，`gemini-4-hydrogen-sonar` 只读审实际 diff 两轮。第一轮 **BLOCK**（`readProgressFromNBT` 绕过 `setUserProgress`，子类返回 null 会污染映射）+ 两条非阻断（`catch RuntimeException` 过宽、`bulkProgress` 未防御 null）；全部采纳后第二轮 PASS。
+- **未验证**：没有任何具体任务使用它；玩家计数从未在游戏里增减；专服未启动。
+
+**下一片建议**：`TaskHunt`（`idName`/`damageType`/`required` + 击杀计数规则 `Math.min(required, current+1)`），纯值可测；`detect` 与击杀事件桥留待后续。
