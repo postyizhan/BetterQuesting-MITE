@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `feat(gui): 把任务列表颜色常量迁成主题值类型 QuestListTheme`（本条 docs 提交之前共 143 个提交，含本条为 144）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `feat(questing): 增加 Checkbox 任务的完成状态与工厂注册`（本条 docs 提交之前共 145 个提交，含本条为 146）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 143（本条 docs 提交之前；含本条为 144） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat(gui): 把任务列表颜色常量迁成主题值类型 QuestListTheme`（其前一个是 `docs: 同步基线到 1500/0 并记录键盘接线（§12.16）`） | `git log -3 --format=%s` |
-| 分支与远端 | 写作时 `origin/main == de5177e`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
+| 提交数 | 145（本条 docs 提交之前；含本条为 146） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat(questing): 增加 Checkbox 任务的完成状态与工厂注册`（其前一个是 `docs: 同步基线到 1507/0 并记录主题值类型（§12.17）`） | `git log -3 --format=%s` |
+| 分支与远端 | 写作时 `origin/main == 7f05d81`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 本条 docs 提交**只含 `docs/`** | `git status --porcelain` |
-| 主源码 | 236 个文件 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 136 个文件（其中 129 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1507 个测试、0 failure、0 error、0 skipped**，130 个测试类（2026-12-03 02:0x 在工作区 `./gradlew --offline clean test` 实测；`1476 → 1487` 查询编辑→画布重建 +11（§12.15），`1487 → 1500` 键盘接线 +13（§12.16），`1500 → 1507` 主题值类型 +7（§12.17））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
+| 主源码 | 240 个文件 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 137 个文件（其中 130 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1531 个测试、0 failure、0 error、0 skipped**，131 个测试类（2026-12-03 00:4x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
 
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
@@ -1384,3 +1384,30 @@ PY
 - **流程偏差（如实记录）**：本片先 commit 才补跑异源审核（顺序违规），审核结论 PASS、随后按意见微调注释并 `--amend` 同一提交；没有把未审内容当成已审内容对外宣称。
 - 过程中修掉两个真实失败（未放宽断言）：①`QuestListTheme` javadoc 里出现 `org.lwjgl.opengl.GL11` 字面量，被既有 `CanvasRenderAdapterTest.theDrawSeamKeepsNoPlatformRenderingDependency` 的源码扫描抓到（`client/gui` 禁止该字面量，注释也算）；②`LIGHT` 的 border 与 `DEFAULT` 同色，导致「浅色主题确实不同」断言失败。
 - **未验证**：没有主题切换、配置项或资源包；Screen 仍只使用默认主题；真机未复验。
+
+### 12.18 Checkbox 任务的纯逻辑（阶段 6 第 1 片，`7f05d81`，2026-12-03 00:4x）
+
+`plan.md` 阶段 6 第 1 项是任务类型。上游 `bq_standard` 的 `TaskBase` / `TaskCheckbox` / `FactoryTaskCheckbox` 在此之前一行都没有移植。本片按 `plan.md` §2.1 的包映射（`bq_standard.*` → `com.github.postyizhan.betterquesting.standard.*`）只做**纯逻辑**，不碰 GUI、网络、detect、奖励：
+
+| 新增 | 语义 |
+|---|---|
+| `standard/tasks/base/TaskBase` | `TreeSet<UUID> completeUsers`（自然序，输出字节稳定）；`isComplete(null)` 视为未完成不抛；`setComplete(null)` 忽略；`resetUser(null)` = 清空全部；`writeProgressToNBT(nbt, users)`：`users == null` 写全部、否则只写 `users.contains(uuid)` 的，键 `completeUsers`，**空集合也写 tag**；`readProgressFromNBT(nbt, merge)`：`merge == false` 先清空、`true` 合并，非字符串元素 / `data == null` / 空串 / 非法 UUID 一律跳过不抛 |
+| `standard/tasks/TaskCheckbox` | 无配置任务：`writeToNBT` 原样返回、`readFromNBT` 空实现；`getUnlocalisedName()` = `bq_standard.task.checkbox`；`getFactoryID()` 取工厂 |
+| `standard/tasks/factory/FactoryTaskCheckbox` | 单例 `INSTANCE`，`ID = ResourceKey.parse("bq_standard:checkbox")`，`createNew()` / `loadFromData()` |
+| `standard/tasks/StandardTaskFactories` | `register()` 用 `getFactory(id) == null` 先判再注册（`TaskRegistry.register` 重复即抛 `IllegalArgumentException`），可重复调用；纯 common 侧 |
+| `CommonBootstrap.initialize()` | 在 `MutationServerWiring.registerReader()` 之后加一行 `StandardTaskFactories.register();`，不动 `initialized` 幂等语义 |
+
+**决策**：
+
+1. **写字符串必须用双参构造**。MITE 的 `NBTTagString(String)` 把参数当**标签名**且 `data` 留 null（`javap -p` 实测两个构造器），上一轮同一片 4 个读回断言全部拿到 `null` 就是栽在这里。现在统一 `new NBTTagString("", uuid.toString())`，并在测试里留了回归哨兵 `miteStringTagRequiresTwoArgumentConstructorToCarryAValue` 锁住这条语义。
+2. **工厂声明成 `IFactoryData<ITask, NBTTagCompound>`**（与上游一致），`createNew()`/`loadFromData()` 返回类型仍写 `TaskCheckbox`（协变返回）。第一稿写成 `IFactoryData<TaskCheckbox, NBTTagCompound>` 直接编译失败：Java 泛型不变，`TaskRegistry.register` 只收 `IFactoryData<ITask, NBTTagCompound>`。
+3. **任务不持有 `DirtyPlayerSink`**。`QuestInstance.setComplete/resetUser` 已经在 quest 层 `dirtyPlayers.markDirty(...)`，任务对象再报一次会重复；本片不做持久化脏标记，也没有声称接通。
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **1531 tests / 0 failures / 0 errors / 0 skipped**，131 个测试类（基线 1507 +24，全在新增 `standard/tasks/TaskCheckboxTest`）。
+- 反转（真实执行，`--rerun-tasks`，都命中）：① 写侧改回单参 `new NBTTagString(uuid.toString())` → `progressRoundTripsThroughNbt`、`writeProgressWithSubsetWritesOnlySubset`、`readProgressWithoutMergeRebuildsFromScratch`、`readProgressWithMergeKeepsExistingPlayers` 四个 FAILED，还原后全绿；② `StandardTaskFactories.registerIfAbsent` 去掉 `getFactory == null` 判断 → `registrationIsIdempotent` FAILED。
+- 审核（真实执行）：写稿 opencode/GLM 5.4，`gemini-4-hydrogen-sonar` 只读审实际 diff 两轮，BLOCKING 均为无、`VERDICT: PASS`。第一轮三条非阻断：已采纳两条（`TreeSet.contains(null)` 在非空集合抛 NPE → `isComplete` 加 null 门 + 新用例；`TAG_STRING_ID=8` 魔数+强转 → 改 `instanceof`），未采纳一条（非法 UUID 静默跳过不打日志：本类没有 logger 约定，javadoc 已写明跳过语义）。第二轮另提 `nbt == null` 未防御——与仓库既有约定一致（调用方保证非 null），不改。
+- **未验证**：真实存档里的进度 NBT 从未由本类写过或读过（`TaskStorage`/`QuestProgressPersistence` 尚未接 `bq_standard:checkbox` 的端到端存档流转）；`detect()`、奖励、网络同步、客户端 GUI 全部未开始；专服未启动。
+
+**下一片建议**：`plan.md` 阶段 6 的第二个任务类型（`TaskRetrieval`/`TaskHunt` 一类）的纯逻辑，或先给 `TaskStorage.readProgressFromNBT` 补一条 Checkbox 端到端回读（工厂 → 任务 → 进度 → 再读回），把本片与存储层真正串起来。两者都不需要画面。
