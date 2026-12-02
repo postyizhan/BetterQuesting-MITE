@@ -903,6 +903,9 @@ grep -rln -i "eferred\|TODO" src/main/java
 - 预置后首次构建会重建 loom 缓存并重映射中间 jar（`Found existing cache lock file, rebuilding loom cache`），约 1 分钟；之后全量 `test --rerun-tasks` 约 40 秒。
 - ~~**有一个负载敏感的时序测试**，与载体平台相关而非环境坑。~~ 已修复（`2ab60bf`，见「当前真实基线」末尾）。但它留下的教训仍成立：**并发时序测试不能靠一次绿就算过**——那个测试实测在负载 2.4 单独跑会失败、负载 17 单独跑却通过，负载相关性是概率性的，判定修复是否有效必须反复跑并用反转法对照。
 - `strings`、`docker`（当前用户不在 docker 组）在本机不可用；需要看 class 常量池时用 python 的 `re.findall(rb'[\x20-\x7e]{6,}', data)` 代替 `strings`。
+- **`runClient` 在载体上不可能成功：LWJGL 2.9.0 的本地库全是 x86/x86-64，aarch64 加载不了**（2026-12-02 §12.9 后实测）。`./gradlew runClient` 会在 `org.lwjgl.Sys.<clinit>` 抛
+  `java.lang.UnsatisfiedLinkError: …/loom-cache/natives/1.6.4-MITE/liblwjgl.so: wrong ELF class: ELFCLASS32`，
+  并且 `liblwjgl64.so` 的 ELF `e_machine = 0x3e`（x86-64），同样不能在 aarch64 上加载——依赖来自 `org.lwjgl.lwjgl:lwjgl-platform:2.9.0:natives-linux`，这个 artifact 本身只有 x86 版本。因此**本机不只是缺 X 显示**：即使装了 Xvfb + Mesa 软件渲染，客户端仍然起不来。要取 runClient 单帧证据，必须在**带图形会话的 x86_64 环境**（MacBook + Rosetta 下的 x86_64 JVM、或 x86_64 VM）上跑，或者先解决 aarch64 LWJGL2 本地库（大工程，未评估）。本机 `DISPLAY` 为空、没有 Xvfb/Xvnc/xdotool，也印证了这一点。
 
 **Gradle**：
 
