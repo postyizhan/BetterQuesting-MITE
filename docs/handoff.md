@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 124（本条 docs 提交之前；含本条为 125） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat(gui): 增加只读任务列表的搜索过滤模型`（其前一个是 `docs: 同步滚轮滚动基线与 §12.10`） | `git log -3 --format=%s` |
+| 提交数 | 126（本条 docs 提交之前；含本条为 127） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat(gui): 增加查询编辑的追加与退格操作`（其前一个是 `docs: 同步搜索模型基线与 §12.11`） | `git log -3 --format=%s` |
 | 分支与远端 | `main`，与 `origin/main` **一致**（0 领先 / 0 落后）；早期「28 个提交未推」已解决，`3a7250c` 已合入 `main`（`36bb01c`） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 干净（本次对 `docs/handoff.md` 的基线更新随本条 docs 提交入库） | `git status --porcelain` |
 | 主源码 | 232 个文件 | `find src/main/java -name '*.java' \| wc -l` |
 | 测试源码 | 129 个文件（其中 122 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1438 个测试、0 failure、0 error、0 skipped**，123 个测试类（2026-12-02 载体实测，`clean test --rerun-tasks`；`1415 → 1423` 是 +8 个滚轮 `PanelScrollTransitionTest`，`1423 → 1438` 是 +15 个搜索 `QuestListSearchTest`）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令见 §3）。**在载体上跑之前先读 §9「载体（Linux aarch64）」**：JDK 不在 PATH，且 `1.6.4-MITE.jar` 必须手工预置 |
+| 测试基线 | **1451 个测试、0 failure、0 error、0 skipped**，123 个测试类（2026-12-02 载体实测，`clean test --rerun-tasks`；`1415 → 1423` 滚轮 +8，`1423 → 1438` 搜索过滤 +15，`1438 → 1451` 查询编辑 +13）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令见 §3）。**在载体上跑之前先读 §9「载体（Linux aarch64）」**：JDK 不在 PATH，且 `1.6.4-MITE.jar` 必须手工预置 |
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
 - `FishModLoader/` 是本地克隆的参考仓库，已进 `.gitignore`；构建实际用 Maven 坐标 `FishModLoader:3.4.2`，不引用该目录。
@@ -1174,3 +1174,5 @@ plan.md 阶段 5 验收里「可搜索」的**数据层**（`9f1e83e`）：一�
 **证据等级**：JVM 测试覆盖规范化顺序、`İ` 小写展开后的长度上限、代理对边界、控制字符展平匹配、零命中文案、过滤后 contentHeight/visible/hidden、单参等价性、命令上限 254。**没有键盘输入接线，也没有跑过游戏**——搜索从未在真实客户端里显示或输入过。
 
 **异源审核**：写稿 = opencode/GLM 5.4，审稿 = `gemini-4-hydrogen-sonar` 只读审实际 diff 全文。第一轮 `VERDICT: PASS` 但指出「先截断再小写会突破 64 码元上限」与「匹配用原始字段、渲染用展平字段，口径不一致」；本批内已修（顺序改为小写后再截断，匹配前按渲染口径展平）并加两个测试锁定，第二轮复审 `VERDICT: PASS`，无阻塞问题。剩余非阻塞建议都是重复过滤的性能问题（快照很小，未处理）。
+
+**§12.11 追加（查询编辑，`ae3b438`）**：`QuestListSearch` 增加了 `appended(char)` 与 `withoutLastCharacter()`，为下一步键盘接线做纯值基础。规则：控制字符与孤立代理忽略（回车/Tab 不进查询；单 `char` 无法构成代理对）；追加按单码元小写、再按与 `of()` 相同口径截到 64；结果整体为空白退回共享空查询；退格按 **Unicode 码点**（代理对整体删、组合附加符逐个删），删到空返回共享空值。两处有意取舍写在 javadoc：单 `char` 无法输入补充平面字符；追加的单码元小写与 `of()` 的全串 `Locale.ROOT` 小写在 `İ` 上不完全等价。测试 1438 → 1451（+13）。
