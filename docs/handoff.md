@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `docs: 同步滚轮滚动基线与 §12.10`（本条；含本条共 123 个提交，最后一个功能提交是「接通鼠标滚轮滚动只读任务列表」）。若 `git log --oneline | wc -l` 已明显大于 123，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `docs: 同步搜索模型基线与 §12.11`（本条；含本条共 125 个提交，最后一个功能提交是「增加只读任务列表的搜索过滤模型」）。若 `git log --oneline | wc -l` 已明显大于 125，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 122（本条 docs 提交之前；含本条为 123） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat(gui): 接通鼠标滚轮滚动只读任务列表`（其前一个是 `docs: 记录载体无法运行 runClient 的 LWJGL 架构原因`） | `git log -3 --format=%s` |
+| 提交数 | 124（本条 docs 提交之前；含本条为 125） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat(gui): 增加只读任务列表的搜索过滤模型`（其前一个是 `docs: 同步滚轮滚动基线与 §12.10`） | `git log -3 --format=%s` |
 | 分支与远端 | `main`，与 `origin/main` **一致**（0 领先 / 0 落后）；早期「28 个提交未推」已解决，`3a7250c` 已合入 `main`（`36bb01c`） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 干净（本次对 `docs/handoff.md` 的基线更新随本条 docs 提交入库） | `git status --porcelain` |
-| 主源码 | 231 个文件 / 30992 行 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 128 个文件（其中 121 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1423 个测试、0 failure、0 error、0 skipped**，122 个测试类（2026-12-02 载体实测，`clean test --rerun-tasks`；`1423 − 1415 = 8` 全部是新增 `PanelScrollTransitionTest`）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令见 §3）。**在载体上跑之前先读 §9「载体（Linux aarch64）」**：JDK 不在 PATH，且 `1.6.4-MITE.jar` 必须手工预置 |
+| 主源码 | 232 个文件 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 129 个文件（其中 122 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1438 个测试、0 failure、0 error、0 skipped**，123 个测试类（2026-12-02 载体实测，`clean test --rerun-tasks`；`1415 → 1423` 是 +8 个滚轮 `PanelScrollTransitionTest`，`1423 → 1438` 是 +15 个搜索 `QuestListSearchTest`）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令见 §3）。**在载体上跑之前先读 §9「载体（Linux aarch64）」**：JDK 不在 PATH，且 `1.6.4-MITE.jar` 必须手工预置 |
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
 - `FishModLoader/` 是本地克隆的参考仓库，已进 `.gitignore`；构建实际用 Maven 坐标 `FishModLoader:3.4.2`，不引用该目录。
@@ -1045,18 +1045,18 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 | 工作 2a：`GuiScreenCanvas`、scene、transform、rectangle | 已完成（逻辑层） | `GuiScreenCanvasAdapter`、`CanvasScrollTransform`、`CanvasRect`；`MiteCanvasScreen` 提供生产 Screen 子类 |
 | 工作 2b：基础 canvas/panel、文本、按钮、滚动条、物品槽 | **只有文本与矩形填充** | `CanvasTextCommand`/`CanvasRectCommand`；**按钮、滚动条、物品槽尚无命令类型**，`CanvasCommand` 是闭集，加类型要同时改 `CanvasCommandComposition` 与 `PanelRenderProjection` |
 | 工作 2c：theme/resource registry | **未开始** | 见工作 1 |
-| 工作 2d：主页、任务线、任务详情、搜索、书签 | **仅有一个只读任务列表** | §12.7 的 `QuestListCanvasModel`：标题 + 每任务三行，无交互；任务线/详情/搜索/书签均无 |
+| 工作 2d：主页、任务线、任务详情、搜索、书签 | **只有一个只读任务列表，搜索只有数据层** | §12.7 的 `QuestListCanvasModel`：标题 + 每任务三行，无交互；§12.11 加了 `QuestListSearch` 过滤与 canvas 重载，但**没有键盘输入接线**，游戏里还输不进查询；任务线/详情/书签均无 |
 | 工作 2e：任务书打开热键 | **已实现，零运行时验证** | ManyLib `ConfigHotkey`（`betterquesting.openQuests`，默认 `B`，INGAME + PRESS）经 client entrypoint 在 ManyLib handler 阶段注册，回调只调用唯一的 `QuestListScreenOpener.openQuestList()`；见 §12.8/§12.9。真实客户端按键未验证 |
 | 工作 3：Tessellator/GL11/剪裁/字体/tooltip/输入/缩放/纹理封装在客户端适配层 | **剪裁、字体与鼠标滚轮已封装，其余未做** | `MiteCanvasDrawTarget` 封装了 `GL11.glScissor`、`Gui.drawRect`、`FontRenderer.drawString`、`ScaledResolution` 换算；`MiteCanvasScreen.handleMouseInput` 读 `Mouse.getEventDWheel`（§12.10）。**tooltip、纹理绑定、键盘文本输入、物品渲染未封装**；缩放逻辑层有（`CanvasScrollTransform`）且滚轮已接到它的 `scrollBy`，但键鼠事件之外的输入源（拖拽滚动条、键盘翻页）未接 |
 | 工作 4：注册 `betterquesting`/`bq_standard` 资源域，迁移纹理、声音、语言文件 | **未开始** | `QuestListCanvasModel.DEFAULT_TITLE` 是英文字面量而非 translation key，javadoc 明写「Lang files are not migrated yet」 |
 | 工作 5：不迁 designer、NBT 编辑器、importer、完整 party editor | 符合（范围内） | 这四个都没碰 |
-| 工作 6：ManyLib 配置页、`openQuests` 组合热键、基础搜索/滚动/文本输入、HUD 通知 | **部分** | `openQuests` 热键已接入，且通过 `ConfigManager.registerConfig` 成为 ManyLib 配置页的数据源（§12.9；配置页实际显示未验证）；搜索/滚动/文本输入与 HUD 通知未做。`plan.md` §7.3 禁止依赖 ManyLib 未接通的分发 |
+| 工作 6：ManyLib 配置页、`openQuests` 组合热键、基础搜索/滚动/文本输入、HUD 通知 | **部分** | `openQuests` 热键已接入（§12.9），滚轮滚动已接入（§12.10），搜索有数据层但无输入（§12.11）；文本输入与 HUD 通知未做。`plan.md` §7.3 禁止依赖 ManyLib 未接通的分发 |
 
 验收侧：
 
 | plan.md 验收 | 状态 |
 |---|---|
-| 854×480、1280×720 与多个 GUI scale 下可查看、滚动、搜索任务 | **零运行时验证**。坐标契约在逻辑层覆盖了缩放与滚动（`CanvasScrollTransform`），滚动输入已在 §12.10 接到滚轮，但从没在真实分辨率下画过一帧；§12.8 已把打开路径（热键 → `QuestListScreenOpener` → `displayGuiScreen`）接通，仍未运行。搜索未做 |
+| 854×480、1280×720 与多个 GUI scale 下可查看、滚动、搜索任务 | **零运行时验证**。坐标契约在逻辑层覆盖了缩放与滚动（`CanvasScrollTransform`），滚动输入已在 §12.10 接到滚轮，搜索过滤在 §12.11 有数据层但**没有键盘输入**；从没在真实分辨率下画过一帧，打开路径（热键 → `QuestListScreenOpener` → `displayGuiScreen`）也未运行 |
 | 中英文无关键缺失 key，长文本可换行或滚动 | **未开始**。没有语言文件；`QuestListCanvasModel.MAX_LINE_LENGTH = 96` 是 UTF-16 码元上限而非像素宽度，**不换行、不测量**，溢出靠 clip 兜住 |
 | 服务端状态变化会刷新客户端任务状态 | **未做**。`LoginQuestSnapshot` 是登录时一次性快照；`network/sync` 没有后续 quest 变更推送，`QuestListScreenContent` 也没有订阅任何变更源 |
 | 专用服务器不会加载任何 GUI、GL 或 Minecraft 客户端类 | **纯 JVM 测试覆盖，未做专服 smoke**。`ClientPackageIsolationTest` 锁住非 `client/` 路径不出现客户端类字样，但 `platform/fml/client/` 天然被 `/client/` 子串豁免（§12.2）；`MiteCanvasDrawTarget` 静态引用 `org.lwjgl.opengl.GL11`，**若被任何 common 代码路径触碰会在专服 `NoClassDefFoundError`**。目前没有 common 代码引用它，这一点没有任何测试锁住 |
@@ -1157,3 +1157,20 @@ plan.md 阶段 5 验收里「可滚动」的最小实现：滚轮事件换算成
 **证据等级**：JVM 测试覆盖位移与投影同步、上下边界、短内容、未附着、零/非有限 delta、焦点保留、适配器路由；**没有跑过游戏**——滚轮在真实客户端能否滚动、一 notch 30 单位的手感、多格事件表现，均未观察。`MiteCanvasScreen` 的 javadoc 已如实写明「未在真实客户端验证」。
 
 **异源审核**：写稿 = opencode/GLM 5.4，审稿 = `gemini-4-hydrogen-sonar` 只读审实际 diff 全文，`VERDICT: PASS`，无阻塞问题。三条非阻塞建议：① javadoc 的滚动方向措辞易读反，已改成「正 wheel 向列表顶部（`scrollY` 减小）」；② 多格滚轮未按 120 归一，已在注释里写明是取舍；③ 超大 delta 走 fail-closed 而不是 clamp，对正常滚轮步长无影响。
+
+### 12.11 只读任务列表的搜索过滤模型
+
+plan.md 阶段 5 验收里「可搜索」的**数据层**（`9f1e83e`）：一个规范化的查询值 + `QuestListCanvasModel` 的过滤重载。**本批不接键盘输入，也不改任何 Screen**，所以游戏内还不能输入查询。**测试 1423 → 1438（+15，全在 `QuestListSearchTest`）**，全量 XML 1438/0/0/0，123 个测试类。
+
+| 文件 | 职责 |
+|---|---|
+| `client/gui/QuestListSearch`（新增） | 不可变查询值。`of(raw)`：控制字符→空格、strip、`Locale.ROOT` 小写、**最后**截到 `MAX_QUERY_LENGTH=64`（顺序不能反：`İ` 小写展开成 `i`+U+0307，先截后小写会把长度顶到 127）。`matches(quest)` 对 name/description 先按渲染口径展平控制字符再小写包含；`filter(snapshot)` 保持快照顺序、返回不可变列表。空查询匹配一切；null quest 不匹配非空查询（纵深防御）。 |
+| `client/gui/QuestListCanvasModel`（改） | `of(snapshot, search)`：只改变画哪些任务，不改变每任务三行的坐标契约；标题变成 `Quest Lines [query] 匹配数`（经 `line()` 限长 96）；零命中渲染 `NO_MATCH_LABEL = "No matching quests"`；溢出提示按**过滤后**数量算。`contentHeight/visibleQuestCount/hiddenQuestCount` 各加一个 search 重载，单参版本一律委托到空查询，行为不变。 |
+
+**为什么 null 字段的容错是「纵深防御」**：`LoginQuestSnapshot.Quest` 的规范构造器用 `validateText` 对 name/description 做 `Objects.requireNonNull`，合法快照里不存在 null 字段；测试用 `assertThrows(NullPointerException)` 锁住这个上游不变量，而 `QuestListSearch.contains` 的 null 分支只防将来有人绕过校验。
+
+**命令上限仍然成立**：标题 1 + 最多 84 个任务 × 3 + 溢出提示 1 = 254 ≤ `MAX_COMMANDS=256`；过滤只减少不增加任务数，标题变长由 `line()` 截到 96 码元，所以不会击穿上限。
+
+**证据等级**：JVM 测试覆盖规范化顺序、`İ` 小写展开后的长度上限、代理对边界、控制字符展平匹配、零命中文案、过滤后 contentHeight/visible/hidden、单参等价性、命令上限 254。**没有键盘输入接线，也没有跑过游戏**——搜索从未在真实客户端里显示或输入过。
+
+**异源审核**：写稿 = opencode/GLM 5.4，审稿 = `gemini-4-hydrogen-sonar` 只读审实际 diff 全文。第一轮 `VERDICT: PASS` 但指出「先截断再小写会突破 64 码元上限」与「匹配用原始字段、渲染用展平字段，口径不一致」；本批内已修（顺序改为小写后再截断，匹配前按渲染口径展平）并加两个测试锁定，第二轮复审 `VERDICT: PASS`，无阻塞问题。剩余非阻塞建议都是重复过滤的性能问题（快照很小，未处理）。
