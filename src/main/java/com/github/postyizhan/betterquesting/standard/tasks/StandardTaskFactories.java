@@ -6,6 +6,7 @@ import com.github.postyizhan.betterquesting.questing.tasks.TaskRegistry;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskBlockBreak;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskCheckbox;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskHunt;
+import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskInteractItem;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskLocation;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskMeeting;
 import net.minecraft.NBTTagCompound;
@@ -30,6 +31,7 @@ public final class StandardTaskFactories {
         registerIfAbsent(FactoryTaskMeeting.INSTANCE);
         registerIfAbsent(FactoryTaskHunt.INSTANCE);
         registerIfAbsent(FactoryTaskBlockBreak.INSTANCE);
+        registerIfAbsent(FactoryTaskInteractItem.INSTANCE);
     }
 
     private static void registerIfAbsent(IFactoryData<ITask, NBTTagCompound> factory) {
