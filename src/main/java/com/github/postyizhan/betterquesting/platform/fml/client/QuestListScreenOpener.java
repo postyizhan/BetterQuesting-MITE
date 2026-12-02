@@ -24,10 +24,13 @@ import net.minecraft.ScaledResolution;
  * <p>Every public entry point must be called on the client main thread, because
  * {@code displayGuiScreen} is a client-thread contract of the platform.</p>
  *
- * <p>The bounds handed to the content and the {@code width}/{@code height} the screen later sees in
- * {@code GuiScreen.initGui} come from the same source: both derive from {@link ScaledResolution}
- * over the client's {@code displayWidth}/{@code displayHeight}. That is what keeps the content
- * transform and the controller's projection clip in agreement.</p>
+ * <p>The bounds handed to the content are a panel rectangle centred inside the scaled screen with
+ * an equal margin on every side; the {@code width}/{@code height} the screen later sees in
+ * {@code GuiScreen.initGui} are the full scaled size. Both derive from {@link ScaledResolution}
+ * over the client's {@code displayWidth}/{@code displayHeight}, so the panel is always inside the
+ * screen the platform initialises. The content transform and the controller's projection clip
+ * both refer to this same panel rectangle, so text is drawn relative to the panel origin and
+ * clipped to it, never to the screen origin.</p>
  *
  * <p>Evidence level: JVM tests can only cover the decisions — which snapshot is chosen, whether a
  * screen is opened, and which screen instance that is. The actual {@code displayGuiScreen} transition
@@ -144,11 +147,24 @@ public final class QuestListScreenOpener {
         }
         ScaledResolution resolution =
             new ScaledResolution(client.gameSettings, client.displayWidth, client.displayHeight);
-        int width = resolution.getScaledWidth();
-        int height = resolution.getScaledHeight();
+        return panelBounds(resolution.getScaledWidth(), resolution.getScaledHeight());
+    }
+
+    /**
+     * Centres a panel of equal margin {@code max(6, min(width, height) / 8)} inside a scaled
+     * screen of the given size. Returns {@code null} when the size is not positive or the margin
+     * leaves no positive area, so the caller fails closed instead of opening an empty screen.
+     */
+    static CanvasRect panelBounds(int width, int height) {
         if (width <= 0 || height <= 0) {
             return null;
         }
-        return new CanvasRect(0, 0, width, height);
+        int margin = Math.max(6, Math.min(width, height) / 8);
+        int panelWidth = width - 2 * margin;
+        int panelHeight = height - 2 * margin;
+        if (panelWidth <= 0 || panelHeight <= 0) {
+            return null;
+        }
+        return new CanvasRect(margin, margin, panelWidth, panelHeight);
     }
 }
