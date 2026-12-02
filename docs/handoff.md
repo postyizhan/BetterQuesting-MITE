@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `feat(questing): 增加 Checkbox 任务的完成状态与工厂注册`（本条 docs 提交之前共 145 个提交，含本条为 146）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `test(questing): 锁定 Checkbox 任务的存储层保存重载往返`（本条 docs 提交之前共 146 个提交，含本条为 147）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 145（本条 docs 提交之前；含本条为 146） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat(questing): 增加 Checkbox 任务的完成状态与工厂注册`（其前一个是 `docs: 同步基线到 1507/0 并记录主题值类型（§12.17）`） | `git log -3 --format=%s` |
-| 分支与远端 | 写作时 `origin/main == 7f05d81`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
+| 提交数 | 146（本条 docs 提交之前；含本条为 147） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `test(questing): 锁定 Checkbox 任务的存储层保存重载往返`（其前一个是 `docs: 同步基线到 1531/0 并记录 Checkbox 任务纯逻辑片（§12.18）`） | `git log -3 --format=%s` |
+| 分支与远端 | 写作时 `origin/main == e5a85f0`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 本条 docs 提交**只含 `docs/`** | `git status --porcelain` |
 | 主源码 | 240 个文件 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 137 个文件（其中 130 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1531 个测试、0 failure、0 error、0 skipped**，131 个测试类（2026-12-03 00:4x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
+| 测试源码 | 138 个文件（其中 131 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1537 个测试、0 failure、0 error、0 skipped**，132 个测试类（2026-12-03 01:1x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18），`1531 → 1537` 存储层保存重载 +6（§12.19））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
 
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
@@ -1411,3 +1411,23 @@ PY
 - **未验证**：真实存档里的进度 NBT 从未由本类写过或读过（`TaskStorage`/`QuestProgressPersistence` 尚未接 `bq_standard:checkbox` 的端到端存档流转）；`detect()`、奖励、网络同步、客户端 GUI 全部未开始；专服未启动。
 
 **下一片建议**：`plan.md` 阶段 6 的第二个任务类型（`TaskRetrieval`/`TaskHunt` 一类）的纯逻辑，或先给 `TaskStorage.readProgressFromNBT` 补一条 Checkbox 端到端回读（工厂 → 任务 → 进度 → 再读回），把本片与存储层真正串起来。两者都不需要画面。
+
+### 12.19 Checkbox 的存储层保存重载（`e5a85f0`，2026-12-03 01:1x）
+
+§12.18 只证明任务自身的 NBT 往返；阶段 6 验收要的是**保存重载**，即经 `TaskStorage` 的 `taskID` + `index` 信封能把真实任务类型重新构造出来。本片**只新增测试**（`standard/tasks/TaskCheckboxStorageTest`，6 个用例），产品代码零改动：
+
+| 用例 | 锁定内容 |
+|---|---|
+| `configRoundTripsThroughStorageEnvelopes` | 配置信封里 `taskID == "bq_standard:checkbox"`、`index` 原样；重读后 `getValue(3)` 是 `TaskCheckbox` 而不是 `TaskPlaceholder` |
+| `progressRoundTripsThroughStorageEnvelopes` | 两名玩家的进度写→读后都完成、第三人 false（重载 = `readFromNBT` 配置 + `readProgressFromNBT` 进度） |
+| `progressSubsetOnlyCarriesListedPlayers` | `users = List.of(A)` 只写 A，重载后 B 未完成 |
+| `progressMergeKeepsPlayersAbsentFromIncomingList` | `merge=true` 在已有 B 上合入 A，A/B 都完成 |
+| `progressReplaceDropsPlayersAbsentFromIncomingList` | `merge=false` 用只含 A 的列表替换，B 被清掉 |
+| `progressWithUnknownIndexIsIgnored` | 进度信封 `index=9` 在只有 index 3 的 storage 上被忽略、不抛、不改状态 |
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **1537 tests / 0 failures / 0 errors / 0 skipped**，132 个测试类（基线 1531 +6，全在新增 `TaskCheckboxStorageTest`）。
+- 反转（真实执行，命中）：把 `TaskBase.readProgressFromNBT` 的 `merge == false` 清空分支停掉（改成 `!merge && false`）→ `progressReplaceDropsPlayersAbsentFromIncomingList` FAILED，还原后全绿。
+- 审核（真实执行）：写稿 opencode/GLM 5.4，`gemini-4-hydrogen-sonar` 只读审实际 diff：BLOCKING 无、`VERDICT: PASS`；两条非阻断均未采纳——① `register()` 提到 `@BeforeAll`（每个用例显式注册与既有 `StorageCompatibilityTest` 口径一致，且不依赖执行顺序）；② 辅助方法硬编码 `completeUsers` 键（同包测试，键名本身就是被测契约，改名应当让测试红）。
+- **未验证**：真实存档文件（`QuestProgressPersistence` 落盘 → 重启 → 读回）未跑；本片只到 `TaskStorage` 这一层。专服未启动。**注意**：`TaskStorage` 的进度读只在 `task.getFactoryID().equals(id)` 时才生效，若真实存档里出现别的工厂 ID，会走 placeholder 分支——这条路径本片未覆盖。
