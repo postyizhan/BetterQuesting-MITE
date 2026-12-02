@@ -13,6 +13,7 @@ import com.github.postyizhan.betterquesting.platform.api.PlayerIdentityService;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
 import com.github.postyizhan.betterquesting.questing.party.PartyManager;
+import com.github.postyizhan.betterquesting.standard.tasks.StandardTaskFactories;
 import com.github.postyizhan.betterquesting.storage.LifeDatabase;
 import com.github.postyizhan.betterquesting.storage.NameCache;
 import com.github.postyizhan.betterquesting.storage.QuestLootPersistence;
@@ -65,6 +66,7 @@ public final class CommonBootstrap {
         ProbePackets.register();
         LoginSyncServerWiring.registerReader();
         MutationServerWiring.registerReader();
+        StandardTaskFactories.register();
         Handlers.PlayerEvent.register(new IPlayerEventListener() {
             @Override
             public void onPlayerLoggedIn(PlayerLoggedInEvent event) {

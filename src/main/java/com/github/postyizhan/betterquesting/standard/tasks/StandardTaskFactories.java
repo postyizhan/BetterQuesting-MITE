@@ -1,0 +1,32 @@
+package com.github.postyizhan.betterquesting.standard.tasks;
+
+import com.github.postyizhan.betterquesting.api.registry.IFactoryData;
+import com.github.postyizhan.betterquesting.api.questing.tasks.ITask;
+import com.github.postyizhan.betterquesting.questing.tasks.TaskRegistry;
+import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskCheckbox;
+import net.minecraft.NBTTagCompound;
+
+/**
+ * Registers the standard task factories.
+ *
+ * <p>Idempotent by design: {@code TaskRegistry.register} throws on a duplicate key, so each factory
+ * is only registered when its ID is still absent. This makes repeated calls (for example a test
+ * calling {@link #register} after bootstrap already did) safe instead of fatal.
+ *
+ * <p>Common-side only: nothing here may reference client classes, as this runs during
+ * {@code CommonBootstrap} on both physical sides.
+ */
+public final class StandardTaskFactories {
+    private StandardTaskFactories() {
+    }
+
+    public static synchronized void register() {
+        registerIfAbsent(FactoryTaskCheckbox.INSTANCE);
+    }
+
+    private static void registerIfAbsent(IFactoryData<ITask, NBTTagCompound> factory) {
+        if (TaskRegistry.INSTANCE.getFactory(factory.getRegistryName()) == null) {
+            TaskRegistry.INSTANCE.register(factory);
+        }
+    }
+}
