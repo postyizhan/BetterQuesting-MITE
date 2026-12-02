@@ -45,6 +45,13 @@ import java.util.List;
  * reason. The title then carries the query in brackets followed by the total match count, and a
  * query that matches nothing renders {@link #NO_MATCH_LABEL} where the empty list renders
  * {@link #EMPTY_LABEL}.</p>
+ *
+ * <h2>Theme</h2>
+ * <p>A {@link QuestListTheme} supplies <em>only</em> the five text colours. It never changes a
+ * coordinate, a string, the command order, or the command count, and the geometry helpers
+ * {@link #contentHeight}, {@link #visibleQuestCount} and {@link #hiddenQuestCount} take no theme
+ * for that reason. The overloads without a theme use {@link QuestListTheme#DEFAULT}, whose values
+ * are the legacy constants below, and a {@code null} theme is treated the same way.</p>
  */
 public final class QuestListCanvasModel {
     /** Panel identifier this content is rooted at; also the initial history entry. */
@@ -67,10 +74,15 @@ public final class QuestListCanvasModel {
     public static final int LINE_HEIGHT = 10;
     public static final int QUEST_SPACING = 4;
     public static final int DETAIL_INDENT = 8;
+    /** Legacy title colour; same value as {@link QuestListTheme#DEFAULT}. */
     public static final int TITLE_COLOR = 0xFFFFFFFF;
+    /** Legacy quest name colour; same value as {@link QuestListTheme#DEFAULT}. */
     public static final int NAME_COLOR = 0xFFFFFFFF;
+    /** Legacy quest UUID colour; same value as {@link QuestListTheme#DEFAULT}. */
     public static final int ID_COLOR = 0xFF808080;
+    /** Legacy description colour; same value as {@link QuestListTheme#DEFAULT}. */
     public static final int DESCRIPTION_COLOR = 0xFFC0C0C0;
+    /** Legacy notice colour; same value as {@link QuestListTheme#DEFAULT}. */
     public static final int NOTICE_COLOR = 0xFF808080;
 
     private QuestListCanvasModel() {
@@ -83,32 +95,45 @@ public final class QuestListCanvasModel {
 
     /**
      * Renders the quests of {@code snapshot} that match {@code search}; a null snapshot or a null
-     * search is treated as empty.
+     * search is treated as empty. Uses the {@link QuestListTheme#DEFAULT} colours.
      */
     public static CanvasModel of(LoginQuestSnapshot snapshot, QuestListSearch search) {
+        return of(snapshot, search, QuestListTheme.DEFAULT);
+    }
+
+    /**
+     * Renders the quests of {@code snapshot} that match {@code search} in the colours of
+     * {@code theme}; a null snapshot or a null search is treated as empty, and a null theme is
+     * treated as {@link QuestListTheme#DEFAULT}. The theme changes colours only: coordinates,
+     * texts, and the command sequence are identical to the theme-less overloads.
+     */
+    public static CanvasModel of(
+        LoginQuestSnapshot snapshot, QuestListSearch search, QuestListTheme theme
+    ) {
+        QuestListTheme resolved = theme == null ? QuestListTheme.DEFAULT : theme;
         QuestListSearch query = search == null ? QuestListSearch.empty() : search;
         List<LoginQuestSnapshot.Quest> quests = query.filter(snapshot);
         int visible = Math.min(quests.size(), MAX_VISIBLE_QUESTS);
         CanvasModel.Builder builder = CanvasModel.builder()
-            .addText(PADDING, PADDING, title(query, quests.size()), TITLE_COLOR);
+            .addText(PADDING, PADDING, title(query, quests.size()), resolved.title());
         if (visible == 0) {
             return builder.addText(PADDING, questY(0),
-                query.isEmpty() ? EMPTY_LABEL : NO_MATCH_LABEL, NOTICE_COLOR).build();
+                query.isEmpty() ? EMPTY_LABEL : NO_MATCH_LABEL, resolved.notice()).build();
         }
         // visible is bounded by MAX_VISIBLE_QUESTS, so the builder's command bound cannot be hit.
         for (int index = 0; index < visible; index++) {
             LoginQuestSnapshot.Quest quest = quests.get(index);
             int y = questY(index);
-            builder.addText(PADDING, y, line(quest.name()), NAME_COLOR);
+            builder.addText(PADDING, y, line(quest.name()), resolved.name());
             builder.addText(
-                PADDING + DETAIL_INDENT, y + LINE_HEIGHT, quest.questId().toString(), ID_COLOR);
+                PADDING + DETAIL_INDENT, y + LINE_HEIGHT, quest.questId().toString(), resolved.id());
             builder.addText(
                 PADDING + DETAIL_INDENT, y + 2 * LINE_HEIGHT,
-                line(quest.description()), DESCRIPTION_COLOR);
+                line(quest.description()), resolved.description());
         }
         int hidden = quests.size() - visible;
         if (hidden > 0) {
-            builder.addText(PADDING, questY(visible), overflowNotice(hidden), NOTICE_COLOR);
+            builder.addText(PADDING, questY(visible), overflowNotice(hidden), resolved.notice());
         }
         return builder.build();
     }
