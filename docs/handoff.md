@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `feat(gui): 查询编辑可重建任务列表画布并重置滚动`（本条 docs 提交之前共 139 个提交，含本条为 140）。若 `git log --oneline | wc -l` 已明显大于 140，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `feat(gui): 任务列表屏幕接收键盘输入并重新过滤任务`（本条 docs 提交之前共 141 个提交，含本条为 142）。若 `git log --oneline | wc -l` 已明显大于 142，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 139（本条 docs 提交之前；含本条为 140） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat(gui): 查询编辑可重建任务列表画布并重置滚动`（其前一个是 `test(platform): 锁定专服路径不引用客户端专用类型`） | `git log -3 --format=%s` |
-| 分支与远端 | 写作时 `origin/main == 250467b`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
+| 提交数 | 141（本条 docs 提交之前；含本条为 142） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `feat(gui): 任务列表屏幕接收键盘输入并重新过滤任务`（其前一个是 `feat(gui): 查询编辑可重建任务列表画布并重置滚动`） | `git log -3 --format=%s` |
+| 分支与远端 | 写作时 `origin/main == 34a7d7c`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 本条 docs 提交**只含 `docs/`** | `git status --porcelain` |
-| 主源码 | 234 个文件 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 134 个文件（其中 127 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1487 个测试、0 failure、0 error、0 skipped**，128 个测试类（2026-12-03 00:5x 在工作区 `./gradlew --offline clean test` 实测；`1476 → 1487` 为查询编辑→画布重建 +11，见 §12.15）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
+| 主源码 | 235 个文件 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 135 个文件（其中 128 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1500 个测试、0 failure、0 error、0 skipped**，129 个测试类（2026-12-03 01:2x 在工作区 `./gradlew --offline clean test` 实测；`1476 → 1487` 查询编辑→画布重建 +11（§12.15），`1487 → 1500` 键盘接线 +13（§12.16））。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
 
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
@@ -1046,12 +1046,12 @@ grep -ho 'tests="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"\|skipped="[0-9]*"' 
 | 工作 2a：`GuiScreenCanvas`、scene、transform、rectangle | 已完成（逻辑层） | `GuiScreenCanvasAdapter`、`CanvasScrollTransform`、`CanvasRect`；`MiteCanvasScreen` 提供生产 Screen 子类 |
 | 工作 2b：基础 canvas/panel、文本、按钮、滚动条、物品槽 | **文本 + 面板底色/边框（矩形填充）** | `CanvasTextCommand`/`CanvasRectCommand`；面板 chrome 由 `CanvasPanelChrome` 直发（`33e1ae5`，真机未复验）；**按钮、滚动条、物品槽尚无命令类型**，`CanvasCommand` 是闭集，加类型要同时改 `CanvasCommandComposition` 与 `PanelRenderProjection` |
 | 工作 2c：theme/resource registry | **未开始** | 见工作 1 |
-| 工作 2d：主页、任务线、任务详情、搜索、书签 | **只读任务列表已能在真机打开（空库）**；搜索只有数据层 | §12.7 的 `QuestListCanvasModel`：标题 + 每任务三行，无交互；§12.11 加了 `QuestListSearch` 过滤与 canvas 重载，但**没有键盘输入接线**，游戏里还输不进查询；任务线/详情/书签均无。真机只画过「Quest Lines / No quests」（§12.13），**真实任务行从未在游戏里显示过** |
+| 工作 2d：主页、任务线、任务详情、搜索、书签 | **只读任务列表已能在真机打开（空库）**；搜索只有数据层 | §12.7 的 `QuestListCanvasModel`：标题 + 每任务三行，无交互；§12.11 加了 `QuestListSearch` 过滤与 canvas 重载，但**没有键盘输入接线**，游戏里还输不进查询（**本条已被 §12.15/§12.16 覆盖：逻辑层与屏幕接线已合入，真机仍未验**）；任务线/详情/书签均无。真机只画过「Quest Lines / No quests」（§12.13），**真实任务行从未在游戏里显示过** |
 | 工作 2e：任务书打开热键 | **已实现，并在真机验证** | ManyLib `ConfigHotkey`（`betterquesting.openQuests`，默认 `B`，INGAME + PRESS）经 client entrypoint 在 ManyLib handler 阶段注册，回调只调用唯一的 `QuestListScreenOpener.openQuestList()`；见 §12.8/§12.9。2026-12-02 22:3x（两张截图入库时间 22:34:44 / 22:34:46）在 Windows RTX 5080 + 真实单人世界里**真人按 B 成功打开**（画面与边界见 §12.13）。仍未验证：其他按键配置、ManyLib 配置页是否显示这一项、多人/专服环境 |
 | 工作 3：Tessellator/GL11/剪裁/字体/tooltip/输入/缩放/纹理封装在客户端适配层 | **剪裁、字体与鼠标滚轮已封装，其余未做** | `MiteCanvasDrawTarget` 封装了 `GL11.glScissor`、`Gui.drawRect`、`FontRenderer.drawString`、`ScaledResolution` 换算；`MiteCanvasScreen.handleMouseInput` 读 `Mouse.getEventDWheel`（§12.10）。**tooltip、纹理绑定、键盘文本输入、物品渲染未封装**；缩放逻辑层有（`CanvasScrollTransform`）且滚轮已接到它的 `scrollBy`，但键鼠事件之外的输入源（拖拽滚动条、键盘翻页）未接 |
 | 工作 4：注册 `betterquesting`/`bq_standard` 资源域，迁移纹理、声音、语言文件 | **未开始** | `QuestListCanvasModel.DEFAULT_TITLE` 是英文字面量而非 translation key，javadoc 明写「Lang files are not migrated yet」 |
 | 工作 5：不迁 designer、NBT 编辑器、importer、完整 party editor | 符合（范围内） | 这四个都没碰 |
-| 工作 6：ManyLib 配置页、`openQuests` 组合热键、基础搜索/滚动/文本输入、HUD 通知 | **部分** | `openQuests` 热键已接入（§12.9），滚轮滚动已接入（§12.10），搜索有数据层但无输入（§12.11）；文本输入与 HUD 通知未做。`plan.md` §7.3 禁止依赖 ManyLib 未接通的分发 |
+| 工作 6：ManyLib 配置页、`openQuests` 组合热键、基础搜索/滚动/文本输入、HUD 通知 | **部分** | `openQuests` 热键已接入（§12.9），滚轮滚动已接入（§12.10），搜索有数据层但无输入（§12.11，后续 §12.15/§12.16 已补逻辑与接线，真机未验）；HUD 通知未做。`plan.md` §7.3 禁止依赖 ManyLib 未接通的分发 |
 
 验收侧：
 
@@ -1288,18 +1288,18 @@ PY
 | 工作 2a：`GuiScreenCanvas`/scene/transform/rectangle | 逻辑层完成，真机画过一帧 | 无（就本条而言），但只覆盖文字 |
 | 工作 2b：基础 canvas/panel、文本、按钮、滚动条、物品槽 | 文本 + 面板底色/边框（真机未复验） | **按钮、滚动条、物品槽没有命令类型**；`CanvasCommand` 是闭集，加类型要同时改 `CanvasCommandComposition` 与 `PanelRenderProjection` |
 | 工作 2c：theme/resource registry | 未开始 | 同工作 1 |
-| 工作 2d：主页、任务线、任务详情、搜索、书签 | 只读列表可在真机打开（空库）；搜索只有数据层 | **键盘输入未接线**，游戏内输不进查询；任务线/详情/书签均无；真实任务行从未显示 |
+| 工作 2d：主页、任务线、任务详情、搜索、书签 | 只读列表可在真机打开（空库）；搜索的数据层 + 键盘接线已合入（§12.15/§12.16），但**真机未验** | 任务线/详情/书签均无；真实任务行从未显示；查询输入未在客户端观察 |
 | 工作 2e：任务书打开热键 | **已实现并真机验证** | 其他键位配置、ManyLib 配置页是否显示该项、多人/专服未验证 |
 | 工作 3：Tessellator/GL11/剪裁/字体/tooltip/输入/缩放/纹理封装 | 剪裁、字体、滚轮已封装 | **tooltip、纹理绑定、键盘文本输入、物品渲染未封装**；拖拽滚动条/键盘翻页未接 |
 | 工作 4：注册 `betterquesting`/`bq_standard` 资源域，迁移纹理/声音/语言 | 未开始 | `DEFAULT_TITLE` 是英文字面量，javadoc 明写「Lang files are not migrated yet」 |
 | 工作 5：不迁 designer/NBT 编辑器/importer/party editor | 符合 | 都未碰 |
-| 工作 6：ManyLib 配置页、`openQuests` 组合热键、基础搜索/滚动/文本输入、HUD 通知 | 部分 | 热键、滚轮已接；**搜索无输入**；HUD 通知未做；配置页未验 |
+| 工作 6：ManyLib 配置页、`openQuests` 组合热键、基础搜索/滚动/文本输入、HUD 通知 | 部分 | 热键、滚轮、文本输入逻辑与键盘接线已接（真机未验）；HUD 通知未做；配置页未验 |
 | 验收：854×480 / 1280×720 / 多 GUI scale 可查看、滚动、搜索 | **部分**：854×480 打开过一帧空列表 | 其他分辨率/scale、滚动、搜索全未验 |
 | 验收：中英文无关键缺失 key、长文本换行或滚动 | 未开始 | 无语言文件；`MAX_LINE_LENGTH = 96` 是码元上限，**不换行、不测量** |
 | 验收：服务端状态变化刷新客户端 | 未做 | `LoginQuestSnapshot` 是登录一次性快照，无后续推送，Screen 未订阅变更源 |
 | 验收：专服不加载任何 GUI/GL/Minecraft 客户端类 | 纯 JVM 源码锁（§12.14 已补），无专服 smoke | common 引用 `platform/fml/client/` 类型已有测试锁住；**专服真实启动仍未验证** |
 
-跨条目的真实硬缺口，按「下一步最该做」排序：① **真实任务数据从未进过画面**——登录同步链路是通的（`LoginSyncServerWiring` 的 `requiredQuestPayloadSource` → `CommonBootstrap.captureLoginQuestSnapshot`，服务端在玩家登录时发送；单人世界里屏幕能打开，本身就证明客户端收到了一个快照），但那个快照是**空**的，所以只画出 `No quests`；要验证真实列表，需要带任务定义的存档/专服。② 键盘输入未接线，搜索/编辑已就绪但游戏里用不上；③ 专服客户端类隔离的源码锁已补（§12.14），但专服 smoke 仍未跑；④ 面板视觉（居中 + 背景/边框）代码已提交但**真机零观察**，`fillRectangle` 首次进入真机路径同样未观察。
+跨条目的真实硬缺口，按「下一步最该做」排序：① **真实任务数据从未进过画面**——登录同步链路是通的（`LoginSyncServerWiring` 的 `requiredQuestPayloadSource` → `CommonBootstrap.captureLoginQuestSnapshot`，服务端在玩家登录时发送；单人世界里屏幕能打开，本身就证明客户端收到了一个快照），但那个快照是**空**的，所以只画出 `No quests`；要验证真实列表，需要带任务定义的存档/专服。② 键盘接线已完成并有 JVM 测试（§12.16），但真实按键分发未观察；③ 专服客户端类隔离的源码锁已补（§12.14），但专服 smoke 仍未跑；④ 面板视觉（居中 + 背景/边框）代码已提交但**真机零观察**，`fillRectangle` 首次进入真机路径同样未观察。
 
 > 顺手纠正一条上游备注：`t_c8c47166` 的取证备注写过「登录同步的服务端发送端还不存在」，与现场代码不符（`CommonBootstrap.captureLoginQuestSnapshot` 与 `LoginSyncServerWiring` 都已接线并有测试）；当时的 demo harness 只是绕开了「世界没有任务」这一点，不是绕开「没有发送端」。不要引用那句话。
 
@@ -1347,3 +1347,21 @@ PY
 - **未验证**：键盘仍未接到游戏，游戏内**仍然输不进查询**；`MiteCanvasScreen.keyTyped` / `GuiScreenCanvasAdapter` / `QuestListScreenOpener` 一个都没改；查询编辑在真实客户端里的输入法、键位、字符集表现全部未观察。
 
 **下一片（已定）**：把键盘接到平台壳——`MiteCanvasScreen.keyTyped` 对可打印字符走 `QuestListQueryState.appended` + `controller.replaceContent`，退格走 `withoutLastCharacter`，并把 `QuestListQueryState` 从 `QuestListScreenOpener` 传进屏幕；另加一条源码级接线锁（照 `QuestListScreenWiringTest` 的口径），因为真实按键分发无法在 headless JVM 里验证。
+
+### 12.16 键盘接线（`34a7d7c`，2026-12-03 01:2x）
+
+§12.15 只做了纯逻辑，屏幕不接键盘，游戏里依旧输不进查询。本片接上，并把「按键 → 新查询会话」抽成可测的纯解析层：
+
+| 组件 | 变化 |
+|---|---|
+| 新增 `client/gui/QuestListKeyInput` | `apply(state, character, keyCode)`：可打印字符 → `appended`，keyCode 14 → `withoutLastCharacter`，ESC / 控制字符 / 空查询退格 / 孤立代理 / 查询未变化一律 `Optional.empty()`（=「这个键不归搜索管」，调用方必须继续走平台默认处理） |
+| `MiteCanvasScreen` | 新增可选 `QuestListQueryState` 构造器（既有构造器全部保留、传 `null` 保持只读）与 `keyTyped` 覆写：编辑成功才 `replaceContent` 安装新画布并吞键；`replaceContent` 返回 `false`（控制器 detached 或状态相等）时不保留新会话、不吞键，继续交 `super` |
+| `QuestListScreenOpener` | `ScreenFactory` 新增 4 参 `default` 方法（既有 3 参抽象方法不动，`@FunctionalInterface` 保持），`open()` 构造 `QuestListQueryState.tryOf(...)` 并交给工厂，失败即 `null`（屏幕只读）；生产接线仍是 `MiteCanvasScreen::new` |
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **1500 tests / 0 failures / 0 errors / 0 skipped**，129 个测试类（基线 1487 +13：`QuestListKeyInputTest` 8、`MiteCanvasScreenTest` +3、`QuestListScreenOpenerTest` +2）。
+- 反转（真实执行，2/2 命中）：删掉 `keyTyped` 里的 `QuestListKeyInput.apply` 调用（等价于无接线）→ `typedCharacterRefiltersTheProjectionAndKeepsTheScreenOpen` FAILED；改成无条件吞键 → `typedCharacterOnDetachedControllerFallsThroughAndKeepsTheSession` FAILED。
+- 审核（真实执行）：写稿 opencode/GLM 5.4，`gemini-4-hydrogen-sonar` 只读审 diff：BLOCKING 无、VERDICT PASS；一条非阻断（`open()` 传递 query 无直接覆盖）已补两个用例后复测全绿。
+- **已知冗余（诚实记录）**：`KEY_ESCAPE` 分支与 `character < ' '` 可打印门是第二层防御——ESC=0x1B 与 DEL=0x7F 本来就被「非可打印」拦下，控制字符也会被 `QuestListSearch.appended` 忽略。实测把可打印门放宽后相关测试仍绿，所以这两条**没有独立测试能锁住**；保留只为让「什么算文本输入」在解析层可见。
+- **未验证**：真实按键分发（GUI 内按 B 再打字）从未在客户端观察；渲染行为一律未改；输入法/中文/特殊键未验。
