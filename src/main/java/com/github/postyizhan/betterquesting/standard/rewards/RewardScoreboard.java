@@ -1,10 +1,12 @@
 package com.github.postyizhan.betterquesting.standard.rewards;
 
 import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
+import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardScoreboard;
+import java.util.UUID;
 import net.minecraft.NBTTagCompound;
 
 /**
@@ -113,6 +115,31 @@ public class RewardScoreboard implements IReward {
     @Override
     public String getUnlocalisedName() {
         return "bq_standard.reward.scoreboard";
+    }
+
+    /**
+     * Updates the claiming player's score through
+     * {@link RewardClaimTarget#setScore setScore(score, value, relative)}. This is the
+     * platform-agnostic counterpart of upstream {@code claimReward0} (RewardScoreboard.java:57-87),
+     * which looks up or creates the objective, then increments or sets the score.
+     *
+     * <p><b>Not done here:</b> upstream creates the objective with the criteria registered under
+     * {@link #type} when it does not exist yet (RewardScoreboard.java:63-73) and silently does
+     * nothing when the objective is read-only or cannot be created (RewardScoreboard.java:70-78);
+     * that is the platform implementation's job, and {@code type} is therefore not passed on.
+     *
+     * <p>A {@code null} {@code playerId} or {@code target} returns {@code false} without calling
+     * the target. {@link #ignoreDisabled} is not consulted here; the global "rewards disabled"
+     * switch belongs to the caller.
+     *
+     * @return the result of {@code setScore}
+     */
+    @Override
+    public boolean claim(UUID playerId, RewardClaimTarget target) {
+        if (playerId == null || target == null) {
+            return false;
+        }
+        return target.setScore(score, value, relative);
     }
 
     private static boolean readBooleanOr(NBTTagCompound nbt, String key, boolean fallback) {

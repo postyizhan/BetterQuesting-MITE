@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.standard.rewards;
 
 import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
+import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardChoice;
@@ -151,5 +152,43 @@ public class RewardChoice implements IReward {
     @Override
     public String getUnlocalisedName() {
         return "bq_standard.reward.choice";
+    }
+
+    /**
+     * Hands the selected entry of {@link #choices} to the target through
+     * {@link RewardClaimTarget#giveItem}. This is the platform-agnostic counterpart of upstream
+     * {@code claimReward0} (RewardChoice.java:109-152), which copies the selected stack,
+     * substitutes {@code VAR_NAME} / {@code VAR_UUID} and adds it to the player's inventory.
+     *
+     * <p>The selected index is this object's own in-memory record, read through
+     * {@link #getSelection(playerId)}: the GUI records it there and the target is not asked for
+     * it. {@link #isSelectionClaimable} is checked first with {@code playerId}: without a recorded
+     * selection the claim is {@code false} and nothing is given. That mirrors upstream
+     * {@code canClaim} (RewardChoice.java:101-106), which the caller is expected to have
+     * consulted. The index is validated the same way as upstream (RewardChoice.java:120-126): an
+     * index outside {@code [0, choices.size())} returns {@code false} without giving anything.
+     *
+     * <p><b>Not done here:</b> the {@code VAR_NAME} / {@code VAR_UUID} substitution in the stack
+     * tags (RewardChoice.java:137-146) is left to the platform implementation of
+     * {@code giveItem}, and upstream's rejection of a zero-sized stack
+     * (RewardChoice.java:131-134) is not repeated, consistent with {@link RewardItem#claim}.
+     *
+     * <p>A {@code null} {@code playerId} or {@code target} returns {@code false} without calling
+     * the target. {@link #ignoreDisabled} is not consulted here; the global "rewards disabled"
+     * switch belongs to the caller.
+     *
+     * @return the result of {@code giveItem} for the selected entry
+     */
+    @Override
+    public boolean claim(UUID playerId, RewardClaimTarget target) {
+        if (playerId == null || target == null || !isSelectionClaimable(playerId)) {
+            return false;
+        }
+        int idx = getSelection(playerId);
+        if (idx < 0 || idx >= choices.size()) {
+            return false;
+        }
+        ItemTypeSpec spec = choices.get(idx);
+        return target.giveItem(spec.itemId, spec.meta, spec.amount, spec.tags);
     }
 }

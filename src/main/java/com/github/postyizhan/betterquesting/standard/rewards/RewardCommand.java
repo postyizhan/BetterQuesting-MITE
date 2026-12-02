@@ -1,9 +1,11 @@
 package com.github.postyizhan.betterquesting.standard.rewards;
 
 import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
+import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardCommand;
+import java.util.UUID;
 import net.minecraft.NBTTagCompound;
 
 /**
@@ -90,6 +92,32 @@ public class RewardCommand implements IReward {
     @Override
     public String getUnlocalisedName() {
         return "bq_standard.reward.command";
+    }
+
+    /**
+     * Hands {@link #command} to the target through {@link RewardClaimTarget#runCommand}, with
+     * {@link #viaPlayer} as the {@code asPlayer} argument. This is the platform-agnostic
+     * counterpart of upstream {@code claimReward0} (RewardCommand.java:54-81), which substitutes
+     * {@code VAR_NAME} / {@code VAR_UUID} and schedules the command on the server thread.
+     *
+     * <p><b>Not done here:</b> the {@code VAR_NAME} / {@code VAR_UUID} substitution of upstream
+     * (RewardCommand.java:57-61) is left to the platform implementation of {@code runCommand},
+     * which is the side that knows the player's name and UUID; {@link #hideCmd} is not consulted
+     * because it only controls what the player is shown. Upstream also returns early on the
+     * client side (RewardCommand.java:55); that check belongs to the caller.
+     *
+     * <p>A {@code null} {@code playerId} or {@code target} returns {@code false} without calling
+     * the target. {@link #ignoreDisabled} is not consulted here; the global "rewards disabled"
+     * switch belongs to the caller.
+     *
+     * @return the result of {@code runCommand}
+     */
+    @Override
+    public boolean claim(UUID playerId, RewardClaimTarget target) {
+        if (playerId == null || target == null) {
+            return false;
+        }
+        return target.runCommand(command, viaPlayer);
     }
 
     private static boolean readBooleanOr(NBTTagCompound nbt, String key, boolean fallback) {

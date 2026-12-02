@@ -33,14 +33,60 @@ class RewardClaimTest {
         }
     }
 
-    /** Records every call; giveItem answers by position (default true), grantXp by a flag. */
+    /** One recorded runCommand call. */
+    static final class Command {
+        final String command;
+        final boolean asPlayer;
+
+        Command(String command, boolean asPlayer) {
+            this.command = command;
+            this.asPlayer = asPlayer;
+        }
+    }
+
+    /** One recorded setScore call. */
+    static final class Score {
+        final String name;
+        final int value;
+        final boolean relative;
+
+        Score(String name, int value, boolean relative) {
+            this.name = name;
+            this.value = value;
+            this.relative = relative;
+        }
+    }
+
+    /** One recorded completeQuest call. */
+    static final class Completion {
+        final UUID questId;
+        final long timestamp;
+
+        Completion(UUID questId, long timestamp) {
+            this.questId = questId;
+            this.timestamp = timestamp;
+        }
+    }
+
+    /**
+     * Records every call; giveItem answers by position (default true), grantXp by a flag, the
+     * other capabilities by a flag each. {@code nowMillis} returns a fixed {@link #NOW}.
+     */
     static final class RecordingTarget implements RewardClaimTarget {
+        static final long NOW = 1234L;
+
         final List<Given> given = new ArrayList<>();
         final List<Long> xpCalls = new ArrayList<>();
+        final List<Command> commands = new ArrayList<>();
+        final List<Score> scores = new ArrayList<>();
+        final List<Completion> completions = new ArrayList<>();
         /** Result of giveItem for the n-th call; an index past the end answers {@code defaultGive}. */
         final List<Boolean> giveResults = new ArrayList<>();
         boolean defaultGive = true;
         boolean xpResult = true;
+        boolean commandResult = true;
+        boolean scoreResult = true;
+        boolean completeResult = true;
 
         @Override
         public UUID playerId() {
@@ -58,6 +104,29 @@ class RewardClaimTest {
         public boolean grantXp(long xp) {
             xpCalls.add(xp);
             return xpResult;
+        }
+
+        @Override
+        public boolean runCommand(String command, boolean asPlayer) {
+            commands.add(new Command(command, asPlayer));
+            return commandResult;
+        }
+
+        @Override
+        public boolean setScore(String scoreName, int value, boolean relative) {
+            scores.add(new Score(scoreName, value, relative));
+            return scoreResult;
+        }
+
+        @Override
+        public boolean completeQuest(UUID questId, long timestamp) {
+            completions.add(new Completion(questId, timestamp));
+            return completeResult;
+        }
+
+        @Override
+        public long nowMillis() {
+            return NOW;
         }
     }
 
@@ -293,6 +362,384 @@ class RewardClaimTest {
     }
 
     @Nested
+    class RewardCommandClaim {
+
+        @Test
+        void commandIsForwardedWithViaPlayerFalse() {
+            RewardCommand reward = new RewardCommand();
+            reward.command = "say hi";
+            RecordingTarget target = new RecordingTarget();
+
+            assertTrue(reward.claim(PLAYER, target));
+
+            assertEquals(1, target.commands.size());
+            assertEquals("say hi", target.commands.get(0).command);
+            assertFalse(target.commands.get(0).asPlayer);
+            assertNothingButCommands(target);
+        }
+
+        @Test
+        void viaPlayerIsForwardedAsTrue() {
+            RewardCommand reward = new RewardCommand();
+            reward.command = "give VAR_NAME bread 1";
+            reward.viaPlayer = true;
+            RecordingTarget target = new RecordingTarget();
+
+            assertTrue(reward.claim(PLAYER, target));
+
+            assertEquals(1, target.commands.size());
+            assertEquals("give VAR_NAME bread 1", target.commands.get(0).command);
+            assertTrue(target.commands.get(0).asPlayer);
+        }
+
+        @Test
+        void commandIsForwardedVerbatimWithoutVariableSubstitution() {
+            RewardCommand reward = new RewardCommand();
+            reward.command = "say VAR_NAME VAR_UUID";
+            RecordingTarget target = new RecordingTarget();
+
+            assertTrue(reward.claim(PLAYER, target));
+
+            assertEquals("say VAR_NAME VAR_UUID", target.commands.get(0).command);
+        }
+
+        @Test
+        void runCommandFailureIsReturned() {
+            RewardCommand reward = new RewardCommand();
+            reward.command = "say hi";
+            RecordingTarget target = new RecordingTarget();
+            target.commandResult = false;
+
+            assertFalse(reward.claim(PLAYER, target));
+
+            assertEquals(1, target.commands.size());
+            assertEquals("say hi", target.commands.get(0).command);
+        }
+
+        @Test
+        void nullPlayerIdReturnsFalseWithoutCallingTheTarget() {
+            RewardCommand reward = new RewardCommand();
+            reward.command = "say hi";
+            RecordingTarget target = new RecordingTarget();
+
+            assertFalse(reward.claim(null, target));
+
+            assertTrue(target.commands.isEmpty());
+        }
+
+        @Test
+        void nullTargetReturnsFalse() {
+            RewardCommand reward = new RewardCommand();
+            reward.command = "say hi";
+
+            assertFalse(reward.claim(PLAYER, null));
+        }
+
+        @Test
+        void bareTargetMakesTheClaimFalse() {
+            assertFalse(new RewardCommand().claim(PLAYER, new RewardClaimTarget() {}));
+        }
+    }
+
+    @Nested
+    class RewardScoreboardClaim {
+
+        private RewardScoreboard rewardOf(String score, int value, boolean relative) {
+            RewardScoreboard reward = new RewardScoreboard();
+            reward.score = score;
+            reward.value = value;
+            reward.relative = relative;
+            return reward;
+        }
+
+        @Test
+        void scoreValueAndRelativeAreForwarded() {
+            RecordingTarget target = new RecordingTarget();
+
+            assertTrue(rewardOf("kills", 7, true).claim(PLAYER, target));
+
+            assertEquals(1, target.scores.size());
+            assertEquals("kills", target.scores.get(0).name);
+            assertEquals(7, target.scores.get(0).value);
+            assertTrue(target.scores.get(0).relative);
+            assertNothingButScores(target);
+        }
+
+        @Test
+        void absoluteScoreIsForwardedWithRelativeFalse() {
+            RecordingTarget target = new RecordingTarget();
+
+            assertTrue(rewardOf("deaths", 0, false).claim(PLAYER, target));
+
+            assertEquals(1, target.scores.size());
+            assertEquals("deaths", target.scores.get(0).name);
+            assertEquals(0, target.scores.get(0).value);
+            assertFalse(target.scores.get(0).relative);
+        }
+
+        @Test
+        void setScoreFailureIsReturned() {
+            RecordingTarget target = new RecordingTarget();
+            target.scoreResult = false;
+
+            assertFalse(rewardOf("kills", 7, true).claim(PLAYER, target));
+
+            assertEquals(1, target.scores.size());
+            assertEquals("kills", target.scores.get(0).name);
+        }
+
+        @Test
+        void nullPlayerIdReturnsFalseWithoutCallingTheTarget() {
+            RecordingTarget target = new RecordingTarget();
+
+            assertFalse(rewardOf("kills", 7, true).claim(null, target));
+
+            assertTrue(target.scores.isEmpty());
+        }
+
+        @Test
+        void nullTargetReturnsFalse() {
+            assertFalse(rewardOf("kills", 7, true).claim(PLAYER, null));
+        }
+
+        @Test
+        void bareTargetMakesTheClaimFalse() {
+            assertFalse(rewardOf("kills", 7, true).claim(PLAYER, new RewardClaimTarget() {}));
+        }
+    }
+
+    @Nested
+    class RewardQuestCompletionClaim {
+
+        private static final UUID QUEST = UUID.fromString("00000000-0000-0000-0000-0000000000aa");
+
+        @Test
+        void questIdIsCompletedWithTheTargetsClock() {
+            RewardQuestCompletion reward = new RewardQuestCompletion();
+            reward.questNum = QUEST;
+            RecordingTarget target = new RecordingTarget();
+
+            assertTrue(reward.claim(PLAYER, target));
+
+            assertEquals(1, target.completions.size());
+            assertEquals(QUEST, target.completions.get(0).questId);
+            assertEquals(1234L, target.completions.get(0).timestamp);
+            assertNothingButCompletions(target);
+        }
+
+        @Test
+        void isSilentDoesNotChangeTheCallOrTheResult() {
+            RewardQuestCompletion reward = new RewardQuestCompletion();
+            reward.questNum = QUEST;
+            reward.isSilent = true;
+            RecordingTarget target = new RecordingTarget();
+
+            assertTrue(reward.claim(PLAYER, target));
+
+            assertEquals(1, target.completions.size());
+            assertEquals(QUEST, target.completions.get(0).questId);
+            assertEquals(1234L, target.completions.get(0).timestamp);
+        }
+
+        @Test
+        void completeQuestFailureIsReturned() {
+            RewardQuestCompletion reward = new RewardQuestCompletion();
+            reward.questNum = QUEST;
+            RecordingTarget target = new RecordingTarget();
+            target.completeResult = false;
+
+            assertFalse(reward.claim(PLAYER, target));
+
+            assertEquals(1, target.completions.size());
+            assertEquals(QUEST, target.completions.get(0).questId);
+        }
+
+        @Test
+        void nullQuestNumReturnsFalseWithoutCallingTheTarget() {
+            RewardQuestCompletion reward = new RewardQuestCompletion();
+            reward.questNum = null;
+            RecordingTarget target = new RecordingTarget();
+
+            assertFalse(reward.claim(PLAYER, target));
+
+            assertTrue(target.completions.isEmpty());
+        }
+
+        @Test
+        void nullPlayerIdReturnsFalseWithoutCallingTheTarget() {
+            RewardQuestCompletion reward = new RewardQuestCompletion();
+            reward.questNum = QUEST;
+            RecordingTarget target = new RecordingTarget();
+
+            assertFalse(reward.claim(null, target));
+
+            assertTrue(target.completions.isEmpty());
+        }
+
+        @Test
+        void nullTargetReturnsFalse() {
+            RewardQuestCompletion reward = new RewardQuestCompletion();
+            reward.questNum = QUEST;
+
+            assertFalse(reward.claim(PLAYER, null));
+        }
+
+        @Test
+        void bareTargetMakesTheClaimFalse() {
+            RewardQuestCompletion reward = new RewardQuestCompletion();
+            reward.questNum = QUEST;
+
+            assertFalse(reward.claim(PLAYER, new RewardClaimTarget() {}));
+        }
+    }
+
+    @Nested
+    class RewardChoiceClaim {
+
+        private RewardChoice rewardOfThree() {
+            RewardChoice reward = new RewardChoice();
+            reward.choices.add(specOf(STONE, 0, 5));
+            reward.choices.add(specOf(LOG, 2, 3));
+            reward.choices.add(specOf("minecraft:bread", 0, 1));
+            return reward;
+        }
+
+        @Test
+        void recordedSelectionIsGiven() {
+            RewardChoice reward = rewardOfThree();
+            reward.setSelection(PLAYER, 1);
+            RecordingTarget target = new RecordingTarget();
+
+            assertTrue(reward.claim(PLAYER, target));
+
+            assertEquals(1, target.given.size());
+            assertEquals(LOG, target.given.get(0).itemId);
+            assertEquals(2, target.given.get(0).meta);
+            assertEquals(3, target.given.get(0).amount);
+            assertSame(reward.choices.get(1).tags, target.given.get(0).tags);
+            assertNothingButGiven(target);
+        }
+
+        @Test
+        void giveItemFailureIsReturned() {
+            RewardChoice reward = rewardOfThree();
+            reward.setSelection(PLAYER, 1);
+            RecordingTarget target = new RecordingTarget();
+            target.defaultGive = false;
+
+            assertFalse(reward.claim(PLAYER, target));
+
+            assertEquals(1, target.given.size());
+            assertEquals(LOG, target.given.get(0).itemId);
+        }
+
+        @Test
+        void noSelectionReturnsFalseWithoutCallingTheTarget() {
+            RewardChoice reward = rewardOfThree();
+            RecordingTarget target = new RecordingTarget();
+
+            assertFalse(reward.claim(PLAYER, target));
+
+            assertTrue(target.given.isEmpty());
+        }
+
+        @Test
+        void negativeSelectionReturnsFalseWithoutCallingTheTarget() {
+            RewardChoice reward = rewardOfThree();
+            reward.setSelection(PLAYER, -1);
+            RecordingTarget target = new RecordingTarget();
+
+            assertFalse(reward.claim(PLAYER, target));
+
+            assertTrue(target.given.isEmpty());
+        }
+
+        @Test
+        void selectionOfAnotherPlayerReturnsFalseWithoutCallingTheTarget() {
+            UUID other = UUID.fromString("00000000-0000-0000-0000-000000000002");
+            RewardChoice reward = rewardOfThree();
+            reward.setSelection(other, 1);
+            RecordingTarget target = new RecordingTarget();
+
+            assertFalse(reward.claim(PLAYER, target));
+
+            assertTrue(target.given.isEmpty());
+        }
+
+        @Test
+        void selectionPastTheEndReturnsFalseWithoutCallingTheTarget() {
+            RewardChoice reward = rewardOfThree();
+            reward.setSelection(PLAYER, 3);
+            RecordingTarget target = new RecordingTarget();
+
+            assertFalse(reward.claim(PLAYER, target));
+
+            assertTrue(target.given.isEmpty());
+        }
+
+        @Test
+        void firstAndLastIndexAreAccepted() {
+            RewardChoice reward = rewardOfThree();
+            reward.setSelection(PLAYER, 0);
+            RecordingTarget first = new RecordingTarget();
+
+            assertTrue(reward.claim(PLAYER, first));
+
+            assertEquals(1, first.given.size());
+            assertEquals(STONE, first.given.get(0).itemId);
+
+            reward.setSelection(PLAYER, 2);
+            RecordingTarget last = new RecordingTarget();
+
+            assertTrue(reward.claim(PLAYER, last));
+
+            assertEquals(1, last.given.size());
+            assertEquals("minecraft:bread", last.given.get(0).itemId);
+            assertEquals(1, last.given.get(0).amount);
+        }
+
+        @Test
+        void latestSelectionWins() {
+            RewardChoice reward = rewardOfThree();
+            reward.setSelection(PLAYER, 0);
+            reward.setSelection(PLAYER, 1);
+            RecordingTarget target = new RecordingTarget();
+
+            assertTrue(reward.claim(PLAYER, target));
+
+            assertEquals(1, target.given.size());
+            assertEquals(LOG, target.given.get(0).itemId);
+        }
+
+        @Test
+        void nullPlayerIdReturnsFalseWithoutCallingTheTarget() {
+            RewardChoice reward = rewardOfThree();
+            reward.setSelection(PLAYER, 1);
+            RecordingTarget target = new RecordingTarget();
+
+            assertFalse(reward.claim(null, target));
+
+            assertTrue(target.given.isEmpty());
+        }
+
+        @Test
+        void nullTargetReturnsFalse() {
+            RewardChoice reward = rewardOfThree();
+            reward.setSelection(PLAYER, 1);
+
+            assertFalse(reward.claim(PLAYER, null));
+        }
+
+        @Test
+        void bareTargetMakesTheClaimFalseWithoutGiving() {
+            RewardChoice reward = rewardOfThree();
+            reward.setSelection(PLAYER, 1);
+
+            assertFalse(reward.claim(PLAYER, new RewardClaimTarget() {}));
+        }
+    }
+
+    @Nested
     class DefaultMethods {
 
         @Test
@@ -334,6 +781,10 @@ class RewardClaimTest {
             assertEquals("", target.playerName());
             assertFalse(target.giveItem(STONE, 0, 1, null));
             assertFalse(target.grantXp(1L));
+            assertFalse(target.runCommand("say hi", false));
+            assertFalse(target.setScore("kills", 7, true));
+            assertFalse(target.completeQuest(PLAYER, 1234L));
+            assertEquals(0L, target.nowMillis());
         }
 
         @Test
@@ -341,11 +792,47 @@ class RewardClaimTest {
             RewardItem items = new RewardItem();
             items.items.add(specOf(STONE, 0, 5));
             RewardXP xp = new RewardXP();
+            RewardQuestCompletion completion = new RewardQuestCompletion();
+            completion.questNum = PLAYER;
             RewardClaimTarget bare = new RewardClaimTarget() {};
 
             assertFalse(items.claim(PLAYER, bare));
             assertFalse(xp.claim(PLAYER, bare));
+            assertFalse(new RewardCommand().claim(PLAYER, bare));
+            assertFalse(new RewardScoreboard().claim(PLAYER, bare));
+            assertFalse(completion.claim(PLAYER, bare));
         }
+    }
+
+    /** Asserts that none of the capabilities the other reward kinds use was touched. */
+    private static void assertNothingButCommands(RecordingTarget target) {
+        assertTrue(target.given.isEmpty());
+        assertTrue(target.xpCalls.isEmpty());
+        assertTrue(target.scores.isEmpty());
+            assertTrue(target.completions.isEmpty());
+        }
+
+
+    private static void assertNothingButScores(RecordingTarget target) {
+        assertTrue(target.given.isEmpty());
+        assertTrue(target.xpCalls.isEmpty());
+        assertTrue(target.commands.isEmpty());
+            assertTrue(target.completions.isEmpty());
+        }
+
+
+    private static void assertNothingButCompletions(RecordingTarget target) {
+        assertTrue(target.given.isEmpty());
+        assertTrue(target.xpCalls.isEmpty());
+        assertTrue(target.commands.isEmpty());
+        assertTrue(target.scores.isEmpty());
+    }
+
+    private static void assertNothingButGiven(RecordingTarget target) {
+        assertTrue(target.xpCalls.isEmpty());
+        assertTrue(target.commands.isEmpty());
+        assertTrue(target.scores.isEmpty());
+        assertTrue(target.completions.isEmpty());
     }
 
     private static ItemTypeSpec specOf(String itemId, int meta, int amount) {

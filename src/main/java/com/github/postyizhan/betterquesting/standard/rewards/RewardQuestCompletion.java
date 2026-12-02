@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.standard.rewards;
 
 import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
+import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
 import com.github.postyizhan.betterquesting.api.util.NbtUuid;
@@ -94,5 +95,36 @@ public class RewardQuestCompletion implements IReward {
     @Override
     public String getUnlocalisedName() {
         return "bq_standard.reward.questcompletion";
+    }
+
+    /**
+     * Marks {@link #questNum} complete for the claiming player through
+     * {@link RewardClaimTarget#completeQuest completeQuest(questNum, target.nowMillis())}. This is
+     * the platform-agnostic counterpart of upstream {@code claimReward0}
+     * (RewardQuestCompletion.java:53-81), which passes {@code System.currentTimeMillis()}.
+     *
+     * <p>A {@code null} {@link #questNum} returns {@code false} without calling the target, like
+     * upstream's early return (RewardQuestCompletion.java:54-56). The timestamp comes from the
+     * target's {@link RewardClaimTarget#nowMillis()}; {@code 0} is forwarded as is and means the
+     * time is unknown.
+     *
+     * <p><b>Not handled here:</b> {@link #isSilent} only controls whether the target quest's
+     * completion notice is posted (upstream RewardQuestCompletion.java:79), so it is not passed on
+     * and does not change the result. Upstream also skips an already-complete quest
+     * (RewardQuestCompletion.java:75) and refreshes the player's quest cache
+     * (RewardQuestCompletion.java:77-78); both belong to the platform implementation.
+     *
+     * <p>A {@code null} {@code playerId} or {@code target} returns {@code false} without calling
+     * the target. {@link #ignoreDisabled} is not consulted here; the global "rewards disabled"
+     * switch belongs to the caller.
+     *
+     * @return the result of {@code completeQuest}
+     */
+    @Override
+    public boolean claim(UUID playerId, RewardClaimTarget target) {
+        if (playerId == null || target == null || questNum == null) {
+            return false;
+        }
+        return target.completeQuest(questNum, target.nowMillis());
     }
 }

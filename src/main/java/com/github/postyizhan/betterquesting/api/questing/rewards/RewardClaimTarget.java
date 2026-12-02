@@ -12,10 +12,10 @@ import net.minecraft.NBTTagCompound;
  * (IReward.java:26-28) so that the reward classes stay free of world, inventory and entity types.
  *
  * <p>Every method has a default implementation that means "cannot do this": {@code false} for the
- * grant methods, {@code null} for the id query and {@code ""} for the name. A
- * {@code RewardClaimTarget} that does not override a capability therefore cannot fake a
- * successful payout; the reward's {@link IReward#claim} returns {@code false} in that case
- * instead of pretending the reward was given.
+ * grant methods, {@code null} for the id query, {@code 0} for the clock and {@code ""} for the
+ * name. A {@code RewardClaimTarget} that does not override a
+ * capability therefore cannot fake a successful payout; the reward's {@link IReward#claim}
+ * returns {@code false} in that case instead of pretending the reward was given.
  *
  * <p>Only the methods a reward actually needs should be overridden; the rest keep their
  * "cannot do" defaults.
@@ -42,4 +42,46 @@ public interface RewardClaimTarget {
      * @return {@code true} only when the experience was granted; {@code false} otherwise
      */
     default boolean grantXp(long xp) { return false; }
+
+    /**
+     * Runs {@code command} as a server command on behalf of the claiming player.
+     *
+     * @param command the command line to execute
+     * @param asPlayer {@code true} when the command runs with the claiming player as the
+     *                 sender, {@code false} when it runs from the console / an anonymous
+     *                 command block-like sender
+     * @return {@code true} only when the command was dispatched; {@code false} otherwise
+     */
+    default boolean runCommand(String command, boolean asPlayer) { return false; }
+
+    /**
+     * Updates the claiming player's score on the scoreboard objective {@code scoreName}.
+     *
+     * @param scoreName name of the objective to create (criteria of the reward's choice) or
+     *                  update
+     * @param value the points to add to the current score ({@code relative}) or to assign to
+     *              it ({@code !relative})
+     * @param relative whether {@code value} is added to the current score ({@code true}) or
+     *                 replaces it ({@code false})
+     * @return {@code true} only when the score was changed; {@code false} otherwise
+     */
+    default boolean setScore(String scoreName, int value, boolean relative) { return false; }
+
+    /**
+     * Marks the quest {@code questId} as complete for the claiming player.
+     *
+     * @param questId the quest to complete
+     * @param timestamp the completion time in milliseconds since the epoch; see
+     *                  {@link #nowMillis}
+     * @return {@code true} only when the quest was marked complete; {@code false} otherwise
+     */
+    default boolean completeQuest(UUID questId, long timestamp) { return false; }
+
+    /**
+     * Returns the current system time in milliseconds since the epoch.
+     *
+     * <p>Platform implementations should return the real system time, which is what a reward
+     * passes as the completion timestamp of a quest. The default {@code 0} means "unknown".
+     */
+    default long nowMillis() { return 0L; }
 }
