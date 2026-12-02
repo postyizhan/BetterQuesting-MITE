@@ -178,6 +178,90 @@ public class QuestInstance implements IQuest {
         dirtyPlayers.markDirty(dirty);
     }
 
+    private TaskLogicCounts countTaskLogic(UUID uuid) {
+        int done = 0;
+        int numTasks = tasks.size();
+        for (DBEntry<ITask> entry : tasks.getEntries()) {
+            ITask task = entry.getValue();
+            if (task == null) continue;
+            if (task.isComplete(uuid)) done++;
+            if (task.ignored(uuid)) {
+                // values are only used for logic checking
+                numTasks--;
+                if (task.isComplete(uuid)) done--;
+            }
+        }
+        return new TaskLogicCounts(done, numTasks);
+    }
+
+    /**
+     * Number of tasks counted as complete for the task logic of one player, following the counting loop of
+     * upstream {@code betterquesting.questing.QuestInstance.update(EntityPlayer)} (QuestInstance.java:171-196)
+     * without the {@code detect} / {@code update} side effects.
+     * <p>
+     * This differs from the count used by {@link #canSubmit(UUID)}: {@code canSubmit} counts an ignored task as
+     * done ({@code isComplete || ignored}) over the full {@code tasks.size()}; here an ignored task is removed
+     * from both the numerator and the denominator, exactly as upstream {@code update} does for its logic check.
+     * Because of that the returned value is not "how many tasks the player finished": an ignored and completed
+     * task is not counted here.
+     * <p>
+     * A {@code null} task entry is skipped: it is neither counted as done nor removed from the total, matching
+     * the {@code task != null} guard of {@link #canSubmit(UUID)} (upstream would throw here).
+     * <p>
+     * {@code uuid == null} is not rejected; it is forwarded to {@code isComplete}, so the result depends on the
+     * task implementations (which generally report {@code false} for {@code null}).
+     *
+     * @param uuid the player to count completed tasks for, may be {@code null}
+     * @return the number of tasks counted as complete for the task logic, never negative
+     */
+    public int taskLogicDone(UUID uuid) {
+        return countTaskLogic(uuid).done();
+    }
+
+    /**
+     * Number of tasks that take part in the task logic of one player, following the counting loop of upstream
+     * {@code betterquesting.questing.QuestInstance.update(EntityPlayer)} (QuestInstance.java:171-196): the
+     * total task count minus every task that is {@link ITask#ignored(UUID)} for the player.
+     * <p>
+     * This differs from {@link #canSubmit(UUID)}, which always evaluates the logic over the full
+     * {@code tasks.size()} regardless of ignored tasks. Upstream {@code update} uses this reduced count.
+     * <p>
+     * {@code uuid == null} is not rejected; it is forwarded to {@code ignored}, so the result depends on the task
+     * implementations (which generally report {@code false} for {@code null}, leaving every task counted).
+     * A {@code null} task entry is skipped and stays in the total.
+     *
+     * @param uuid the player to count tasks for, may be {@code null}
+     * @return the number of tasks participating in the task logic, never negative
+     */
+    public int taskLogicTotal(UUID uuid) {
+        return countTaskLogic(uuid).total();
+    }
+
+    /**
+     * Whether the task logic ({@link NativeProps#LOGIC_TASK}) is satisfied for one player, following upstream
+     * {@code betterquesting.questing.QuestInstance.update(EntityPlayer)} (QuestInstance.java:198-199):
+     * {@code numTasks <= 0 || LOGIC_TASK.getResult(done, numTasks)}.
+     * <p>
+     * {@code done} / {@code numTasks} are the values of {@link #taskLogicDone(UUID)} and
+     * {@link #taskLogicTotal(UUID)}, taken from a single pass over the tasks, so the two counts are always
+     * consistent with each other. A quest without tasks, or one whose tasks are all ignored for the player, is
+     * always satisfied.
+     * <p>
+     * This is <em>not</em> the same check as the one inside {@link #canSubmit(UUID)}: {@code canSubmit} counts
+     * ignored tasks as complete and keeps them in the total; here they are removed from both counts. Prerequisite
+     * quests, completion / claim state and rewards are not considered.
+     *
+     * @param uuid the player to evaluate the task logic for, may be {@code null}
+     * @return whether the task logic is satisfied
+     */
+    public boolean isTaskLogicSatisfied(UUID uuid) {
+        TaskLogicCounts counts = countTaskLogic(uuid);
+        return counts.total() <= 0 || qInfo.getProperty(NativeProps.LOGIC_TASK).getResult(counts.done(), counts.total());
+    }
+
+    private record TaskLogicCounts(int done, int total) {
+    }
+
     /**
      * Submit / reset check for one player, without needing a player object.
      * <p>
