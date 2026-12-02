@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最后更新**：HEAD 为 `docs: 同步搜索模型基线与 §12.11`（本条；含本条共 125 个提交，最后一个功能提交是「增加只读任务列表的搜索过滤模型」）。若 `git log --oneline | wc -l` 已明显大于 125，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
+**最后更新**：HEAD 为 `test(gui): 锁定只读任务列表打开路径的生产接线`（本条 docs 提交之前共 128 个提交，含本条为 129；最后一个功能提交是「锁定只读任务列表打开路径的生产接线」）。若 `git log --oneline | wc -l` 已明显大于 129，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
 阅读顺序：
 
@@ -18,13 +18,13 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 126（本条 docs 提交之前；含本条为 127） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat(gui): 增加查询编辑的追加与退格操作`（其前一个是 `docs: 同步搜索模型基线与 §12.11`） | `git log -3 --format=%s` |
+| 提交数 | 128（本条 docs 提交之前；含本条为 129） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `test(gui): 锁定只读任务列表打开路径的生产接线`（其前一个是 `docs: 同步查询编辑基线与 §12.11 追加`） | `git log -3 --format=%s` |
 | 分支与远端 | `main`，与 `origin/main` **一致**（0 领先 / 0 落后）；早期「28 个提交未推」已解决，`3a7250c` 已合入 `main`（`36bb01c`） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 干净（本次对 `docs/handoff.md` 的基线更新随本条 docs 提交入库） | `git status --porcelain` |
 | 主源码 | 232 个文件 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 129 个文件（其中 122 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **1451 个测试、0 failure、0 error、0 skipped**，123 个测试类（2026-12-02 载体实测，`clean test --rerun-tasks`；`1415 → 1423` 滚轮 +8，`1423 → 1438` 搜索过滤 +15，`1438 → 1451` 查询编辑 +13）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令见 §3）。**在载体上跑之前先读 §9「载体（Linux aarch64）」**：JDK 不在 PATH，且 `1.6.4-MITE.jar` 必须手工预置 |
+| 测试源码 | 130 个文件（其中 123 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **1453 个测试、0 failure、0 error、0 skipped**，124 个测试类（2026-12-02 载体实测，`clean test --rerun-tasks`；`1415 → 1423` 滚轮 +8，`1423 → 1438` 搜索过滤 +15，`1438 → 1451` 查询编辑 +13，`1451 → 1453` 打开路径接线锁 +2）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `bash ./gradlew --no-daemon test --rerun-tasks --console=plain` 后汇总 XML（命令见 §3）。**在载体上跑之前先读 §9「载体（Linux aarch64）」**：JDK 不在 PATH，且 `1.6.4-MITE.jar` 必须手工预置 |
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
 - `FishModLoader/` 是本地克隆的参考仓库，已进 `.gitignore`；构建实际用 Maven 坐标 `FishModLoader:3.4.2`，不引用该目录。
@@ -1176,3 +1176,26 @@ plan.md 阶段 5 验收里「可搜索」的**数据层**（`9f1e83e`）：一�
 **异源审核**：写稿 = opencode/GLM 5.4，审稿 = `gemini-4-hydrogen-sonar` 只读审实际 diff 全文。第一轮 `VERDICT: PASS` 但指出「先截断再小写会突破 64 码元上限」与「匹配用原始字段、渲染用展平字段，口径不一致」；本批内已修（顺序改为小写后再截断，匹配前按渲染口径展平）并加两个测试锁定，第二轮复审 `VERDICT: PASS`，无阻塞问题。剩余非阻塞建议都是重复过滤的性能问题（快照很小，未处理）。
 
 **§12.11 追加（查询编辑，`ae3b438`）**：`QuestListSearch` 增加了 `appended(char)` 与 `withoutLastCharacter()`，为下一步键盘接线做纯值基础。规则：控制字符与孤立代理忽略（回车/Tab 不进查询；单 `char` 无法构成代理对）；追加按单码元小写、再按与 `of()` 相同口径截到 64；结果整体为空白退回共享空查询；退格按 **Unicode 码点**（代理对整体删、组合附加符逐个删），删到空返回共享空值。两处有意取舍写在 javadoc：单 `char` 无法输入补充平面字符；追加的单码元小写与 `of()` 的全串 `Locale.ROOT` 小写在 `İ` 上不完全等价。测试 1438 → 1451（+13）。
+
+### 12.12 打开路径生产接线的回归锁（`4cf7f97`）
+
+**先纠正一个容易误判的前提**：本批次接到的任务描述写「`src/main` 内没有任何 `displayGuiScreen` 调用，`MiteCanvasScreen` 与 `QuestListScreenContent` 未接线」，那是 **§12.8/§12.9 之前**的状态。截至 `360de29`，唯一打开入口已存在且已接线——`QuestListScreenOpener.openQuestList()` 用 `ClientQuestState.INSTANCE::current` 取快照、`scaledBounds(client)` 取视口、`MiteCanvasScreen::new` 造 Screen、`client::displayGuiScreen` 显示，`open()` 用 `QuestListScreenContent.tryOf(snapshot, bounds)` 造内容。接手先 `grep -rn displayGuiScreen src/main` 核对，别照抄旧结论。
+
+**真正缺的是锁，不是接线**：`QuestListScreenOpenerTest` 与 `MiteCanvasScreenTest` 都注入假工厂/假 sink，验证的是 seam 行为；把生产入口里的 `MiteCanvasScreen::new` 或 `client::displayGuiScreen` 删掉、把视口换成 `() -> null`，1451 个测试仍全绿。无头 aarch64 JVM 造不出真实 `Minecraft`（`Minecraft.<clinit>` 还要初始化 `org.lwjgl.opengl.DisplayMode`，本地库加载即失败），所以只能做源码级锁——与既有 `ClientPackageIsolationTest` 同一做法。
+
+| 锁住的东西 | 断言 | 反转法（真实执行过） |
+|---|---|---|
+| 唯一显示入口 | `src/main/java` 下只有 `QuestListScreenOpener.java` 提到 `displayGuiScreen`；该文件必须有一行 `strip()` 后**恰好等于** `client::displayGuiScreen`（注释行不算） | 删掉 sink 改成 `screen -> { }` → FAILED；保留 `// client::displayGuiScreen` 注释且真代码改空 lambda → FAILED |
+| 内容 → Screen 工厂 | `QuestListScreenContent.tryOf(`、`MiteCanvasScreen::new` | 同左 |
+| 快照来源 | `ClientQuestState.INSTANCE::current` | — |
+| 视口来源 | `() -> scaledBounds(client)`（第 4 个实参，第一轮审核指出原先漏锁） | 改成 `() -> null` → FAILED |
+
+**刻意不做的事**：不为 `MiteCanvasDrawTarget` 造假桩，也不声称「GUI 已能在游戏里显示」。类 javadoc 写明真实 `displayGuiScreen` 跳转仍未观察过，本测试只钉住源码接线。**接线锁是有意设计**：有意改接线（重命名 sink、改写为 lambda、新增第二个界面入口）必须同步改这个测试。
+
+**证据等级**：
+- 测试（真实执行）：全量 `clean test --rerun-tasks` = **1453 tests / 0 failures / 0 errors / 0 skipped**，124 个测试类（基线 1451 +2）。
+- 反转验证（真实执行）：上表三次反转各自命中对应断言，随后 `git checkout --` 恢复并重跑全绿。
+- 审核（真实执行）：写稿 opencode/GLM 5.4，`gemini-4-hydrogen-sonar` 只读审实际 diff 两轮，均 `VERDICT: PASS`；第一轮的非阻断意见（漏锁视口参数、注释可绕过）已按最小改法修掉，第二轮确认。
+- **未验证**：`displayGuiScreen` 真实跳转、`MiteCanvasDrawTarget` 的 GL 调用、热键在真实客户端按键——都还没在 `runClient` 里出现过。§12.6 里「跑一次 runClient」仍是阶段 5 最紧的缺口。
+
+**第二轮审核留下的已知残余风险**（低，未处理）：块注释内单独成一行的 `client::displayGuiScreen`（无 `*` 前缀）仍能让逐行匹配通过；`openerWiresQuestListContentThroughTheCanvasScreenFactory` 里另外 4 条是子串匹配，理论上可被注释绕过。进一步收紧（正则剥离注释）会误伤字符串字面量，收益不抵成本。**另有两个同类上游缺口**（第二轮审核提出，属后续独立小批次）：`BetterQuestingClientMod` 向 ManyLib 注册 `QuestListHotkeys::register` 没有测试；`QuestListHotkeysTest` 只断言回调非空，没锁住绑定的目标是 `QuestListScreenOpener::openQuestList`。
