@@ -255,4 +255,56 @@ public class TaskInteractItem extends TaskProgressableBase<Integer> {
     public boolean reachesRequired(int count) {
         return count >= required;
     }
+
+    /**
+     * Applies one already-collected interaction to {@code player}: advances the use count and
+     * marks the player complete once {@link #required} is reached. This is the part of upstream
+     * {@code onInteract} (TaskInteractItem.java:124-172) that follows the world object access,
+     * followed by the completion pass of {@code detect} (TaskInteractItem.java:115-121), for a
+     * single player instead of a whole party.
+     *
+     * <p>The platform layer is responsible for collecting the event data: {@code itemId} is the
+     * registry name of the held item, {@code itemMeta} its damage, {@code itemDamageable} whether
+     * the target item named by {@link ItemTypeSpec#itemId} is damageable
+     * ({@code Item.isDamageable()}), {@code itemOreDictMatch} whether the held item is in
+     * {@link ItemTypeSpec#oreDict}, {@code itemTags} the held item's NBT ({@code null} for none),
+     * {@code blockId} the registry name of the block interacted with ({@code null} for none),
+     * {@code blockMeta} its metadata, {@code blockOreDictMatch} whether the block is registered
+     * under {@link BlockTypeSpec#oreDict}, {@code blockTags} the tile entity NBT
+     * ({@code null} when the block has none) and {@code isHit} whether the event is a left-click
+     * rather than a right-click.
+     *
+     * <p>The gates run in upstream order: interaction kind ({@link #shouldCount}), block
+     * ({@link #matchesBlock}), held item ({@link #matchesItem}), then the per-player "skip users
+     * already complete" check with the count advancement.
+     *
+     * <p>Returns {@code true} when the stored progress changed, {@code false} otherwise. Nothing is
+     * written when {@code player} is {@code null}, the player is already complete (a completed
+     * task is never advanced again) or any gate rejects the interaction. A {@code required <= 0}
+     * task is satisfied by the first qualifying interaction, as {@link #advancedCount} already
+     * reproduces.
+     */
+    public boolean applyInteract(UUID player, String itemId, int itemMeta, boolean itemDamageable,
+        boolean itemOreDictMatch, NBTTagCompound itemTags,
+        String blockId, int blockMeta, boolean blockOreDictMatch, NBTTagCompound blockTags,
+        boolean isHit) {
+        if (player == null || isComplete(player)) {
+            return false;
+        }
+        if (!shouldCount(isHit)) {
+            return false;
+        }
+        if (!matchesBlock(blockId, blockMeta, blockOreDictMatch, blockTags)) {
+            return false;
+        }
+        if (!matchesItem(itemId, itemMeta, itemDamageable, itemOreDictMatch, itemTags)) {
+            return false;
+        }
+        int next = advancedCount(getUsersProgress(player));
+        setUserProgress(player, next);
+        if (reachesRequired(next)) {
+            setComplete(player);
+        }
+        return true;
+    }
 }

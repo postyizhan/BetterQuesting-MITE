@@ -1001,6 +1001,189 @@ class TaskInteractEntityTest {
     }
 
     @Nested
+    class ApplyTest {
+
+        private TaskInteractEntity twoUseTask() {
+            TaskInteractEntity task = new TaskInteractEntity();
+            task.entityID = ZOMBIE;
+            task.entitySubtypes = false;
+            task.targetItem = itemSpec(STICK, 0, 1, "");
+            task.required = 2;
+            return task;
+        }
+
+        private boolean interact(TaskInteractEntity task, UUID player) {
+            return task.applyInteract(player, STICK, 0, false, false, null, ZOMBIE, false, null, false);
+        }
+
+        @Test
+        void secondMatchingInteractionCompletesTheTask() {
+            TaskInteractEntity task = twoUseTask();
+
+            assertTrue(interact(task, PLAYER_A));
+            assertEquals(1, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+
+            assertTrue(interact(task, PLAYER_A));
+            assertEquals(2, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void completedPlayerIsNotAdvancedAgain() {
+            TaskInteractEntity task = twoUseTask();
+            interact(task, PLAYER_A);
+            interact(task, PLAYER_A);
+
+            assertFalse(interact(task, PLAYER_A));
+
+            assertEquals(2, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void interactOnlyTaskIgnoresHits() {
+            TaskInteractEntity task = twoUseTask();
+            assertTrue(interact(task, PLAYER_A));
+
+            assertFalse(task.applyInteract(PLAYER_A, STICK, 0, false, false, null, ZOMBIE, false, null, true));
+
+            assertEquals(1, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void hitOnlyTaskIgnoresInteractions() {
+            TaskInteractEntity task = twoUseTask();
+            task.onInteract = false;
+            task.onHit = true;
+
+            assertFalse(interact(task, PLAYER_A));
+
+            assertEquals(0, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void unregisteredSubjectReturnsFalseAndKeepsProgress() {
+            TaskInteractEntity task = twoUseTask();
+            assertTrue(interact(task, PLAYER_A));
+
+            assertFalse(task.applyInteract(PLAYER_A, STICK, 0, false, false, null, null, true, null, false));
+
+            assertEquals(1, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void subtypesOnRejectsNonAssignableSubject() {
+            TaskInteractEntity task = twoUseTask();
+            task.entitySubtypes = true;
+
+            assertFalse(task.applyInteract(PLAYER_A, STICK, 0, false, false, null, ZOMBIE, false, null, false));
+
+            assertEquals(0, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void subtypesOffRejectsDifferentIdEvenWhenAssignable() {
+            TaskInteractEntity task = twoUseTask();
+            assertTrue(interact(task, PLAYER_A));
+
+            assertFalse(task.applyInteract(PLAYER_A, STICK, 0, false, false, null, VILLAGER, true, null, false));
+
+            assertEquals(1, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void mismatchingEntityNbtReturnsFalseAndKeepsProgress() {
+            TaskInteractEntity task = twoUseTask();
+            task.ignoreEntityNBT = false;
+            task.entityTags.setInteger("a", 1);
+
+            assertFalse(task.applyInteract(PLAYER_A, STICK, 0, false, false, null, ZOMBIE, false, tagged("a", 2), false));
+
+            assertEquals(0, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void differentHeldItemReturnsFalseAndKeepsProgress() {
+            TaskInteractEntity task = twoUseTask();
+            assertTrue(interact(task, PLAYER_A));
+
+            assertFalse(task.applyInteract(PLAYER_A, PAPER, 0, false, false, null, ZOMBIE, false, null, false));
+            assertFalse(task.applyInteract(PLAYER_A, null, 0, false, false, null, ZOMBIE, false, null, false));
+
+            assertEquals(1, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void mismatchingItemNbtReturnsFalseAndKeepsProgress() {
+            TaskInteractEntity task = twoUseTask();
+            task.targetItem.tags.setInteger("a", 1);
+            task.ignoreItemNBT = false;
+
+            assertFalse(task.applyInteract(PLAYER_A, STICK, 0, false, false, tagged("a", 2), ZOMBIE, false, null, false));
+
+            assertEquals(0, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void oreDictHeldItemIsAcceptedViaOreFlag() {
+            TaskInteractEntity task = twoUseTask();
+            task.targetItem = itemSpec(STICK, 3, 1, "stickWood");
+            task.ignoreItemNBT = true;
+
+            assertTrue(task.applyInteract(PLAYER_A, PAPER, 9, false, true, null, ZOMBIE, false, null, false));
+            assertFalse(task.applyInteract(PLAYER_A, STICK, 3, false, false, null, ZOMBIE, false, null, false));
+
+            assertEquals(1, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void nullPlayerReturnsFalse() {
+            TaskInteractEntity task = twoUseTask();
+
+            assertFalse(interact(task, null));
+
+            assertFalse(task.isComplete(null));
+            assertEquals(0, progressList(task, null).tagCount());
+        }
+
+        @Test
+        void playersAreIsolatedFromEachOther() {
+            TaskInteractEntity task = twoUseTask();
+            interact(task, PLAYER_A);
+            interact(task, PLAYER_A);
+            assertTrue(task.isComplete(PLAYER_A));
+
+            assertTrue(interact(task, PLAYER_B));
+
+            assertEquals(2, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+            assertEquals(1, task.getUsersProgress(PLAYER_B));
+            assertFalse(task.isComplete(PLAYER_B));
+        }
+
+        @Test
+        void nonPositiveRequiredCompletesOnFirstInteraction() {
+            TaskInteractEntity task = twoUseTask();
+            task.required = 0;
+
+            assertTrue(interact(task, PLAYER_A));
+
+            assertEquals(0, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+    }
+
+    @Nested
     class FactoryTest {
 
         @Test
