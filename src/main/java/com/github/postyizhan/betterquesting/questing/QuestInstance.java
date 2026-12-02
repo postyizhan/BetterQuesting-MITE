@@ -176,6 +176,53 @@ public class QuestInstance implements IQuest {
         dirtyPlayers.markDirty(dirty);
     }
 
+    /**
+     * Submit / reset check for one player, without needing a player object.
+     * <p>
+     * This is <em>not</em> an "are the tasks satisfied" check. It follows upstream
+     * {@code betterquesting.questing.QuestInstance.canSubmit(EntityPlayer)} (QuestInstance.java:296-326) exactly,
+     * taking a UUID instead of a player:
+     * <ol>
+     *     <li>{@code uuid == null} returns {@code false} (upstream: {@code player == null}).</li>
+     *     <li>No completion entry for the player returns {@code true}: the quest has never been completed, so it
+     *     may be submitted / detected at any time regardless of task state.</li>
+     *     <li>Otherwise the quest is already completed. It is only still submittable when the entry is unclaimed
+     *     and {@link NativeProps#REPEAT_TIME} is {@code >= 0} ("complete but repeatable"). In that case a quest with
+     *     no tasks returns {@code true}; otherwise the task logic result over
+     *     {@code task.isComplete(uuid) || task.ignored(uuid)} is <em>negated</em>, so {@code true} means the tasks
+     *     are currently <em>not</em> satisfied. A repeatable quest is submitted by resetting it, which requires the
+     *     task side to be incomplete (e.g. after {@link #resetUser(UUID, boolean)} or a time-based reset).</li>
+     *     <li>Every other completed state (already claimed, or not repeatable) returns {@code false}.</li>
+     * </ol>
+     * Because of the negation, {@code true} for a completed quest does not mean its tasks are done: a completed,
+     * unclaimed, repeatable quest whose tasks are all satisfied returns {@code false}.
+     * <p>
+     * Prerequisite quests ({@link #isUnlocked} is not ported yet), rewards and online state are not considered;
+     * callers in stages 6/7 must apply those themselves.
+     */
+    public boolean canSubmit(UUID uuid) {
+        if (uuid == null) return false;
+
+        synchronized (completeUsers) {
+            NBTTagCompound entry = getCompletionInfo(uuid);
+            if (entry == null) return true;
+
+            if (!entry.getBoolean("claimed") && qInfo.getProperty(NativeProps.REPEAT_TIME) >= 0) {
+                if (tasks.size() <= 0) return true;
+
+                int done = 0;
+                for (DBEntry<ITask> taskEntry : tasks.getEntries()) {
+                    ITask task = taskEntry.getValue();
+                    if (task != null && (task.isComplete(uuid) || task.ignored(uuid))) done++;
+                }
+
+                return !qInfo.getProperty(NativeProps.LOGIC_TASK).getResult(done, tasks.size());
+            }
+
+            return false;
+        }
+    }
+
     @Override
     public IDatabaseNBT<ITask, NBTTagList, NBTTagList> getTasks() {
         return tasks;
