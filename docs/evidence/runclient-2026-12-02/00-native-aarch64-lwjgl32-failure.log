@@ -1,0 +1,182 @@
+2026-12-02T11:24:41.266848322Z main WARN The use of package scanning to locate Log4j plugins is deprecated.
+Please remove the `packages` attribute from your configuration file.
+See https://logging.apache.org/log4j/2.x/faq.html#package-scanning for details.
+2026-12-02T11:24:41.528310459Z main ERROR Error processing element Queue ([Appenders: null]): CLASS_NOT_FOUND
+2026-12-02T11:24:42.845995302Z main ERROR Unable to locate appender "ServerGuiConsole" for logger config "root"
+[11:24:43] [main/INFO] (GameRemapper) Found mapped jar cache
+[11:24:44] [main/INFO] (fishmodloader) Loading 7 mods: 
+	- betterquesting 1.0.0
+	- fishmodloader 3.4.2
+	- java 17
+	- many-lib 2.3.1
+	- minecraft 1.6.4-mite
+	- pinin 1.6.0
+	- rusted_iron_core 1.5.0
+[11:24:47] [main/INFO] (Mixin) SpongePowered MIXIN Subsystem Version=0.8.5 Source=file:/home/postyizhan/.gradle/caches/modules-2/files-2.1/com.github.MinecraftIsTooEasy/FishModLoader/3.4.2/1c56f06d666d0088048350c8677b761ba7c59f55/FishModLoader-3.4.2.jar Service=Knot/FishModLoader Env=CLIENT
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:api.ItemToolMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:client.ClientPlayerMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:client.DefaultResourcePackMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:client.MainMenuMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:client.SimpleResourceManagerMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:client.TileEntityRendererMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:CommandHandlerTrans for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:DedicatedServerMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:entrypoint.ClientEntrypointMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:entrypoint.ServerEntrypointMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.AllowedCharFix for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.ChatFix for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.EnchantmentPiercingTranslationFix for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_creative_inv.ContainerCreativeMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_creative_inv.GuiCreativeMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_creative_inv.SlotCreativeInvMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_minecart.EntityMinecartChestTrans for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_minecart.EntityMinecartContainerMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_nbt.NBTTagCompoundMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_nbt.ServerPlayerMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_nbt.WorldInfoSharedMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_recipe.ItemMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_recipe.RecipeHelperMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.FixAntiCheat for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.FixAnvilStackCrash for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.FixBoundingBoxCheck for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.FixCrash2 for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.FixCurse for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.FixFallingSand for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.FixLongHashMap for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.FixLongHashMapWorld for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.FixMinecart for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.FixRender for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.FixServerCrash for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.FixString for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.FixTNT for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.FixVoid for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.FpsUnlimit2 for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.FpsUnlimited for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.RedstoneTorchFix for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.skin.SkinFixTransform for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.skin.ThreadDownloadImageDataAccessor for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:fix.WeaponDamageTranslationFix for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.BipedRendererMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.BlockFireMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.BlockMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.ChunkMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.ChunkRegionLoaderMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.ChunkSectionMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.EndermanMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.EntityItemMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.ItemBlockMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.ItemMapMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.ItemMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.ItemStackMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.MinecraftMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.NetClientHandlerMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.PacketMultiBlockChangeMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.PlayerRendererMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.PotionMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.RecipeHelperMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.ReferenceFileWriterMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.SnowManRendererMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.StatisticMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.WitchRendererMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:id_extend.WorldMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:LanguageLoaderTrans for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:LocaleLanguageTrans for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:MinecraftServerTrans for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:MinecraftTrans for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:network.Packet2ClientProtocolTrans for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:network.PacketTrans for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:network.PendingConnectionTransform for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:registry.EnchantmentRegisterMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:registry.EntityRegistryMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:registry.EntityRendererRegisterMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:registry.ItemBlockRecipeRegistryMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:registry.ServerCommandManagerMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:registry.SoundsRegistryMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:registry.TileEntityRegistryMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:save_version.WorldInfoMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:StringTranslateAccessor for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:util.BlockAccessor for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:util.BlockMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:util.CraftingManagerInvoker for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:util.DebugAttackTrans for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:util.EntityHumanTrans for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:util.EntityLivestockAccessor for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:util.EntityMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:util.EnumCommandAccessor for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:util.ItemMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:util.ItemStackMixin for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:util.LogTransform for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:util.SkillAccessor for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:util.WorldAccessor for fishmodloader
+[11:24:49] [main/INFO] (fishmodloader) Registering mixin class:util.WorldServerAccessor for fishmodloader
+[11:24:49] [main/INFO] (Mixin) Compatibility level set to JAVA_17
+[11:24:50] [main/INFO] (fishmodloader) Starting Minecraft
+[11:24:50] [main/INFO] (Mixin) Preparing mixins for MixinEnvironment[DEFAULT]
+[11:24:50] [main/INFO] (Mixin) Selecting config fishmodloader
+[11:24:50] [main/INFO] (Mixin) Selecting config betterquesting.mixins.json
+[11:24:50] [main/INFO] (Mixin) Selecting config manylib.mixins.json
+[11:24:50] [main/INFO] (Mixin) Selecting config RustedIronCore.mixins.json
+[11:24:50] [main/INFO] (Mixin) Selecting config glacier.mixins.json
+[11:24:50] [main/INFO] (Mixin) Preparing fishmodloader (96)
+[11:24:52] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.GuiScreen
+[11:24:53] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.ContainerCreative
+[11:24:53] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.SlotCreativeInventory
+[11:24:53] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.NBTTagCompound
+[11:24:53] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.ServerPlayer
+[11:24:54] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.Item
+[11:24:55] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.Block
+[11:24:55] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.NetClientHandler
+[11:24:56] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.CraftingManager
+[11:24:56] [main/INFO] (Mixin) Preparing betterquesting.mixins.json (4)
+[11:24:56] [main/INFO] (Mixin) Preparing manylib.mixins.json (7)
+[11:24:57] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.GuiTextField
+[11:24:57] [main/INFO] (Mixin) Preparing RustedIronCore.mixins.json (105)
+[11:24:58] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.GuiContainer
+[11:24:58] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.ContainerWorkbench
+[11:24:58] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.EntityVillager
+[11:24:58] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.BiomeDecorator
+[11:24:58] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.ComponentNetherBridgePiece
+[11:24:58] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.MapGenStructureIO
+[11:24:58] [main/INFO] (Mixin) Preparing glacier.mixins.json (7)
+[11:24:59] [main/INFO] (Mixin) Prepared 212 mixins in 9.164 sec (43.2ms avg) (0ms load, 0ms transform, 0ms plugin)
+[11:25:00] [main/INFO] (STDOUT) ClassTinkerers initialized.
+[11:25:00] [main/INFO] (Mixin) Initializing MixinExtras via com.llamalad7.mixinextras.service.MixinExtrasServiceImpl(version=0.3.5).
+[11:25:06] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.LongHashMapEntry
+[11:25:08] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.WeightedRandomItem
+[11:25:08] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.NBTTagCompound
+[11:25:10] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.Material
+[11:25:11] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.Gui
+[11:25:11] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.GuiScreen
+[11:25:11] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.Gui
+[11:25:11] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.GuiButton
+[11:25:12] [main/WARN] (Mixin) Write access to @Mutable @Final field field_96138_a_MITE:Ljava/lang/String; in RustedIronCore.mixins.json:client.gui.GuiMainMenuMixin::handler$zfi000$translate_1
+[11:25:15] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.GuiContainer
+[11:25:16] [main/INFO] (STDOUT) Command line arguments: --assetIndex 1.6.4-MITE-legacy --assetsDir /home/postyizhan/.gradle/caches/fml-loom/assets/legacy/1.6.4 --version 1.6.4 --userProperties {} --username Dev --session a.a.a.a --width 854 --height 480
+OpenJDK 64-Bit Server VM warning: You have loaded library /home/postyizhan/code/BetterQuesting-MITE/.gradle/loom-cache/natives/1.6.4-MITE/liblwjgl.so which might have disabled stack guard. The VM will try to fix the stack guard now.
+It's highly recommended that you fix the library with 'execstack -c <libfile>', or link it with '-z noexecstack'.
+[11:25:18] [main/ERROR] (fishmodloader) Cannot launch minecraft
+java.lang.reflect.InvocationTargetException: null
+	at jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method) ~[?:?]
+	at jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77) ~[?:?]
+	at jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43) ~[?:?]
+	at java.lang.reflect.Method.invoke(Method.java:569) ~[?:?]
+	at net.xiaoyu233.fml.relaunch.Launch.launch(Launch.java:79) [FishModLoader-3.4.2.jar:0.8.5]
+	at net.xiaoyu233.fml.relaunch.LaunchDelegate.delegateLaunch(LaunchDelegate.java:50) [FishModLoader-3.4.2.jar:0.8.5]
+	at net.xiaoyu233.fml.relaunch.client.Main.main(Main.java:12) [FishModLoader-3.4.2.jar:0.8.5]
+	at net.xiaoyu233.fml.relaunch.DevLaunchInjector.main(DevLaunchInjector.java:57) [FishModLoader-3.4.2.jar:0.8.5]
+Caused by: java.lang.UnsatisfiedLinkError: /home/postyizhan/code/BetterQuesting-MITE/.gradle/loom-cache/natives/1.6.4-MITE/liblwjgl.so: /home/postyizhan/code/BetterQuesting-MITE/.gradle/loom-cache/natives/1.6.4-MITE/liblwjgl.so: wrong ELF class: ELFCLASS32 (Possible cause: can't load IA 32 .so on a AMD 64 platform)
+	at jdk.internal.loader.NativeLibraries.load(Native Method) ~[?:?]
+	at jdk.internal.loader.NativeLibraries$NativeLibraryImpl.open(NativeLibraries.java:388) ~[?:?]
+	at jdk.internal.loader.NativeLibraries.loadLibrary(NativeLibraries.java:232) ~[?:?]
+	at jdk.internal.loader.NativeLibraries.loadLibrary(NativeLibraries.java:174) ~[?:?]
+	at java.lang.ClassLoader.loadLibrary(ClassLoader.java:2394) ~[?:?]
+	at java.lang.Runtime.load0(Runtime.java:755) ~[?:?]
+	at java.lang.System.load(System.java:1970) ~[?:?]
+	at org.lwjgl.Sys$1.run(Sys.java:70) ~[lwjgl-2.9.0.jar:?]
+	at java.security.AccessController.doPrivileged(AccessController.java:318) ~[?:?]
+	at org.lwjgl.Sys.doLoadLibrary(Sys.java:66) ~[lwjgl-2.9.0.jar:?]
+	at org.lwjgl.Sys.loadLibrary(Sys.java:95) ~[lwjgl-2.9.0.jar:?]
+	at org.lwjgl.Sys.<clinit>(Sys.java:112) ~[lwjgl-2.9.0.jar:?]
+	at net.minecraft.Minecraft.getSystemTime(Minecraft.java:3721) ~[minecraft-merged-0687817424-1.6.4-MITE-loom.mappings.1_6_4_MITE.layered+hash.2090413589-v2.jar-3.4.2.jar:?]
+	at net.minecraft.client.main.Main.main(Main.java:108) ~[minecraft-merged-0687817424-1.6.4-MITE-loom.mappings.1_6_4_MITE.layered+hash.2090413589-v2.jar-3.4.2.jar:?]
+	... 8 more

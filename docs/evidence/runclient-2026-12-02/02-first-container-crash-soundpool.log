@@ -1,0 +1,1583 @@
+2026-12-02T12:54:54.954021989Z main WARN The use of package scanning to locate Log4j plugins is deprecated.
+Please remove the `packages` attribute from your configuration file.
+See https://logging.apache.org/log4j/2.x/faq.html#package-scanning for details.
+2026-12-02T12:54:55.339115629Z main ERROR Error processing element Queue ([Appenders: null]): CLASS_NOT_FOUND
+2026-12-02T12:54:58.171507374Z main ERROR Unable to locate appender "ServerGuiConsole" for logger config "root"
+[12:54:59] [main/INFO] (GameRemapper) Found mapped jar cache
+[12:55:01] [main/INFO] (fishmodloader) Loading 7 mods: 
+	- betterquesting 1.0.0
+	- fishmodloader 3.4.2
+	- java 17
+	- many-lib 2.3.1
+	- minecraft 1.6.4-mite
+	- pinin 1.6.0
+	- rusted_iron_core 1.5.0
+[12:55:06] [main/INFO] (Mixin) SpongePowered MIXIN Subsystem Version=0.8.5 Source=file:/home/postyizhan/.gradle/caches/modules-2/files-2.1/com.github.MinecraftIsTooEasy/FishModLoader/3.4.2/1c56f06d666d0088048350c8677b761ba7c59f55/FishModLoader-3.4.2.jar Service=Knot/FishModLoader Env=CLIENT
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:api.ItemToolMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:client.ClientPlayerMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:client.DefaultResourcePackMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:client.MainMenuMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:client.SimpleResourceManagerMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:client.TileEntityRendererMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:CommandHandlerTrans for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:DedicatedServerMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:entrypoint.ClientEntrypointMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:entrypoint.ServerEntrypointMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.AllowedCharFix for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.ChatFix for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.EnchantmentPiercingTranslationFix for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_creative_inv.ContainerCreativeMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_creative_inv.GuiCreativeMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_creative_inv.SlotCreativeInvMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_minecart.EntityMinecartChestTrans for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_minecart.EntityMinecartContainerMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_nbt.NBTTagCompoundMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_nbt.ServerPlayerMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_nbt.WorldInfoSharedMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_recipe.ItemMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.fix_recipe.RecipeHelperMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.FixAntiCheat for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.FixAnvilStackCrash for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.FixBoundingBoxCheck for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.FixCrash2 for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.FixCurse for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.FixFallingSand for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.FixLongHashMap for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.FixLongHashMapWorld for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.FixMinecart for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.FixRender for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.FixServerCrash for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.FixString for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.FixTNT for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.FixVoid for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.FpsUnlimit2 for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.FpsUnlimited for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.RedstoneTorchFix for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.skin.SkinFixTransform for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.skin.ThreadDownloadImageDataAccessor for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:fix.WeaponDamageTranslationFix for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.BipedRendererMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.BlockFireMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.BlockMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.ChunkMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.ChunkRegionLoaderMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.ChunkSectionMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.EndermanMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.EntityItemMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.ItemBlockMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.ItemMapMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.ItemMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.ItemStackMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.MinecraftMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.NetClientHandlerMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.PacketMultiBlockChangeMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.PlayerRendererMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.PotionMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.RecipeHelperMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.ReferenceFileWriterMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.SnowManRendererMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.StatisticMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.WitchRendererMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:id_extend.WorldMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:LanguageLoaderTrans for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:LocaleLanguageTrans for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:MinecraftServerTrans for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:MinecraftTrans for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:network.Packet2ClientProtocolTrans for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:network.PacketTrans for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:network.PendingConnectionTransform for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:registry.EnchantmentRegisterMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:registry.EntityRegistryMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:registry.EntityRendererRegisterMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:registry.ItemBlockRecipeRegistryMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:registry.ServerCommandManagerMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:registry.SoundsRegistryMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:registry.TileEntityRegistryMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:save_version.WorldInfoMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:StringTranslateAccessor for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:util.BlockAccessor for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:util.BlockMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:util.CraftingManagerInvoker for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:util.DebugAttackTrans for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:util.EntityHumanTrans for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:util.EntityLivestockAccessor for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:util.EntityMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:util.EnumCommandAccessor for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:util.ItemMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:util.ItemStackMixin for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:util.LogTransform for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:util.SkillAccessor for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:util.WorldAccessor for fishmodloader
+[12:55:09] [main/INFO] (fishmodloader) Registering mixin class:util.WorldServerAccessor for fishmodloader
+[12:55:10] [main/INFO] (Mixin) Compatibility level set to JAVA_17
+[12:55:10] [main/INFO] (fishmodloader) Starting Minecraft
+[12:55:12] [main/INFO] (Mixin) Preparing mixins for MixinEnvironment[DEFAULT]
+[12:55:12] [main/INFO] (Mixin) Selecting config fishmodloader
+[12:55:12] [main/INFO] (Mixin) Selecting config betterquesting.mixins.json
+[12:55:12] [main/INFO] (Mixin) Selecting config manylib.mixins.json
+[12:55:12] [main/INFO] (Mixin) Selecting config RustedIronCore.mixins.json
+[12:55:12] [main/INFO] (Mixin) Selecting config glacier.mixins.json
+[12:55:12] [main/INFO] (Mixin) Preparing fishmodloader (96)
+[12:55:15] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.GuiScreen
+[12:55:15] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.ContainerCreative
+[12:55:15] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.SlotCreativeInventory
+[12:55:15] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.NBTTagCompound
+[12:55:16] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.ServerPlayer
+[12:55:16] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.Item
+[12:55:20] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.Block
+[12:55:22] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.NetClientHandler
+[12:55:22] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.CraftingManager
+[12:55:23] [main/INFO] (Mixin) Preparing betterquesting.mixins.json (4)
+[12:55:24] [main/INFO] (Mixin) Preparing manylib.mixins.json (7)
+[12:55:24] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.GuiTextField
+[12:55:24] [main/INFO] (Mixin) Preparing RustedIronCore.mixins.json (105)
+[12:55:28] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.GuiContainer
+[12:55:28] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.ContainerWorkbench
+[12:55:28] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.EntityVillager
+[12:55:29] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.BiomeDecorator
+[12:55:29] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.ComponentNetherBridgePiece
+[12:55:30] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.MapGenStructureIO
+[12:55:30] [main/INFO] (Mixin) Preparing glacier.mixins.json (7)
+[12:55:33] [main/INFO] (Mixin) Prepared 212 mixins in 20.809 sec (98.2ms avg) (0ms load, 0ms transform, 0ms plugin)
+[12:55:33] [main/INFO] (STDOUT) ClassTinkerers initialized.
+[12:55:34] [main/INFO] (Mixin) Initializing MixinExtras via com.llamalad7.mixinextras.service.MixinExtrasServiceImpl(version=0.3.5).
+[12:55:43] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.LongHashMapEntry
+[12:55:47] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.WeightedRandomItem
+[12:55:48] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.NBTTagCompound
+[12:55:51] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.Material
+[12:55:54] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.Gui
+[12:55:55] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.GuiScreen
+[12:55:55] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.Gui
+[12:55:55] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.GuiButton
+[12:55:55] [main/WARN] (Mixin) Write access to @Mutable @Final field field_96138_a_MITE:Ljava/lang/String; in RustedIronCore.mixins.json:client.gui.GuiMainMenuMixin::handler$zfi000$translate_1
+[12:56:03] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.GuiContainer
+[12:56:06] [main/INFO] (STDOUT) Command line arguments: --assetIndex 1.6.4-MITE-legacy --assetsDir /out/assets-clean --version 1.6.4 --userProperties {} --username Dev --session a.a.a.a --width 854 --height 480
+[12:56:09] [main/INFO] (STDOUT) Missing argument: session
+[12:56:09] [main/INFO] (STDOUT) Attempting to construct "session" argument. Result: session="a.a.a.a"
+[12:56:10] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.ServerPlayer
+[12:56:14] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.Block
+2026-12-02T12:56:20.433650598Z main WARN The use of package scanning to locate Log4j plugins is deprecated.
+Please remove the `packages` attribute from your configuration file.
+See https://logging.apache.org/log4j/2.x/faq.html#package-scanning for details.
+2026-12-02T12:56:20.508668677Z main ERROR Error processing element Queue ([Appenders: null]): CLASS_NOT_FOUND
+2026-12-02T12:56:21.110460236Z main ERROR Unable to locate appender "ServerGuiConsole" for logger config "root"
+[12:56:22] [main/INFO] (betterquesting) BetterQuesting platform probe bootstrap initialized
+[12:56:28] [main/INFO] (STDOUT) Starting minecraft client version 1.6.4-MITE (R196) DEV
+[12:56:28] [main/INFO] (STDOUT) Setting user: Dev
+[12:56:28] [main/INFO] (STDOUT) (Session ID is a.a.a.a)
+[12:56:31] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.Material
+[12:56:31] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.Item
+[12:56:38] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.BlockDoor
+[12:56:49] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.ItemIngot
+[12:56:49] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.ItemIngot
+[12:56:51] [main/WARN] (Mixin) Write access to @Mutable @Final field possible_arrow_materials:[Lnet/minecraft/Material; in RustedIronCore.mixins.json:item.ItemBowMixin::handler$zhe001$addArrowMaterials
+[12:56:51] [main/WARN] (Mixin) Write access to @Mutable @Final field bow_pull_icon_name_array:[Ljava/lang/String; in RustedIronCore.mixins.json:item.ItemBowMixin::handler$zhe001$addArrowMaterials
+[12:56:52] [main/WARN] (Mixin) Write access to @Mutable @Final field enchantmentsBookList:[Lnet/minecraft/Enchantment; in fishmodloader:registry.EnchantmentRegisterMixin::registerDynamicEnchantments
+[12:56:56] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.EntityVillager
+[12:57:00] [main/WARN] (Mixin) Write access to @Mutable @Final field material_types:[Lnet/minecraft/Material; in RustedIronCore.mixins.json:item.ItemArrowMixin::handler$zhb000$addArrowMaterials
+[12:57:05] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.CraftingManager
+[12:57:10] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.WeightedRandomChestContent
+[12:57:10] [main/INFO] (fishmodloader) [AW] Widened class: net.minecraft.WeightedRandomItem
+[12:57:10] [main/INFO] (STDOUT) Loading client.properties
+[12:57:10] [main/INFO] (STDOUT) Rendering scheme: MITE 1.6.4
+[12:57:11] [main/INFO] (STDOUT) Completely ignored arguments: [--assetIndex, 1.6.4-MITE-legacy, --userProperties, {}]
+[12:57:12] [Minecraft main thread/INFO] (STDOUT) LWJGL Version: 2.9.0
+[12:57:26] [Minecraft main thread/INFO] (fishmodloader) [AW] Widened class: net.minecraft.I18n
+[12:57:27] [Minecraft main thread/INFO] (STDOUT) Reloading ResourceManager: Default
+[12:57:28] [Minecraft main thread/WARN] (fishmodloader) minecraft:lang/en_US.json
+java.io.FileNotFoundException: minecraft:lang/en_US.json
+	at net.minecraft.FallbackResourceManager.getAllResources(FallbackResourceManager.java:81)
+	at net.minecraft.SimpleReloadableResourceManager.redirect$zze000$enhanceGetAllResources(SimpleReloadableResourceManager.java:519)
+	at net.minecraft.SimpleReloadableResourceManager.getAllResources(SimpleReloadableResourceManager.java:72)
+	at net.minecraft.Locale.loadJsonFile(Locale.java:560)
+	at net.minecraft.Locale.handler$zcp000$readJsonFile(Locale.java:550)
+	at net.minecraft.Locale.loadLocaleDataFiles(Locale.java:41)
+	at net.minecraft.LanguageManager.onResourceManagerReload(LanguageManager.java:77)
+	at net.minecraft.SimpleReloadableResourceManager.notifyReloadListeners(SimpleReloadableResourceManager.java:135)
+	at net.minecraft.SimpleReloadableResourceManager.reloadResources(SimpleReloadableResourceManager.java:119)
+	at net.minecraft.Minecraft.refreshResources(Minecraft.java:751)
+	at net.minecraft.Minecraft.startGame(Minecraft.java:667)
+	at net.minecraft.Minecraft.run(Minecraft.java:1039)
+	at net.minecraft.client.main.Main.main(Main.java:222)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at net.xiaoyu233.fml.relaunch.Launch.launch(Launch.java:79)
+	at net.xiaoyu233.fml.relaunch.LaunchDelegate.delegateLaunch(LaunchDelegate.java:50)
+	at net.xiaoyu233.fml.relaunch.client.Main.main(Main.java:12)
+	at net.xiaoyu233.fml.relaunch.DevLaunchInjector.main(DevLaunchInjector.java:57)
+[12:57:28] [Minecraft main thread/WARN] (fishmodloader) manylib:lang/en_US.json
+java.io.FileNotFoundException: manylib:lang/en_US.json
+	at net.minecraft.FallbackResourceManager.getAllResources(FallbackResourceManager.java:81)
+	at net.minecraft.SimpleReloadableResourceManager.redirect$zze000$enhanceGetAllResources(SimpleReloadableResourceManager.java:519)
+	at net.minecraft.SimpleReloadableResourceManager.getAllResources(SimpleReloadableResourceManager.java:72)
+	at net.minecraft.Locale.loadJsonFile(Locale.java:560)
+	at net.minecraft.Locale.handler$zcp000$readJsonFile(Locale.java:550)
+	at net.minecraft.Locale.loadLocaleDataFiles(Locale.java:41)
+	at net.minecraft.LanguageManager.onResourceManagerReload(LanguageManager.java:77)
+	at net.minecraft.SimpleReloadableResourceManager.notifyReloadListeners(SimpleReloadableResourceManager.java:135)
+	at net.minecraft.SimpleReloadableResourceManager.reloadResources(SimpleReloadableResourceManager.java:119)
+	at net.minecraft.Minecraft.refreshResources(Minecraft.java:751)
+	at net.minecraft.Minecraft.startGame(Minecraft.java:667)
+	at net.minecraft.Minecraft.run(Minecraft.java:1039)
+	at net.minecraft.client.main.Main.main(Main.java:222)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at net.xiaoyu233.fml.relaunch.Launch.launch(Launch.java:79)
+	at net.xiaoyu233.fml.relaunch.LaunchDelegate.delegateLaunch(LaunchDelegate.java:50)
+	at net.xiaoyu233.fml.relaunch.client.Main.main(Main.java:12)
+	at net.xiaoyu233.fml.relaunch.DevLaunchInjector.main(DevLaunchInjector.java:57)
+[12:57:28] [Minecraft main thread/WARN] (fishmodloader) betterquesting:lang/en_US.json
+java.io.FileNotFoundException: betterquesting:lang/en_US.json
+	at net.minecraft.FallbackResourceManager.getAllResources(FallbackResourceManager.java:81)
+	at net.minecraft.SimpleReloadableResourceManager.redirect$zze000$enhanceGetAllResources(SimpleReloadableResourceManager.java:519)
+	at net.minecraft.SimpleReloadableResourceManager.getAllResources(SimpleReloadableResourceManager.java:72)
+	at net.minecraft.Locale.loadJsonFile(Locale.java:560)
+	at net.minecraft.Locale.handler$zcp000$readJsonFile(Locale.java:550)
+	at net.minecraft.Locale.loadLocaleDataFiles(Locale.java:41)
+	at net.minecraft.LanguageManager.onResourceManagerReload(LanguageManager.java:77)
+	at net.minecraft.SimpleReloadableResourceManager.notifyReloadListeners(SimpleReloadableResourceManager.java:135)
+	at net.minecraft.SimpleReloadableResourceManager.reloadResources(SimpleReloadableResourceManager.java:119)
+	at net.minecraft.Minecraft.refreshResources(Minecraft.java:751)
+	at net.minecraft.Minecraft.startGame(Minecraft.java:667)
+	at net.minecraft.Minecraft.run(Minecraft.java:1039)
+	at net.minecraft.client.main.Main.main(Main.java:222)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at net.xiaoyu233.fml.relaunch.Launch.launch(Launch.java:79)
+	at net.xiaoyu233.fml.relaunch.LaunchDelegate.delegateLaunch(LaunchDelegate.java:50)
+	at net.xiaoyu233.fml.relaunch.client.Main.main(Main.java:12)
+	at net.xiaoyu233.fml.relaunch.DevLaunchInjector.main(DevLaunchInjector.java:57)
+[12:57:29] [Minecraft main thread/WARN] (fishmodloader) minecraft:lang/MITE.json
+java.io.FileNotFoundException: minecraft:lang/MITE.json
+	at net.minecraft.FallbackResourceManager.getAllResources(FallbackResourceManager.java:81)
+	at net.minecraft.SimpleReloadableResourceManager.redirect$zze000$enhanceGetAllResources(SimpleReloadableResourceManager.java:519)
+	at net.minecraft.SimpleReloadableResourceManager.getAllResources(SimpleReloadableResourceManager.java:72)
+	at net.minecraft.Locale.loadJsonFile(Locale.java:560)
+	at net.minecraft.Locale.handler$zcp000$readJsonFile(Locale.java:550)
+	at net.minecraft.Locale.loadLocaleDataFiles(Locale.java:41)
+	at net.minecraft.LanguageManager.onResourceManagerReload(LanguageManager.java:77)
+	at net.minecraft.SimpleReloadableResourceManager.notifyReloadListeners(SimpleReloadableResourceManager.java:135)
+	at net.minecraft.SimpleReloadableResourceManager.reloadResources(SimpleReloadableResourceManager.java:119)
+	at net.minecraft.Minecraft.refreshResources(Minecraft.java:751)
+	at net.minecraft.Minecraft.startGame(Minecraft.java:667)
+	at net.minecraft.Minecraft.run(Minecraft.java:1039)
+	at net.minecraft.client.main.Main.main(Main.java:222)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at net.xiaoyu233.fml.relaunch.Launch.launch(Launch.java:79)
+	at net.xiaoyu233.fml.relaunch.LaunchDelegate.delegateLaunch(LaunchDelegate.java:50)
+	at net.xiaoyu233.fml.relaunch.client.Main.main(Main.java:12)
+	at net.xiaoyu233.fml.relaunch.DevLaunchInjector.main(DevLaunchInjector.java:57)
+[12:57:29] [Minecraft main thread/WARN] (fishmodloader) manylib:lang/MITE.json
+java.io.FileNotFoundException: manylib:lang/MITE.json
+	at net.minecraft.FallbackResourceManager.getAllResources(FallbackResourceManager.java:81)
+	at net.minecraft.SimpleReloadableResourceManager.redirect$zze000$enhanceGetAllResources(SimpleReloadableResourceManager.java:519)
+	at net.minecraft.SimpleReloadableResourceManager.getAllResources(SimpleReloadableResourceManager.java:72)
+	at net.minecraft.Locale.loadJsonFile(Locale.java:560)
+	at net.minecraft.Locale.handler$zcp000$readJsonFile(Locale.java:550)
+	at net.minecraft.Locale.loadLocaleDataFiles(Locale.java:41)
+	at net.minecraft.LanguageManager.onResourceManagerReload(LanguageManager.java:77)
+	at net.minecraft.SimpleReloadableResourceManager.notifyReloadListeners(SimpleReloadableResourceManager.java:135)
+	at net.minecraft.SimpleReloadableResourceManager.reloadResources(SimpleReloadableResourceManager.java:119)
+	at net.minecraft.Minecraft.refreshResources(Minecraft.java:751)
+	at net.minecraft.Minecraft.startGame(Minecraft.java:667)
+	at net.minecraft.Minecraft.run(Minecraft.java:1039)
+	at net.minecraft.client.main.Main.main(Main.java:222)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at net.xiaoyu233.fml.relaunch.Launch.launch(Launch.java:79)
+	at net.xiaoyu233.fml.relaunch.LaunchDelegate.delegateLaunch(LaunchDelegate.java:50)
+	at net.xiaoyu233.fml.relaunch.client.Main.main(Main.java:12)
+	at net.xiaoyu233.fml.relaunch.DevLaunchInjector.main(DevLaunchInjector.java:57)
+[12:57:29] [Minecraft main thread/WARN] (fishmodloader) betterquesting:lang/MITE.json
+java.io.FileNotFoundException: betterquesting:lang/MITE.json
+	at net.minecraft.FallbackResourceManager.getAllResources(FallbackResourceManager.java:81)
+	at net.minecraft.SimpleReloadableResourceManager.redirect$zze000$enhanceGetAllResources(SimpleReloadableResourceManager.java:519)
+	at net.minecraft.SimpleReloadableResourceManager.getAllResources(SimpleReloadableResourceManager.java:72)
+	at net.minecraft.Locale.loadJsonFile(Locale.java:560)
+	at net.minecraft.Locale.handler$zcp000$readJsonFile(Locale.java:550)
+	at net.minecraft.Locale.loadLocaleDataFiles(Locale.java:41)
+	at net.minecraft.LanguageManager.onResourceManagerReload(LanguageManager.java:77)
+	at net.minecraft.SimpleReloadableResourceManager.notifyReloadListeners(SimpleReloadableResourceManager.java:135)
+	at net.minecraft.SimpleReloadableResourceManager.reloadResources(SimpleReloadableResourceManager.java:119)
+	at net.minecraft.Minecraft.refreshResources(Minecraft.java:751)
+	at net.minecraft.Minecraft.startGame(Minecraft.java:667)
+	at net.minecraft.Minecraft.run(Minecraft.java:1039)
+	at net.minecraft.client.main.Main.main(Main.java:222)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at net.xiaoyu233.fml.relaunch.Launch.launch(Launch.java:79)
+	at net.xiaoyu233.fml.relaunch.LaunchDelegate.delegateLaunch(LaunchDelegate.java:50)
+	at net.xiaoyu233.fml.relaunch.client.Main.main(Main.java:12)
+	at net.xiaoyu233.fml.relaunch.DevLaunchInjector.main(DevLaunchInjector.java:57)
+[12:57:31] [Minecraft main thread/INFO] (STDOUT) 
+[12:57:31] [Minecraft main thread/INFO] (STDOUT) SoundsMITE: Loading sounds...
+[12:57:31] [Minecraft main thread/ERROR] (fishmodloader) 
+SoundsMITE: MITE Resource Pack 1.6.4 needs to be loaded!
+[12:57:31] [Minecraft main thread/INFO] (STDOUT) SoundsMITE: Finished loading sounds with errors.
+[12:57:32] [Thread-4/INFO] (STDOUT) 
+[12:57:32] [Thread-4/INFO] (STDOUT) Starting up SoundSystem...
+[12:57:33] [Thread-5/INFO] (STDOUT) Initializing LWJGL OpenAL
+[12:57:33] [Thread-5/INFO] (STDOUT)     (The LWJGL binding of OpenAL.  For more information, see http://www.lwjgl.org)
+AL lib: (EE) oss_open_playback: Could not open /dev/dsp: No such file or directory
+AL lib: (EE) oss_open_playback: Could not open /dev/dsp: No such file or directory
+AL lib: (EE) oss_open_playback: Could not open /dev/dsp: No such file or directory
+AL lib: (EE) oss_open_playback: Could not open /dev/dsp: No such file or directory
+[12:57:34] [Thread-5/INFO] (STDOUT) Error in class 'LibraryLWJGLOpenAL'
+[12:57:34] [Thread-5/INFO] (STDOUT)     Unable to initialize OpenAL.  Probable cause: OpenAL not supported.
+[12:57:34] [Thread-5/INFO] (STDOUT)     ERROR MESSAGE:
+[12:57:34] [Thread-5/INFO] (STDOUT)         Could not locate OpenAL library.
+[12:57:34] [Thread-5/INFO] (STDOUT)     STACK TRACE:
+[12:57:34] [Thread-5/INFO] (STDOUT)         org.lwjgl.openal.AL.create(AL.java:151)
+[12:57:34] [Thread-5/INFO] (STDOUT)         org.lwjgl.openal.AL.create(AL.java:102)
+[12:57:34] [Thread-5/INFO] (STDOUT)         org.lwjgl.openal.AL.create(AL.java:201)
+[12:57:34] [Thread-5/INFO] (STDOUT)         paulscode.sound.libraries.LibraryLWJGLOpenAL.init(LibraryLWJGLOpenAL.java:164)
+[12:57:34] [Thread-5/INFO] (STDOUT)         paulscode.sound.SoundSystem.CommandNewLibrary(SoundSystem.java:1576)
+[12:57:34] [Thread-5/INFO] (STDOUT)         paulscode.sound.SoundSystem.CommandQueue(SoundSystem.java:2572)
+[12:57:34] [Thread-5/INFO] (STDOUT)         paulscode.sound.CommandThread.run(CommandThread.java:121)
+[12:57:34] [Thread-4/INFO] (STDOUT)     ERROR MESSAGE:
+[12:57:34] [Thread-4/INFO] (STDOUT)         Could not locate OpenAL library.
+[12:57:34] [Thread-4/INFO] (STDOUT) 
+[12:57:34] [Thread-4/INFO] (STDOUT) Starting up SoundSystem...
+[12:57:34] [Thread-7/INFO] (STDOUT) Switching to No Sound
+[12:57:34] [Thread-7/INFO] (STDOUT)     (Silent Mode)
+[12:57:35] [Thread-4/INFO] (STDOUT) 
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/adamantium_ore.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/adamantium_ore.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/adamantium/top_damaged_1.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/adamantium/top_damaged_1.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/adamantium/top_damaged_2.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/adamantium/top_damaged_2.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/adamantium/top_damaged_0.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/adamantium/top_damaged_0.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/mithril_block.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/mithril_block.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/door_adamantium_upper.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/door_adamantium_upper.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/bushes/blueberry_picked.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/bushes/blueberry_picked.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crafting_table/mithril/front.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crafting_table/mithril/front.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/sandstone/side.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/sandstone/side.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/obsidian/front_off.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/obsidian/front_off.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/iron/top_damaged_1.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/iron/top_damaged_1.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/iron/top_damaged_0.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/iron/top_damaged_0.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/iron/top_damaged_2.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/iron/top_damaged_2.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/netherrack/side.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/netherrack/side.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/ancient_metal/top_damaged_2.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/ancient_metal/top_damaged_2.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/ancient_metal/top_damaged_1.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/ancient_metal/top_damaged_1.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/ancient_metal/top_damaged_0.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/ancient_metal/top_damaged_0.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crafting_table/obsidian/top.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crafting_table/obsidian/top.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/blighted/2.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/blighted/2.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/blighted/3.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/blighted/3.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crafting_table/adamantium/front.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crafting_table/adamantium/front.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/blighted/0.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/blighted/0.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/blighted/1.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/blighted/1.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/blighted/6.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/blighted/6.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/blighted/7.png
+[12:57:52] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/blighted/7.png
+[12:57:52] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/obsidian/top.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/obsidian/top.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/blighted/4.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/blighted/4.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/blighted/5.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/blighted/5.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crafting_table/silver/side.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crafting_table/silver/side.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/farmland_wet_fertilized.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/farmland_wet_fertilized.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/bushes/blueberry.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/bushes/blueberry.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/onions/dead/1.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/onions/dead/1.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/onions/dead/0.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/onions/dead/0.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/mithril_ore.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/mithril_ore.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/gold_bars.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/gold_bars.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/cobblestone/front_on.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/cobblestone/front_on.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/5.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/5.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/4.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/4.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/7.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/7.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/6.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/6.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crafting_table/silver/front.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crafting_table/silver/front.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/cobblestone/top.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/cobblestone/top.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/flowers/daisy.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/flowers/daisy.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/flowers/orchid.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/flowers/orchid.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/copper/base.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/copper/base.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/copper/top_damaged_2.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/copper/top_damaged_2.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/copper/top_damaged_1.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/copper/top_damaged_1.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/copper/top_damaged_0.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/copper/top_damaged_0.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/1.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/1.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/0.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/0.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/3.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/3.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/2.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/2.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/gold/top_damaged_0.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/gold/top_damaged_0.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/gold/top_damaged_1.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/gold/top_damaged_1.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/gold/top_damaged_2.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/gold/top_damaged_2.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/adamantium_block.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/adamantium_block.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/potatoes/3.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/potatoes/3.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/potatoes/2.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/potatoes/2.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/potatoes/1.png
+[12:57:53] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/potatoes/1.png
+[12:57:53] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/potatoes/0.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/potatoes/0.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/emerald_enchanting_table_top.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/emerald_enchanting_table_top.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/door_ancient_metal_lower.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/door_ancient_metal_lower.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/cobblestone/front_off.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/cobblestone/front_off.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crafting_table/copper/side.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crafting_table/copper/side.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/invisible.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/invisible.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/mithril/top_damaged_2.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/mithril/top_damaged_2.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/mithril/top_damaged_1.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/mithril/top_damaged_1.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/mithril/top_damaged_0.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/mithril/top_damaged_0.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/copper_block.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/copper_block.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/adamantium/12.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/adamantium/12.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/adamantium/13.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/adamantium/13.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/adamantium/14.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/adamantium/14.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/adamantium_bars.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/adamantium_bars.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/adamantium/15.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/adamantium/15.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/sandstone/front_off.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/sandstone/front_off.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/carrots/dead/0.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/carrots/dead/0.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/door_mithril_lower.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/door_mithril_lower.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/carrots/dead/1.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/carrots/dead/1.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/adamantium/10.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/adamantium/10.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/carrots/dead/2.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/carrots/dead/2.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/adamantium/11.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/adamantium/11.png
+[12:57:54] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/farmland_dry_fertilized.png
+[12:57:54] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/farmland_dry_fertilized.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/carrots/3.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/carrots/3.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/door_gold_lower.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/door_gold_lower.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/carrots/0.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/carrots/0.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/carrots/1.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/carrots/1.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/carrots/2.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/carrots/2.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/flowers/dahlia.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/flowers/dahlia.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/mithril/base.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/mithril/base.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/door_silver_lower.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/door_silver_lower.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/mithril/0.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/mithril/0.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/copper_bars.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/copper_bars.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/sandstone/top.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/sandstone/top.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/witherwood.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/witherwood.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/gold/base.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/gold/base.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/flowers/dandelion.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/flowers/dandelion.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/hardened_clay/side.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/hardened_clay/side.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/mithril/9.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/mithril/9.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/flowers/rose.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/flowers/rose.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/mithril/6.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/mithril/6.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/mithril/5.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/mithril/5.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/mithril/8.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/mithril/8.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/portal_nether.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/portal_nether.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/mithril/7.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/mithril/7.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/mithril/2.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/mithril/2.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/mithril/1.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/mithril/1.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/mithril/4.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/mithril/4.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/mithril/3.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/mithril/3.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/mithril/14.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/mithril/14.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/mithril/15.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/mithril/15.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/mithril/10.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/mithril/10.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/mithril/11.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/mithril/11.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/mithril/12.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/mithril/12.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/mithril/13.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/mithril/13.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/sandstone/front_on.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/sandstone/front_on.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/onions/2.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/onions/2.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/onions/1.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/onions/1.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/onions/4.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/onions/4.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/onions/3.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/onions/3.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/onions/0.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/onions/0.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/gold_ore_netherrack.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/gold_ore_netherrack.png
+[12:57:55] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/ancient_metal_block.png
+[12:57:55] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/ancient_metal_block.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/onions/blighted/0.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/onions/blighted/0.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/potatoes/blighted/2.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/potatoes/blighted/2.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/onions/blighted/2.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/onions/blighted/2.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/potatoes/blighted/3.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/potatoes/blighted/3.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/onions/blighted/1.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/onions/blighted/1.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/potatoes/blighted/0.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/potatoes/blighted/0.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/potatoes/blighted/1.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/potatoes/blighted/1.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/onions/blighted/4.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/onions/blighted/4.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/onions/blighted/3.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/onions/blighted/3.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/silver_ore.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/silver_ore.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crafting_table/iron/side.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crafting_table/iron/side.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/flowers/allium.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/flowers/allium.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/adamantium/8.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/adamantium/8.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/adamantium/7.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/adamantium/7.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/adamantium/9.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/adamantium/9.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/iron/base.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/iron/base.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/adamantium/4.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/adamantium/4.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/adamantium/3.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/adamantium/3.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/adamantium/6.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/adamantium/6.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/adamantium/5.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/adamantium/5.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/adamantium/0.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/adamantium/0.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/adamantium/2.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/adamantium/2.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runestones/adamantium/1.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runestones/adamantium/1.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/hardened_clay/top.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/hardened_clay/top.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/door_ancient_metal_upper.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/door_ancient_metal_upper.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crafting_table/gold/side.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crafting_table/gold/side.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/copper_ore.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/copper_ore.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/netherrack/front_on.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/netherrack/front_on.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/ancient_metal/base.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/ancient_metal/base.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/netherrack/front_off.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/netherrack/front_off.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/door_copper_upper.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/door_copper_upper.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/ancient_metal_bars.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/ancient_metal_bars.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crafting_table/ancient_metal/side.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crafting_table/ancient_metal/side.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/mantle.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/mantle.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/door_copper_lower.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/door_copper_lower.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crafting_table/flint/top.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crafting_table/flint/top.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/flowers/tulip.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/flowers/tulip.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/silver_bars.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/silver_bars.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/adamantium/base.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/adamantium/base.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/nether_gravel.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/nether_gravel.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/dead/6.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/dead/6.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/dead/5.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/dead/5.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/dead/4.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/dead/4.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/obsidian/side.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/obsidian/side.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/dead/3.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/dead/3.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/clay/front_off.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/clay/front_off.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/dead/2.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/dead/2.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/dead/1.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/dead/1.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/wheat/dead/0.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/wheat/dead/0.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/hardened_clay/front_on.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/hardened_clay/front_on.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crafting_table/iron/front.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crafting_table/iron/front.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/obsidian/front_on.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/obsidian/front_on.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/carrots/blighted/0.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/carrots/blighted/0.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/clay/side.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/clay/side.png
+[12:57:56] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crafting_table/ancient_metal/front.png
+[12:57:56] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crafting_table/ancient_metal/front.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/clay/top.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/clay/top.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/mithril_bars.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/mithril_bars.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/silver/base.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/silver/base.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crafting_table/mithril/side.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crafting_table/mithril/side.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/potatoes/dead/0.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/potatoes/dead/0.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/potatoes/dead/1.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/potatoes/dead/1.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/potatoes/dead/2.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/potatoes/dead/2.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/cobblestone/side.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/cobblestone/side.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/door_silver_upper.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/door_silver_upper.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/silver/top_damaged_1.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/silver/top_damaged_1.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/silver/top_damaged_2.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/silver/top_damaged_2.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/netherrack/top.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/netherrack/top.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/anvil/silver/top_damaged_0.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/anvil/silver/top_damaged_0.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/onions/dead/3.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/onions/dead/3.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/onions/dead/2.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/onions/dead/2.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/door_gold_upper.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/door_gold_upper.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/door_mithril_upper.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/door_mithril_upper.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/core.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/core.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crafting_table/copper/front.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crafting_table/copper/front.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crafting_table/gold/front.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crafting_table/gold/front.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/door_adamantium_lower.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/door_adamantium_lower.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/emerald_enchanting_table_side.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/emerald_enchanting_table_side.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/clay/front_on.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/clay/front_on.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/carrots/blighted/3.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/carrots/blighted/3.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/carrots/blighted/2.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/carrots/blighted/2.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crops/carrots/blighted/1.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crops/carrots/blighted/1.png
+[12:57:57] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/crafting_table/adamantium/side.png
+[12:57:57] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/crafting_table/adamantium/side.png
+[12:57:58] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/silver_block.png
+[12:57:58] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/silver_block.png
+[12:57:58] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/furnace/hardened_clay/front_off.png
+[12:57:58] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/furnace/hardened_clay/front_off.png
+[12:57:58] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/blocks/runegate.png
+[12:57:58] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/blocks/runegate.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/ingots/adamantium.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/ingots/adamantium.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/ancient_metal/milk.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/ancient_metal/milk.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/mithril/water.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/mithril/water.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/copper_chainmail_boots.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/copper_chainmail_boots.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/coins/mithril.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/coins/mithril.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/beef_cooked.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/beef_cooked.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/records/record_underworld.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/records/record_underworld.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/copper_boots.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/copper_boots.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/copper_leggings.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/copper_leggings.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/frag/infernal_creeper.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/frag/infernal_creeper.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/rusted_iron_chestplate.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/rusted_iron_chestplate.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/iron_mattock.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/iron_mattock.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/ancient_metal/water.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/ancient_metal/water.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/copper_scythe.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/copper_scythe.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/shards/glass.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/shards/glass.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/copper/water.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/copper/water.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/mithril_chainmail_boots.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/mithril_chainmail_boots.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/silver_shovel.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/silver_shovel.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/chains/mithril.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/chains/mithril.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/chains/silver.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/chains/silver.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/adamantium_dagger.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/adamantium_dagger.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/ancient_metal_leggings.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/ancient_metal_leggings.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/flint_hatchet.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/flint_hatchet.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/iron_hatchet.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/iron_hatchet.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/silver/stone.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/silver/stone.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/iron/water.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/iron/water.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/mithril_battle_axe.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/mithril_battle_axe.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/obsidian_shovel.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/obsidian_shovel.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/gold_sword.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/gold_sword.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/silver_knife.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/silver_knife.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/doors/silver.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/doors/silver.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/mithril/milk.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/mithril/milk.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/silver_arrow_2.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/silver_arrow_2.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/silver_arrow_1.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/silver_arrow_1.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/silver_arrow_0.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/silver_arrow_0.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/rusted_iron_chainmail_helmet.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/rusted_iron_chainmail_helmet.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/iron_arrow_2.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/iron_arrow_2.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/gold_chainmail_boots.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/gold_chainmail_boots.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/iron_arrow_0.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/iron_arrow_0.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/rusted_iron_knife.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/rusted_iron_knife.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/iron_arrow_1.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/iron_arrow_1.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/standby.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/standby.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bottle_of_disenchanting.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bottle_of_disenchanting.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/copper_arrow_1.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/copper_arrow_1.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/copper_arrow_0.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/copper_arrow_0.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/mithril_leggings.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/mithril_leggings.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/copper_arrow_2.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/copper_arrow_2.png
+[12:58:00] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/adamantium_boots.png
+[12:58:00] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/adamantium_boots.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bowls/mashed_potato.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bowls/mashed_potato.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/silver_helmet.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/silver_helmet.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/mithril/stone.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/mithril/stone.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/ancient_metal_scythe.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/ancient_metal_scythe.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/mithril_axe.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/mithril_axe.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/gold_pickaxe.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/gold_pickaxe.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/copper/stone.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/copper/stone.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/adamantium_chainmail_chestplate.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/adamantium_chainmail_chestplate.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/adamantium_hatchet.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/adamantium_hatchet.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/fishing_rods/mithril_uncast.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/fishing_rods/mithril_uncast.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/ancient_metal_shears.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/ancient_metal_shears.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/gold_axe.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/gold_axe.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bowls/cereal.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bowls/cereal.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bowls/bowl_salad.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bowls/bowl_salad.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/gold/empty.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/gold/empty.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/coins/adamantium.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/coins/adamantium.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/seeds_melon.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/seeds_melon.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/flint_knife.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/flint_knife.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/standby.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/standby.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/silver_arrow_1.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/silver_arrow_1.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/copper_shears.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/copper_shears.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/gold_chainmail_leggings.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/gold_chainmail_leggings.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/silver_arrow_0.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/silver_arrow_0.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/copper_battle_axe.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/copper_battle_axe.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/silver_arrow_2.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/silver_arrow_2.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/chains/rusted_iron.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/chains/rusted_iron.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/arrows/ancient_metal_arrow.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/arrows/ancient_metal_arrow.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/lambchop_cooked.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/lambchop_cooked.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/nuggets/gold.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/nuggets/gold.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/adamantium_chainmail_boots.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/adamantium_chainmail_boots.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/ancient_metal/stone.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/ancient_metal/stone.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/rusted_iron_scythe.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/rusted_iron_scythe.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/copper_helmet.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/copper_helmet.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/adamantium/lava.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/adamantium/lava.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/silver_mattock.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/silver_mattock.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/gold_boots.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/gold_boots.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/ancient_metal_arrow_0.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/ancient_metal_arrow_0.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/ingots/copper.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/ingots/copper.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/ancient_metal_knife.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/ancient_metal_knife.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/silver_boots.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/silver_boots.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/arrows/rusted_iron_arrow.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/arrows/rusted_iron_arrow.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/copper/milk.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/copper/milk.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/fishing_rods/flint_uncast.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/fishing_rods/flint_uncast.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/horse/ancient_metal.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/horse/ancient_metal.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/fishing_rods/adamantium_uncast.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/fishing_rods/adamantium_uncast.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/mithril_arrow_0.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/mithril_arrow_0.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/mithril_arrow_1.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/mithril_arrow_1.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/mithril_arrow_2.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/mithril_arrow_2.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/ingots/mithril.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/ingots/mithril.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/gold_hatchet.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/gold_hatchet.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/ancient_metal_chainmail_chestplate.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/ancient_metal_chainmail_chestplate.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/ancient_metal/empty.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/ancient_metal/empty.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/sinew.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/sinew.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/adamantium_leggings.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/adamantium_leggings.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bowls/sorbet.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bowls/sorbet.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/coins/gold.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/coins/gold.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/silver_dagger.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/silver_dagger.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bowls/porridge.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bowls/porridge.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/ancient_metal_arrow_2.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/ancient_metal_arrow_2.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/ancient_metal_arrow_1.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/ancient_metal_arrow_1.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/adamantium_war_hammer.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/adamantium_war_hammer.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/gelatinous_sphere/gray.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/gelatinous_sphere/gray.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/iron/empty.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/iron/empty.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/wood_club.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/wood_club.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/silver_hatchet.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/silver_hatchet.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/mithril_shears.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/mithril_shears.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/silver_chainmail_helmet.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/silver_chainmail_helmet.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/chains/copper.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/chains/copper.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/horse/copper.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/horse/copper.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/rusted_iron_sword.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/rusted_iron_sword.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/rusted_iron_mattock.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/rusted_iron_mattock.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/iron/stone.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/iron/stone.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/silver/milk.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/silver/milk.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/gold_arrow_0.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/gold_arrow_0.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/gold_arrow_1.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/gold_arrow_1.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/gold_hoe.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/gold_hoe.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/gold_arrow_2.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/gold_arrow_2.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/fishing_rods/copper_uncast.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/fishing_rods/copper_uncast.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/wood_cudgel.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/wood_cudgel.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/copper_hoe.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/copper_hoe.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/adamantium_arrow_2.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/adamantium_arrow_2.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/iron_dagger.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/iron_dagger.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/adamantium_arrow_0.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/adamantium_arrow_0.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/adamantium_arrow_1.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/adamantium_arrow_1.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/rusted_iron_pickaxe.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/rusted_iron_pickaxe.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/rusted_iron_shears.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/rusted_iron_shears.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/adamantium_shovel.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/adamantium_shovel.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/copper_war_hammer.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/copper_war_hammer.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/obsidian_arrow_2.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/obsidian_arrow_2.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bowls/chicken_soup.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bowls/chicken_soup.png
+[12:58:01] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/obsidian_arrow_1.png
+[12:58:01] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/obsidian_arrow_1.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/iron/milk.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/iron/milk.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/obsidian_arrow_0.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/obsidian_arrow_0.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/doors/copper.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/doors/copper.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/mithril_hatchet.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/mithril_hatchet.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/adamantium_battle_axe.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/adamantium_battle_axe.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/mithril_scythe.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/mithril_scythe.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/copper/empty.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/copper/empty.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/mithril_knife.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/mithril_knife.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/arrows/silver_arrow.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/arrows/silver_arrow.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/ancient_metal_chainmail_helmet.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/ancient_metal_chainmail_helmet.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/copper_hatchet.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/copper_hatchet.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/rusted_iron_shovel.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/rusted_iron_shovel.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/doors/mithril.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/doors/mithril.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/banana.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/banana.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/records/record_descent.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/records/record_descent.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/mithril_sword.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/mithril_sword.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/gold_dagger.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/gold_dagger.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/records/record_legends.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/records/record_legends.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/flint_arrow_0.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/flint_arrow_0.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/flint_arrow_1.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/flint_arrow_1.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/flint_arrow_2.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/flint_arrow_2.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/ancient_metal_arrow_0.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/ancient_metal_arrow_0.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/ancient_metal_arrow_2.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/ancient_metal_arrow_2.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/ancient_metal_war_hammer.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/ancient_metal_war_hammer.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/ancient_metal_arrow_1.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/ancient_metal_arrow_1.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/coins/ancient_metal.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/coins/ancient_metal.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/ancient_metal_pickaxe.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/ancient_metal_pickaxe.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bowls/beef_stew.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bowls/beef_stew.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/obsidian_arrow_2.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/obsidian_arrow_2.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/obsidian_arrow_0.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/obsidian_arrow_0.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/obsidian_arrow_1.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/obsidian_arrow_1.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/mithril_chainmail_chestplate.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/mithril_chainmail_chestplate.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/ancient_metal_axe.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/ancient_metal_axe.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/nuggets/ancient_metal.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/nuggets/ancient_metal.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/arrows/flint_arrow.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/arrows/flint_arrow.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/silver_axe.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/silver_axe.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/ingots/silver.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/ingots/silver.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/copper_shovel.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/copper_shovel.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/fishing_rods/silver_uncast.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/fishing_rods/silver_uncast.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/ancient_metal_boots.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/ancient_metal_boots.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/rusted_iron_war_hammer.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/rusted_iron_war_hammer.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/shards/diamond.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/shards/diamond.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/gold/water.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/gold/water.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/mithril_chainmail_helmet.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/mithril_chainmail_helmet.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/mithril_war_hammer.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/mithril_war_hammer.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/shards/emerald.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/shards/emerald.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/mithril_arrow_2.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/mithril_arrow_2.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/worm_cooked.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/worm_cooked.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/silver/empty.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/silver/empty.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/mithril_arrow_1.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/mithril_arrow_1.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/mithril_arrow_0.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/mithril_arrow_0.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/copper_axe.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/copper_axe.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/adamantium_axe.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/adamantium_axe.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/adamantium_helmet.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/adamantium_helmet.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/rusted_iron_chainmail_chestplate.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/rusted_iron_chainmail_chestplate.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/fishing_rods/ancient_metal_uncast.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/fishing_rods/ancient_metal_uncast.png
+[12:58:02] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/cheese.png
+[12:58:02] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/cheese.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/doors/ancient_metal.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/doors/ancient_metal.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/iron_war_hammer.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/iron_war_hammer.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/copper/lava.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/copper/lava.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/adamantium_scythe.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/adamantium_scythe.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/adamantium_chainmail_helmet.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/adamantium_chainmail_helmet.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/mithril_shovel.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/mithril_shovel.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/standby.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/standby.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/mithril_arrow_2.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/mithril_arrow_2.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/silver_leggings.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/silver_leggings.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/mithril_arrow_0.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/mithril_arrow_0.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/mithril_arrow_1.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/mithril_arrow_1.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/fishing_rods/iron_uncast.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/fishing_rods/iron_uncast.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/copper_sword.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/copper_sword.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/fishing_rods/obsidian_uncast.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/fishing_rods/obsidian_uncast.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/flint_shovel.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/flint_shovel.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/manure.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/manure.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/orange.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/orange.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/shards/flint.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/shards/flint.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/obsidian_arrow_1.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/obsidian_arrow_1.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/obsidian_arrow_2.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/obsidian_arrow_2.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/obsidian_arrow_0.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/obsidian_arrow_0.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/gold_chainmail_helmet.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/gold_chainmail_helmet.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/iron/lava.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/iron/lava.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/flour.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/flour.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/gold_arrow_0.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/gold_arrow_0.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bowls/bowl_milk.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bowls/bowl_milk.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/horse/silver.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/horse/silver.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/gold_arrow_2.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/gold_arrow_2.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/gold_arrow_1.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/gold_arrow_1.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/ingots/gold.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/ingots/gold.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/rusted_iron_axe.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/rusted_iron_axe.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/gold_helmet.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/gold_helmet.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/gelatinous_sphere/crimson.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/gelatinous_sphere/crimson.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/ancient_metal_helmet.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/ancient_metal_helmet.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/adamantium_shears.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/adamantium_shears.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/mithril_boots.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/mithril_boots.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/lambchop_raw.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/lambchop_raw.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/rusted_iron_boots.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/rusted_iron_boots.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/horse/adamantium.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/horse/adamantium.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/copper_dagger.png
+[12:58:03] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/copper_dagger.png
+[12:58:03] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/silver_sword.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/silver_sword.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/mithril_chestplate.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/mithril_chestplate.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/shards/obsidian.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/shards/obsidian.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/gold_shovel.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/gold_shovel.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/fishing_rods/gold_uncast.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/fishing_rods/gold_uncast.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/silver/lava.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/silver/lava.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/iron_arrow_2.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/iron_arrow_2.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/iron_arrow_1.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/iron_arrow_1.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bowls/mushroom_stew.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bowls/mushroom_stew.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/iron_arrow_0.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/iron_arrow_0.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/silver_hoe.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/silver_hoe.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/copper_chainmail_helmet.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/copper_chainmail_helmet.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/horse/mithril.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/horse/mithril.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/arrows/gold_arrow.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/arrows/gold_arrow.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/blueberries.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/blueberries.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/coins/silver.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/coins/silver.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/rusted_iron_dagger.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/rusted_iron_dagger.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/porkchop_cooked.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/porkchop_cooked.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/ingots/ancient_metal.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/ingots/ancient_metal.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/arrows/iron_arrow.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/arrows/iron_arrow.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/rusted_iron_arrow_1.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/rusted_iron_arrow_1.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/chocolate.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/chocolate.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/rusted_iron_arrow_2.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/rusted_iron_arrow_2.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/arrows/copper_arrow.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/arrows/copper_arrow.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/gold/milk.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/gold/milk.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/ancient_metal_sword.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/ancient_metal_sword.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/gold_arrow_0.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/gold_arrow_0.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/gold_war_hammer.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/gold_war_hammer.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/adamantium_chestplate.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/adamantium_chestplate.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/gold_arrow_2.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/gold_arrow_2.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/ancient_metal/lava.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/ancient_metal/lava.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bowls/cream_of_vegetable_soup.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bowls/cream_of_vegetable_soup.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/gold_arrow_1.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/gold_arrow_1.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/rusted_iron_helmet.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/rusted_iron_helmet.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/mithril_chainmail_leggings.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/mithril_chainmail_leggings.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/rusted_iron_arrow_2.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/rusted_iron_arrow_2.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/gold/stone.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/gold/stone.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/rusted_iron_arrow_1.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/rusted_iron_arrow_1.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/rusted_iron_arrow_0.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/rusted_iron_arrow_0.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/obsidian_axe.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/obsidian_axe.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/rusted_iron_arrow_0.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/rusted_iron_arrow_0.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/onion.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/onion.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/fish_salmon_cooked.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/fish_salmon_cooked.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/rusted_iron_arrow_0.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/rusted_iron_arrow_0.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/rusted_iron_arrow_2.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/rusted_iron_arrow_2.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/rusted_iron_arrow_1.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/rusted_iron_arrow_1.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/iron_knife.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/iron_knife.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/chains/adamantium.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/chains/adamantium.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/ancient_metal_dagger.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/ancient_metal_dagger.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/adamantium_pickaxe.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/adamantium_pickaxe.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/fish_salmon_raw.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/fish_salmon_raw.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/silver_chestplate.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/silver_chestplate.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/silver_war_hammer.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/silver_war_hammer.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/silver_chainmail_boots.png
+[12:58:04] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/silver_chainmail_boots.png
+[12:58:04] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/rusted_iron_chainmail_boots.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/rusted_iron_chainmail_boots.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/adamantium_arrow_1.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/adamantium_arrow_1.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/adamantium_arrow_0.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/adamantium_arrow_0.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/rusted_iron_leggings.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/rusted_iron_leggings.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/copper_pickaxe.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/copper_pickaxe.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/adamantium_arrow_2.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/adamantium_arrow_2.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/mithril_pickaxe.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/mithril_pickaxe.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/mithril/lava.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/mithril/lava.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/gold_mattock.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/gold_mattock.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/gold/lava.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/gold/lava.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/rusted_iron_hoe.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/rusted_iron_hoe.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/rusted_iron_chainmail_leggings.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/rusted_iron_chainmail_leggings.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/arrows/adamantium_arrow.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/arrows/adamantium_arrow.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/ancient_metal_hoe.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/ancient_metal_hoe.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/nuggets/adamantium.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/nuggets/adamantium.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/adamantium_hoe.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/adamantium_hoe.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/doors/gold.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/doors/gold.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/ancient_metal_mattock.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/ancient_metal_mattock.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/nuggets/iron.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/nuggets/iron.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/gold_chestplate.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/gold_chestplate.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/arrows/mithril_arrow.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/arrows/mithril_arrow.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/silver_shears.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/silver_shears.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/flint_arrow_1.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/flint_arrow_1.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/mithril/empty.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/mithril/empty.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/flint_arrow_0.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/flint_arrow_0.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/gelatinous_sphere/black.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/gelatinous_sphere/black.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/silver_battle_axe.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/silver_battle_axe.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/flint_arrow_2.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/flint_arrow_2.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/rusted_iron_battle_axe.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/rusted_iron_battle_axe.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/ancient_metal_arrow_1.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/ancient_metal_arrow_1.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/ancient_metal_arrow_0.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/ancient_metal_arrow_0.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/ancient_metal_arrow_2.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/ancient_metal_arrow_2.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/records/record_wanderer.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/records/record_wanderer.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/adamantium/stone.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/adamantium/stone.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bowls/vegetable_soup.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bowls/vegetable_soup.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/silver_arrow_2.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/silver_arrow_2.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/silver/water.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/silver/water.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/ancient_metal_battle_axe.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/ancient_metal_battle_axe.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/silver_arrow_0.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/silver_arrow_0.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/silver_arrow_1.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/silver_arrow_1.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/copper_chainmail_leggings.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/copper_chainmail_leggings.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/ancient_metal_hatchet.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/ancient_metal_hatchet.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/rusted_iron_hatchet.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/rusted_iron_hatchet.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/copper_arrow_2.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/copper_arrow_2.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/obsidian_hatchet.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/obsidian_hatchet.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/frag/netherspawn.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/frag/netherspawn.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/web.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/web.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/copper_arrow_0.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/copper_arrow_0.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/mithril/copper_arrow_1.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/mithril/copper_arrow_1.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/worm_raw.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/worm_raw.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bowls/pumpkin_soup.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bowls/pumpkin_soup.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/copper_chainmail_chestplate.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/copper_chainmail_chestplate.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/ancient_metal_chainmail_boots.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/ancient_metal_chainmail_boots.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/iron_arrow_2.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/iron_arrow_2.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/mithril_dagger.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/mithril_dagger.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/adamantium/empty.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/adamantium/empty.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/iron_arrow_1.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/iron_arrow_1.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/gold_scythe.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/gold_scythe.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/nuggets/copper.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/nuggets/copper.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/copper_mattock.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/copper_mattock.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/mithril_mattock.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/mithril_mattock.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/obsidian_knife.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/obsidian_knife.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/iron_scythe.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/iron_scythe.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/chains/iron.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/chains/iron.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/nuggets/mithril.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/nuggets/mithril.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/shards/quartz.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/shards/quartz.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/gold_knife.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/gold_knife.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/silver_chainmail_leggings.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/silver_chainmail_leggings.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/copper_knife.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/copper_knife.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/gold_battle_axe.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/gold_battle_axe.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/silver_scythe.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/silver_scythe.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/copper_chestplate.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/copper_chestplate.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/mithril_helmet.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/mithril_helmet.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/flint_axe.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/flint_axe.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/doors/adamantium.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/doors/adamantium.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/adamantium_chainmail_leggings.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/adamantium_chainmail_leggings.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/gold_shears.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/gold_shears.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/silver_chainmail_chestplate.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/silver_chainmail_chestplate.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/gelatinous_sphere/green.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/gelatinous_sphere/green.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bowls/cream_of_mushroom_soup.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bowls/cream_of_mushroom_soup.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/iron_battle_axe.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/iron_battle_axe.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/adamantium/water.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/adamantium/water.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/wood/iron_arrow_0.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/wood/iron_arrow_0.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/ancient_metal_chestplate.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/ancient_metal_chestplate.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/buckets/adamantium/milk.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/buckets/adamantium/milk.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/nuggets/silver.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/nuggets/silver.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/gelatinous_sphere/ochre.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/gelatinous_sphere/ochre.png
+[12:58:05] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/adamantium_arrow_1.png
+[12:58:05] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/adamantium_arrow_1.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/adamantium_arrow_2.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/adamantium_arrow_2.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/adamantium_sword.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/adamantium_sword.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/adamantium_arrow_0.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/adamantium_arrow_0.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/ancient_metal_chainmail_leggings.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/ancient_metal_chainmail_leggings.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/flint_arrow_2.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/flint_arrow_2.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/flint_arrow_1.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/flint_arrow_1.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/arrows/obsidian_arrow.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/arrows/obsidian_arrow.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/copper_arrow_2.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/copper_arrow_2.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/copper_arrow_1.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/copper_arrow_1.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/copper_arrow_0.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/copper_arrow_0.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/beef_raw.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/beef_raw.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/gold_leggings.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/gold_leggings.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/food/dough.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/food/dough.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/adamantium_mattock.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/adamantium_mattock.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/coins/copper.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/coins/copper.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bows/ancient_metal/flint_arrow_0.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bows/ancient_metal/flint_arrow_0.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/ancient_metal_shovel.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/ancient_metal_shovel.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/chains/ancient_metal.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/chains/ancient_metal.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/mithril_hoe.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/mithril_hoe.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bowls/bowl_water.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bowls/bowl_water.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/bowls/ice_cream.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/bowls/ice_cream.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/frag/creeper.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/frag/creeper.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/adamantium_knife.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/adamantium_knife.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/armor/gold_chainmail_chestplate.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/armor/gold_chainmail_chestplate.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/tools/silver_pickaxe.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/tools/silver_pickaxe.png
+[12:58:06] [Minecraft main thread/ERROR] (STDOUT) Missing resource: textures/items/chains/gold.png
+[12:58:06] [Minecraft main thread/ERROR] (fishmodloader) Missing resource: textures/items/chains/gold.png
+[12:58:08] [Minecraft main thread/INFO] (fishmodloader) [AW] Widened class: net.minecraft.GuiButton
+[12:58:18] [Thread-10/ERROR] (STDOUT) Realms: Server not available!
+[12:58:21] [Minecraft main thread/INFO] (fishmodloader) [AW] Widened class: net.minecraft.I18n
+[12:58:26] [Minecraft main thread/INFO] (STDOUT) Writing reference files... [ok]
+
