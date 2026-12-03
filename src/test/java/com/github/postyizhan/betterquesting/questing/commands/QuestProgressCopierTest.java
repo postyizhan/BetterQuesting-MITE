@@ -69,15 +69,25 @@ class QuestProgressCopierTest {
     }
 
     @Test
-    void doesNotCopyWhenBothComplete() {
-        QuestInstance quest = new QuestInstance();
-        quest.setComplete(ALICE, 10L);
-        quest.setComplete(BOB, 20L);
+    void skippedQuestDoesNotStopTheRestOfTheRun() {
+        QuestInstance both = new QuestInstance();
+        QuestInstance sourceOnly = new QuestInstance();
+        QuestInstance later = new QuestInstance();
+        both.setComplete(ALICE, 10L);
+        both.setComplete(BOB, 20L);
+        sourceOnly.setComplete(ALICE, 10L);
+        later.setComplete(ALICE, 30L);
+        NBTTagCompound bothBobBefore = both.getCompletionInfo(BOB);
 
-        Result result = QuestProgressCopier.copy(map(Q1, quest), ALICE, BOB, NOW);
+        Result result = QuestProgressCopier.copy(map(Q1, both, Q2, sourceOnly, Q3, later), ALICE, BOB, NOW);
 
-        assertEquals(0, result.count());
-        assertEquals(20L, quest.getCompletionInfo(BOB).getLong("timestamp"));
+        assertEquals(List.of(Q2, Q3), result.copiedQuestIds());
+        assertEquals(2, result.count());
+        assertEquals(20L, both.getCompletionInfo(BOB).getLong("timestamp"));
+        assertEquals(10L, both.getCompletionInfo(ALICE).getLong("timestamp"));
+        assertSame(bothBobBefore, both.getCompletionInfo(BOB));
+        assertEquals(NOW, sourceOnly.getCompletionInfo(BOB).getLong("timestamp"));
+        assertEquals(NOW, later.getCompletionInfo(BOB).getLong("timestamp"));
     }
 
     @Test
@@ -130,16 +140,23 @@ class QuestProgressCopierTest {
     void nullSourceOrTargetLeavesQuestsUntouched() {
         QuestInstance quest = new QuestInstance();
         quest.setComplete(ALICE, 10L);
+        quest.setClaimed(ALICE, 50L);
 
         Result nullFrom = QuestProgressCopier.copy(map(Q1, quest), null, ALICE, NOW);
-        Result nullTo = QuestProgressCopier.copy(map(Q1, quest), ALICE, null, NOW);
 
         assertEquals(List.of(), nullFrom.copiedQuestIds());
         assertEquals(0, nullFrom.count());
+        assertEquals(50L, quest.getCompletionInfo(ALICE).getLong("timestamp"));
+        assertTrue(quest.getCompletionInfo(ALICE).getBoolean("claimed"));
+        assertNull(quest.getCompletionInfo(BOB));
+
+        Result nullTo = QuestProgressCopier.copy(map(Q1, quest), ALICE, null, NOW);
+
         assertEquals(List.of(), nullTo.copiedQuestIds());
         assertEquals(0, nullTo.count());
         assertFalse(quest.isComplete(BOB));
-        assertEquals(10L, quest.getCompletionInfo(ALICE).getLong("timestamp"));
+        assertEquals(50L, quest.getCompletionInfo(ALICE).getLong("timestamp"));
+        assertTrue(quest.getCompletionInfo(ALICE).getBoolean("claimed"));
         assertNull(quest.getCompletionInfo(BOB));
     }
 
@@ -214,22 +231,35 @@ class QuestProgressCopierTest {
     }
 
     @Test
-    void copiedCompletionResetsClaimedFlag() {
+    void copiedCompletionIsUnclaimedAndLeavesOtherQuestsAlone() {
+        // Locks the mechanism the copy relies on: re-marking an already claimed completion with setComplete
+        // reuses the existing entry and resets its claimed flag to false.
+        QuestInstance claimed = new QuestInstance();
+        claimed.setComplete(BOB, 5L);
+        claimed.setClaimed(BOB, 6L);
+        assertTrue(claimed.getCompletionInfo(BOB).getBoolean("claimed"));
+        claimed.setComplete(BOB, NOW);
+        assertFalse(claimed.getCompletionInfo(BOB).getBoolean("claimed"));
+
         QuestInstance other = new QuestInstance();
         QuestInstance quest = new QuestInstance();
         other.setComplete(BOB, 1L);
         other.setClaimed(BOB, 2L);
         quest.setComplete(ALICE, 10L);
-        assertFalse(quest.isComplete(BOB));
         assertTrue(other.getCompletionInfo(BOB).getBoolean("claimed"));
+        assertEquals(2L, other.getCompletionInfo(BOB).getLong("timestamp"));
 
         Result result = QuestProgressCopier.copy(map(Q1, other, Q2, quest), ALICE, BOB, NOW);
 
         assertEquals(List.of(Q2), result.copiedQuestIds());
+        assertEquals(1, result.count());
         NBTTagCompound info = quest.getCompletionInfo(BOB);
         assertNotNull(info);
         assertFalse(info.getBoolean("claimed"));
         assertEquals(NOW, info.getLong("timestamp"));
+        assertTrue(other.getCompletionInfo(BOB).getBoolean("claimed"));
+        assertEquals(2L, other.getCompletionInfo(BOB).getLong("timestamp"));
+        assertFalse(result.copiedQuestIds().contains(Q1));
     }
 
     @Test
