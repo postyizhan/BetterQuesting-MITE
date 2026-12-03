@@ -150,7 +150,7 @@ class RewardClaimTest {
             assertEquals(0, target.given.get(0).meta);
             assertEquals(5, target.given.get(0).amount);
             // The reward now forwards a detached copy so VAR_NAME / VAR_UUID substitution
-            // can never mutate the persisted template (see RewardItem.substituteTags).
+            // can never mutate the persisted template (see RewardTagSubstitution.substitute).
             assertEquals(first.tags, target.given.get(0).tags);
             assertTrue(first.tags.getTags().isEmpty());
             assertEquals(LOG, target.given.get(1).itemId);
@@ -618,7 +618,9 @@ class RewardClaimTest {
             assertEquals(LOG, target.given.get(0).itemId);
             assertEquals(2, target.given.get(0).meta);
             assertEquals(3, target.given.get(0).amount);
-            assertSame(reward.choices.get(1).tags, target.given.get(0).tags);
+            // A detached, substituted copy is forwarded now; see RewardTagSubstitution.
+            assertEquals(reward.choices.get(1).tags, target.given.get(0).tags);
+            assertNotSame(reward.choices.get(1).tags, target.given.get(0).tags);
             assertNothingButGiven(target);
         }
 

@@ -2,15 +2,14 @@ package com.github.postyizhan.betterquesting.standard.rewards;
 
 import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
 import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
+import com.github.postyizhan.betterquesting.api.questing.rewards.RewardTagSubstitution;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
-import com.github.postyizhan.betterquesting.api.util.NbtStringReplacement;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardItem;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Matcher;
 import net.minecraft.NBTBase;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
@@ -21,7 +20,7 @@ import net.minecraft.NBTTagList;
  * <p>Only the configuration is persisted here. Upstream {@code RewardItem.claimReward0}
  * (RewardItem.java:49-71) copies each stack, substitutes {@code VAR_NAME} / {@code VAR_UUID}
  * inside the stack tags and then adds the stack to the player's inventory or drops it. The
- * substitution is ported in {@link #claim} through {@link NbtStringReplacement}; handing the
+ * substitution is ported in {@link #claim} through {@link RewardTagSubstitution}; handing the
  * stack to a real inventory remains the platform {@link RewardClaimTarget}'s job.
  *
  * <p>{@link #items} holds {@link ItemTypeSpec}s rather than upstream's {@code BigItemStack}s:
@@ -137,44 +136,11 @@ public class RewardItem implements IReward {
         }
         boolean allGiven = true;
         for (ItemTypeSpec spec : items) {
-            if (!target.giveItem(spec.itemId, spec.meta, spec.amount, substituteTags(spec.tags, playerId, target))) {
+            if (!target.giveItem(spec.itemId, spec.meta, spec.amount, RewardTagSubstitution.substitute(spec.tags, playerId, target))) {
                 allGiven = false;
             }
         }
         return allGiven;
-    }
-
-    /**
-     * Applies upstream {@code claimReward0}'s {@code VAR_NAME} / {@code VAR_UUID} substitution
-     * (RewardItem.java:55-61) to a copy of the stack tags.
-     *
-     * <p>The template in {@link #items} is never modified: {@link NbtStringReplacement#replace}
-     * returns a detached tree, so the same reward can be claimed by many players. The player name
-     * and UUID are quoted with {@link Matcher#quoteReplacement} because
-     * {@code NbtStringReplacement} exposes upstream's raw {@code replaceAll} semantics, where
-     * {@code $} and {@code \} in the replacement are special.</p>
-     *
-     * <p><b>Divergence:</b> upstream assumes a live player and always substitutes both tokens.
-     * Here a {@code null} or empty {@code target.playerName()} leaves {@code VAR_NAME} untouched,
-     * and a {@code null} {@code playerId} leaves {@code VAR_UUID} untouched, instead of writing
-     * {@code "null"} / {@code ""} into the stack. {@link #claim} already rejects a {@code null}
-     * player id, so that second guard is purely defensive.</p>
-     */
-    private static NBTTagCompound substituteTags(NBTTagCompound tags, UUID playerId, RewardClaimTarget target) {
-        if (tags == null) {
-            return null; // nothing to substitute; keep upstream's "no tag" case untouched
-        }
-        NBTTagCompound result = tags;
-        String name = target.playerName();
-        if (name != null && !name.isEmpty()) {
-            result = (NBTTagCompound) NbtStringReplacement.replace(
-                    result, "VAR_NAME", Matcher.quoteReplacement(name));
-        }
-        if (playerId != null) {
-            result = (NBTTagCompound) NbtStringReplacement.replace(
-                    result, "VAR_UUID", Matcher.quoteReplacement(playerId.toString()));
-        }
-        return result;
     }
 
     private static boolean readBooleanOrFalse(NBTTagCompound nbt, String key) {

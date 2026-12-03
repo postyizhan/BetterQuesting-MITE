@@ -2,6 +2,7 @@ package com.github.postyizhan.betterquesting.standard.rewards;
 
 import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
 import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
+import com.github.postyizhan.betterquesting.api.questing.rewards.RewardTagSubstitution;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardChoice;
@@ -20,8 +21,8 @@ import net.minecraft.NBTTagList;
  * <p>Only the configuration is persisted here. Upstream {@code RewardChoice.claimReward0}
  * (RewardChoice.java:108-152) copies the selected stack, substitutes {@code VAR_NAME} /
  * {@code VAR_UUID} inside the stack tags and then adds the stack to the player's inventory or
- * drops it; that needs live player and inventory objects and is deferred with
- * {@code IReward.claimReward} to stages 6/7.
+ * drops it. The substitution is ported in {@link #claim} through {@link RewardTagSubstitution};
+ * handing the stack to a real inventory remains the platform {@link RewardClaimTarget}'s job.
  *
  * <p>{@link #choices} holds {@link ItemTypeSpec}s rather than upstream's {@code BigItemStack}s,
  * for the same reason as {@link RewardItem#items}: the save format is the same, but the item is a
@@ -161,16 +162,16 @@ public class RewardChoice implements IReward {
      * substitutes {@code VAR_NAME} / {@code VAR_UUID} and adds it to the player's inventory.
      *
      * <p>The selected index is this object's own in-memory record, read through
-     * {@link #getSelection(playerId)}: the GUI records it there and the target is not asked for
+     * {@link #getSelection(UUID)}: the GUI records it there and the target is not asked for
      * it. {@link #isSelectionClaimable} is checked first with {@code playerId}: without a recorded
      * selection the claim is {@code false} and nothing is given. That mirrors upstream
      * {@code canClaim} (RewardChoice.java:101-106), which the caller is expected to have
      * consulted. The index is validated the same way as upstream (RewardChoice.java:120-126): an
      * index outside {@code [0, choices.size())} returns {@code false} without giving anything.
      *
-     * <p><b>Not done here:</b> the {@code VAR_NAME} / {@code VAR_UUID} substitution in the stack
-     * tags (RewardChoice.java:137-146) is left to the platform implementation of
-     * {@code giveItem}, and upstream's rejection of a zero-sized stack
+     * <p>The {@code VAR_NAME} / {@code VAR_UUID} substitution is applied through
+     * {@link RewardTagSubstitution} on a detached copy, exactly like {@link RewardItem#claim};
+     * upstream's rejection of a zero-sized stack
      * (RewardChoice.java:131-134) is not repeated, consistent with {@link RewardItem#claim}.
      *
      * <p>A {@code null} {@code playerId} or {@code target} returns {@code false} without calling
@@ -189,6 +190,7 @@ public class RewardChoice implements IReward {
             return false;
         }
         ItemTypeSpec spec = choices.get(idx);
-        return target.giveItem(spec.itemId, spec.meta, spec.amount, spec.tags);
+        return target.giveItem(spec.itemId, spec.meta, spec.amount,
+                RewardTagSubstitution.substitute(spec.tags, playerId, target));
     }
 }
