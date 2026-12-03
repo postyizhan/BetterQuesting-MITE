@@ -385,6 +385,69 @@ public class TaskRetrieval extends TaskProgressableBase<int[]> {
     }
 
     /**
+     * Automatic detection entry used by the observation station and the login scan: counts the
+     * items of one candidate stack without taking any of them, but only when this task is
+     * <em>not</em> configured to {@code consume}.
+     *
+     * <p>Upstream {@code TaskRetrieval.retrieveItems} (TaskRetrieval.java:252-263) returns without
+     * doing anything when {@code consume} is {@code true} or the task is already complete for the
+     * player. Otherwise it runs the detector over every stack with a consumer that returns
+     * {@code null} ("Never execute consumer", line 258): nothing is removed from any inventory,
+     * only the counters are fed. This method delegates to {@link #applyItem}, which is the same
+     * detector loop, so the item is <b>not</b> consumed here either.</p>
+     *
+     * <p><b>Return value:</b> upstream returns {@code void}; the count is only visible in the
+     * stored progress. This repository has no {@code ItemStack} in its task layer, so this port
+     * keeps the {@link #applyItem} "count" contract and returns the number of items that
+     * <em>counted</em>, between {@code 0} and {@code available}. That number is never an amount
+     * to remove from anything: a non-zero result means "this many items were credited to the
+     * player's open counters", not "this many items were taken".</p>
+     *
+     * <p><b>Gate, the mirror image of {@link #submitItem}:</b> {@code submitItem} works only
+     * when {@code consume == true} (manual submission at the submit station, items are taken),
+     * {@code retrieveItems} works only when {@code consume == false} (automatic detection at the
+     * observation station, items are only counted). Together the two cover both task
+     * configurations; neither is ever active for the other's configuration.</p>
+     *
+     * <p><b>Caller:</b> upstream {@code TileObservationStation.updateEntity}
+     * (TileObservationStation.java:98-99) calls {@code retrieveItems} for every {@code IItemTask}
+     * of every quest shared with the station owner, once every 20 ticks, with the non-empty stacks
+     * found in the inventories adjacent to the station. Scanning those inventories, resolving the
+     * stack's id / damage / tags / ore dictionary membership and deciding whether the target item
+     * is damageable is the caller's job.</p>
+     *
+     * <p><b>Divergence inherited from {@link #applyItem}, see its javadoc:</b> upstream's
+     * detector resets partially filled counters to zero before a non-consume scan
+     * (TaskRetrieval.java:309-325), so upstream detection is a "what is present right now"
+     * snapshot. This method, like {@link #applyItem}, does <em>not</em> perform that reset and
+     * only adds to the open counters. Party-wide progress ({@code pInfo.ALL_UUIDS}) is likewise
+     * out of scope; only {@code player} is credited.</p>
+     *
+     * <p>A {@code null} player, {@code available <= 0} or an already complete task counts nothing,
+     * exactly as in {@link #applyItem}.</p>
+     *
+     * @param player the player whose counters are fed
+     * @param itemId registry name of the candidate item; {@code null} never matches the id branch
+     * @param itemMeta item damage of the candidate item
+     * @param itemDamageable whether the <em>target</em> item named by {@link ItemTypeSpec#itemId}
+     *                      is damageable, i.e. {@code Item.isDamageable()} of that item
+     * @param itemOreDictMatch whether the caller found the candidate item in the spec's
+     *                        {@link ItemTypeSpec#oreDict}
+     * @param itemTags NBT of the candidate item, or {@code null} for none
+     * @param available how many items the candidate stack holds; only this many can count
+     * @return the number of items that counted, between {@code 0} and {@code available};
+     *         {@code 0} when {@code consume} is {@code true}, the player is {@code null},
+     *         {@code available <= 0}, the task is complete or nothing matched
+     */
+    public int retrieveItems(UUID player, String itemId, int itemMeta, boolean itemDamageable,
+                             boolean itemOreDictMatch, NBTTagCompound itemTags, int available) {
+        if (consume) {
+            return 0;
+        }
+        return applyItem(player, itemId, itemMeta, itemDamageable, itemOreDictMatch, itemTags, available);
+    }
+
+    /**
      * Adds items to every open matching counter of {@code progress}, in {@link #requiredItems}
      * order, each counter taking at most {@code amount - progress[i]} and at most what is left of
      * {@code budget}. Mutates {@code progress} in place.
