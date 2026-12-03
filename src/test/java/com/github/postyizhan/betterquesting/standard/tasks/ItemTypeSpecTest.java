@@ -290,6 +290,110 @@ class ItemTypeSpecTest {
     }
 
     @Nested
+    class AliasingTest {
+
+        @Test
+        void writeToNbtDetachesTagsFromTheSpec() {
+            ItemTypeSpec spec = specOf(STONE, 3, 1, "");
+            spec.tags.setInteger("a", 1);
+
+            NBTTagCompound written = spec.writeToNBT(new NBTTagCompound());
+            NBTTagCompound writtenTag = written.getCompoundTag("tag");
+
+            assertNotSame(spec.tags, writtenTag);
+            spec.tags.setInteger("a", 2);
+            spec.tags.setInteger("added", 1);
+            assertEquals(1, writtenTag.getInteger("a"));
+            assertFalse(writtenTag.hasKey("added"));
+
+            writtenTag.setInteger("a", 3);
+            writtenTag.setInteger("added", 1);
+            assertEquals(2, spec.tags.getInteger("a"));
+            assertTrue(spec.tags.hasKey("added"));
+            assertEquals(1, spec.tags.getInteger("added"));
+        }
+
+        @Test
+        void readFromNbtDetachesTagsFromTheSource() {
+            NBTTagCompound source = new NBTTagCompound();
+            source.setString("id", STONE);
+            NBTTagCompound sourceTag = new NBTTagCompound();
+            sourceTag.setInteger("b", 2);
+            source.setTag("tag", sourceTag);
+            ItemTypeSpec spec = new ItemTypeSpec();
+
+            spec.readFromNBT(source);
+
+            assertNotSame(sourceTag, spec.tags);
+            sourceTag.setInteger("b", 3);
+            sourceTag.setInteger("added", 1);
+            assertEquals(2, spec.tags.getInteger("b"));
+            assertFalse(spec.tags.hasKey("added"));
+
+            spec.tags.setInteger("b", 4);
+            spec.tags.setInteger("added", 2);
+            assertEquals(3, sourceTag.getInteger("b"));
+            assertEquals(1, sourceTag.getInteger("added"));
+        }
+
+        @Test
+        void nestedCompoundsAreDeepCopied() {
+            ItemTypeSpec spec = specOf(STONE, 3, 1, "");
+            NBTTagCompound display = new NBTTagCompound();
+            display.setString("Name", "Bob");
+            spec.tags.setTag("display", display);
+
+            NBTTagCompound written = spec.writeToNBT(new NBTTagCompound());
+            ItemTypeSpec loaded = new ItemTypeSpec();
+            loaded.readFromNBT(written);
+
+            NBTTagCompound writtenDisplay = written.getCompoundTag("tag").getCompoundTag("display");
+            NBTTagCompound loadedDisplay = loaded.tags.getCompoundTag("display");
+            assertNotSame(display, writtenDisplay);
+            assertNotSame(writtenDisplay, loadedDisplay);
+
+            assertEquals("Bob", writtenDisplay.getString("Name"));
+            assertEquals("Bob", loadedDisplay.getString("Name"));
+
+            display.setString("Name", "Carol");
+            assertEquals("Bob", writtenDisplay.getString("Name"));
+            assertEquals("Bob", loadedDisplay.getString("Name"));
+
+            loadedDisplay.setString("Name", "Dave");
+            assertEquals("Carol", display.getString("Name"));
+            assertEquals("Bob", writtenDisplay.getString("Name"));
+
+            writtenDisplay.setString("Name", "Eve");
+            assertEquals("Carol", display.getString("Name"));
+            assertEquals("Dave", loadedDisplay.getString("Name"));
+        }
+
+        @Test
+        void twoWritesProduceIndependentTrees() {
+            ItemTypeSpec spec = specOf(STONE, 3, 1, "");
+            spec.tags.setInteger("a", 1);
+
+            NBTTagCompound first = spec.writeToNBT(new NBTTagCompound());
+            NBTTagCompound second = spec.writeToNBT(new NBTTagCompound());
+
+            NBTTagCompound firstTag = first.getCompoundTag("tag");
+            NBTTagCompound secondTag = second.getCompoundTag("tag");
+            assertNotSame(firstTag, secondTag);
+            assertNotSame(spec.tags, firstTag);
+            assertNotSame(spec.tags, secondTag);
+
+            firstTag.setInteger("a", 2);
+            firstTag.setInteger("added", 1);
+
+            assertEquals(2, firstTag.getInteger("a"));
+            assertEquals(1, secondTag.getInteger("a"));
+            assertFalse(secondTag.hasKey("added"));
+            assertEquals(1, spec.tags.getInteger("a"));
+            assertFalse(spec.tags.hasKey("added"));
+        }
+    }
+
+    @Nested
     class MatchesTest {
 
         @Test

@@ -130,10 +130,9 @@ public final class LootClaimFrame {
         tags.setString(KEY_TITLE, title);
         NBTTagList list = new NBTTagList();
         for (ItemTypeSpec spec : rewards) {
-            // Write from a detached copy: ItemTypeSpec.writeToNBT stores spec.tags by reference,
-            // so writing the internal instance would let the caller mutate our state through the
-            // returned tags compound.
-            list.appendTag(deepCopy(spec).writeToNBT(new NBTTagCompound()));
+            // No copy needed: ItemTypeSpec.writeToNBT writes every field by value and detaches the
+            // tag tree, so the produced compound never aliases this frame's state.
+            list.appendTag(spec.writeToNBT(new NBTTagCompound()));
         }
         tags.setTag(KEY_REWARDS, list);
         return tags;
@@ -177,9 +176,6 @@ public final class LootClaimFrame {
                 }
                 ItemTypeSpec spec = new ItemTypeSpec();
                 spec.readFromNBT(entry);
-                // ItemTypeSpec.readFromNBT keeps the source "tag" compound by reference; detach it
-                // so later mutation of the wire packet cannot change this frame.
-                spec.tags = (NBTTagCompound) spec.tags.copy();
                 if (spec.itemId == null || spec.itemId.trim().isEmpty()) {
                     return Optional.empty();
                 }
@@ -197,9 +193,6 @@ public final class LootClaimFrame {
     private static ItemTypeSpec deepCopy(ItemTypeSpec spec) {
         ItemTypeSpec copy = new ItemTypeSpec();
         copy.readFromNBT(spec.writeToNBT(new NBTTagCompound()));
-        // writeToNBT stores the tags compound by reference and readFromNBT keeps that same child
-        // object, so without this copy the result would still share the caller's NBT tree.
-        copy.tags = (NBTTagCompound) copy.tags.copy();
         return copy;
     }
 }

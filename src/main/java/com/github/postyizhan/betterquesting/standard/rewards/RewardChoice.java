@@ -128,18 +128,16 @@ public class RewardChoice implements IReward {
      * unconditionally; the list is written even when {@link #choices} is empty, like upstream
      * (RewardChoice.java:164-173). {@link #selected} is not written.
      *
-     * <p>Each element's {@code tag} compound is written as a copy: MITE's {@code setTag} stores
-     * the reference, so without the copy a later change to {@code spec.tags} would leak into the
-     * already written NBT.
+     * <p>{@link ItemTypeSpec#writeToNBT} detaches the {@code tag} compound itself, so a later
+     * change to {@code spec.tags} cannot leak into the already written NBT and no copy is needed
+     * here.
      */
     @Override
     public NBTTagCompound writeToNBT(NBTTagCompound nbt) {
         nbt.setBoolean("ignoreDisabled", ignoreDisabled);
         NBTTagList choiceList = new NBTTagList();
         for (ItemTypeSpec spec : choices) {
-            NBTTagCompound element = spec.writeToNBT(new NBTTagCompound());
-            element.setTag("tag", (NBTTagCompound) element.getTag("tag").copy());
-            choiceList.appendTag(element);
+            choiceList.appendTag(spec.writeToNBT(new NBTTagCompound()));
         }
         nbt.setTag("choices", choiceList);
         return nbt;

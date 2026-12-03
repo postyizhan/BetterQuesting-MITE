@@ -61,14 +61,18 @@ public final class ItemTypeSpec {
      *   <li>A {@code null} {@link #itemId} / {@link #oreDict} is written as an empty string rather
      *       than thrown. Upstream writes {@code "minecraft:air"} when the item has no registry
      *       name; this class has no item to look up, so the empty string stands in for it.</li>
-     * </ul>
+     *   <li>{@link #tags} is written as a deep copy. Vanilla {@code NBTTagCompound#setTag}
+     *       stores the reference, which would make the returned compound alias the spec; this
+     *       class is a pure value type, and every caller in this repository previously had to
+     *       take its own defensive copy, so read and write both detach the tree instead.</li>
+     *   </ul>
      */
     public NBTTagCompound writeToNBT(NBTTagCompound nbt) {
         nbt.setString("id", itemId == null ? "" : itemId);
         nbt.setInteger("Count", amount);
         nbt.setInteger("Damage", meta);
         nbt.setString("OreDict", oreDict == null ? "" : oreDict);
-        nbt.setTag("tag", tags != null ? tags : new NBTTagCompound());
+        nbt.setTag("tag", tags != null ? (NBTTagCompound) tags.copy() : new NBTTagCompound());
         return nbt;
     }
 
@@ -100,6 +104,11 @@ public final class ItemTypeSpec {
      *   <li>{@code OreDict} is read only when it is a string (tag id 8); any other type reads
      *       as {@code ""}. This is a defensive rewrite: upstream reads it with
      *       {@code getString} unconditionally (BigItemStack.java:176).</li>
+     *   <li>The {@code tag} compound is stored as a deep copy. Vanilla
+     *       {@code NBTTagCompound#getCompoundTag} hands out the stored child by reference, which
+     *       would make the spec alias the source NBT; this class is a pure value type, and every
+     *       caller in this repository previously had to take its own defensive copy, so read and
+     *       write both detach the tree instead.</li>
      * </ul>
      *
      * <p>Like upstream (BigItemStack.java:177), a negative {@code Damage} is normalised on read
@@ -119,7 +128,7 @@ public final class ItemTypeSpec {
         meta = readNumericOrZero(nbt, "Damage");
         if (meta < 0) meta = WILDCARD_META;
         oreDict = NbtCompat.getTagId(nbt, "OreDict") == 8 ? nbt.getString("OreDict") : "";
-        tags = NbtCompat.getTagId(nbt, "tag") == 10 ? nbt.getCompoundTag("tag") : new NBTTagCompound();
+        tags = NbtCompat.getTagId(nbt, "tag") == 10 ? (NBTTagCompound) nbt.getCompoundTag("tag").copy() : new NBTTagCompound();
     }
 
     /**

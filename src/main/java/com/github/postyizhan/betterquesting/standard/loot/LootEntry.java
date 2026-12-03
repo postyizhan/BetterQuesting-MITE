@@ -64,9 +64,8 @@ public class LootEntry implements INBTSaveLoad<NBTTagCompound> {
      * throws on byte/short tags in this environment.</p>
      *
      * <p>Each element of the {@code items} list must be a compound; non-compound
-     * elements are skipped. Because {@link ItemTypeSpec#readFromNBT} retains the
-     * nested {@code tag} compound by reference (see its javadoc), a defensive
-     * copy of each element is passed so the spec never aliases the input NBT.</p>
+     * elements are skipped. {@link ItemTypeSpec#readFromNBT} detaches the nested {@code tag}
+     * compound itself, so the element is passed as is and no copy is needed here.</p>
      *
      * @param nbt the compound to read from
      */
@@ -81,7 +80,7 @@ public class LootEntry implements INBTSaveLoad<NBTTagCompound> {
                 continue;
             }
             ItemTypeSpec spec = new ItemTypeSpec();
-            spec.readFromNBT((NBTTagCompound) element.copy());
+            spec.readFromNBT(element);
             this.items.add(spec);
         }
     }

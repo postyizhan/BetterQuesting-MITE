@@ -80,19 +80,15 @@ public class RewardItem implements IReward {
      * unconditionally; the list is written even when {@link #items} is empty, like upstream
      * (RewardItem.java:89-97).
      *
-     * <p>Each element's {@code tag} compound is written as a copy: MITE's {@code setTag} stores
-     * the reference, so without the copy a later change to {@code spec.tags} would leak into the
-     * already written NBT. This defence is made here and does not affect {@link ItemTypeSpec}
-     * itself.
+     * <p>{@link ItemTypeSpec#writeToNBT} detaches the {@code tag} compound itself, so the
+     * written element never aliases {@code spec.tags} and no copy is needed here.
      */
     @Override
     public NBTTagCompound writeToNBT(NBTTagCompound nbt) {
         nbt.setBoolean("ignoreDisabled", ignoreDisabled);
         NBTTagList rewardList = new NBTTagList();
         for (ItemTypeSpec spec : items) {
-            NBTTagCompound element = spec.writeToNBT(new NBTTagCompound());
-            element.setTag("tag", (NBTTagCompound) element.getTag("tag").copy());
-            rewardList.appendTag(element);
+            rewardList.appendTag(spec.writeToNBT(new NBTTagCompound()));
         }
         nbt.setTag("rewards", rewardList);
         return nbt;
