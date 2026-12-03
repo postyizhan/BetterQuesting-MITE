@@ -18,9 +18,9 @@
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 312（本条 docs 提交之前；含本条为 313） | `git log --oneline \| wc -l` |
-| HEAD 提交信息 | `feat(standard): 增加分数同步与复选框点击两条通道的线格式`（其前一个是 `docs: 同步基线到 3817/0 并记录名称缓存同步报文（§12.98）`） | `git log -3 --format=%s` |
-| 分支与远端 | 写作时 `origin/main == 6f18da4`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
+| 提交数 | 313（本条 docs 提交之前；含本条为 314） | `git log --oneline \| wc -l` |
+| HEAD 提交信息 | `docs: 夜间串行循环收尾（§12.100）`（其前一个是 `docs: 同步基线到 3865/0 并记录 bq_standard 两条通道（§12.99）`） | `git log -3 --format=%s` |
+| 分支与远端 | 写作时 `origin/main == 3ed6cda`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 本条 docs 提交**只含 `docs/`** | `git status --porcelain` |
 | 主源码 | 350 个文件 | `find src/main/java -name '*.java' \| wc -l` |
 | 测试源码 | 214 个文件（其中 207 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
@@ -3110,3 +3110,57 @@ bq_standard 有两条与主库形状不同的小通道，此前都没有移植�
 - 反转（真实执行，2 组命中）：拿掉 `ScoreSyncCodec` 的 merge 类型守卫 → 4 条 FAILED；拿掉 Checkbox 的 long 前置守卫 → `intIdFieldIsRejectedWithoutThrowing` FAILED。均已还原复测全绿。
 - 审核（真实执行）：glm-5.4 写六文件；`gemini-4-hydrogen-sonar` **`VERDICT: PASS`**（第一次调用因思考占满 token 返回空正文，提高 `max_tokens` 后正常），非阻断建议包括「`ScoreSyncCodec` 的 `TAG_COMPOUND` 常量未使用」「`fromWire` 可补 null 列表用例」「`NbtUuid.tryReadId` 的潜在同款缺陷」——前两条为清理项，第三条已转独立债务。
 - **未验证**：没有频道注册与调用方（`NetScoreSync`/`NetTaskCheckbox`/`ScoreboardBQ`/`QuestDatabase` 未接线），`TaskCheckbox.setComplete` 与标脏的真实副作用未执行；专服未启动；无画面产出。
+
+### 12.100 夜间串行循环收尾（卡 `t_912e9140`，watchdog 2026-12-04 06:00）
+
+本卡是「单 worker 串行、只做纯 JVM 可验证的非 GUI 逻辑小片」的夜间循环。到点后由新 run 收尾，收尾前重新跑了完整复核链：`git status`、`git log -1 --oneline`、`git rev-list --left-right --count origin/main...HEAD`、`./gradlew --offline clean test` 并解析 `build/test-results/test/*.xml` 求和。
+
+**收尾实测基线**：工作树干净，`origin/main == 本地 HEAD == 3ed6cda`（`0	0`），**3865 tests / 0 failures / 0 errors / 0 skipped**（388 个测试类）。
+
+**覆盖范围**：本卡跨多个 run，累计从 §12.14 的 1476/0 推进到 §12.99 的 3865/0（`b6ceec0..HEAD` 共 177 个提交，其中 75 个 `feat`）。下表是本卡最后一段（§12.69–§12.99，31 片）的索引，逐片细节仍在各自小节：
+
+| 片 | feat | docs | 内容 | tests |
+|---|---|---|---|---|
+| N56 | `0270171` | `652355f` | 队伍踢人编排（权限门、空队伍删除、后续动作旗标） | 3063 → 3084 |
+| N57 | `03da012` | `4c9e5b7` | 队伍操作报文 `party_action` 的 NBT 编解码 | 3084 → 3096 |
+| N58 | `9d4a7e3` | `5310800` | 创建/接受邀请编排与加入时效果旗标 | 3096 → 3103 |
+| N59 | `77d12ca` | `4d58236` | 六个 `ACTION_*` 的服务端分发 | 3103 → 3113 |
+| N60 | `eae0c5a` | `35405a1` | 硬核生命死亡/重生规则 | 3113 → 3133 |
+| N61 | `85e5fa4` | `861fc5e` | 战利品加权抽取 `WeightedSelector` | 3133 → 3147 |
+| N62 | `ff0d6b0` | `e950eab` | 战利品组存储与抽取 | 3147 → 3171 |
+| N63 | `453bdce` | `98912b9` | 额外生命道具使用规则 | 3171 → 3179 |
+| N64 | `589f181` | `41b638d` | 战利品箱元数据分发 | 3179 → 3187 |
+| N65 | `2d9977b` | `c555bbd` | 递归 NBT 字符串替换 | 3187 → 3199 |
+| N66 | `68e9499` | `cdc7d5e` | 奖励物品变量替换 | 3199 → 3207 |
+| N67 | `43ea434` | `f2e42b3` | 奖励变量替换抽公共实现并接入选择奖励 | 3207 → 3210 |
+| N68 | `b7a02b3` | `45b0143` | 提交站手动提交入口 | 3210 → 3214 |
+| N69 | `944e242` | `79b8e01` | 编辑字段统一校验 `EditFieldLimits` | 3214 → 3224 |
+| N70 | `fa69a6c` | `0f5017d` | 提交站状态对象（槽位、容量、NBT） | 3224 → 3260 |
+| N71 | `87c9647` | `7d7d6cd` | 数值 NBT 窄化与饱和语义回归锁 | 3260 → 3282 |
+| N72 | `2b7a238` | `e59af33` | 硬核生命执行层 `HardcoreLifeService` | 3282 → 3298 |
+| N73 | `f2298e0` | `57a397c` | 战利品展示报文 `LootClaimFrame` | 3298 → 3334 |
+| N74 | `5f464a8` | `b9173e9` | `ItemTypeSpec` 改为 NBT 值语义并收敛调用方 | 3334 → 3338 |
+| N75 | `ccd9305` | `a50946c` | 提交站 tick 决策 `SubmitStationPump` | 3338 → 3399 |
+| N76 | `25508f7` | `38cd25a` | `bq_admin lives` 命令纯逻辑 | 3399 → 3439 |
+| N77 | `461505e` | `08a28d8` | 观察站入口链（不消耗检测 + tick 门控） | 3439 → 3477 |
+| N78 | `35bfd7f` | `35aeffc` | 战利品库编辑/导入报文判定与信封 | 3477 → 3510 |
+| N79 | `89bc04d` | `6f187aa` | 任务编辑报文四动作严格编解码 | 3510 → 3556 |
+| N80 | `d0e44ec` | `88c8bdf` | 提交站编辑报文 RESET/SETUP 编解码与判定 | 3556 → 3588 |
+| N81 | `19fce76` | `b84b894` | 设置同步报文信封与非 OP 回弹 | 3588 → 3610 |
+| N82 | `fb72c28` | `4701ff9` | 任务增量同步请求与四个合并策略 | 3610 → 3637 |
+| N83 | `d2fcb69` | `f6e2772` | `party_sync` 请求/回包与三条纯判定 | 3637 → 3693 |
+| N84 | `edeea53` | `42a351b` | `invite_sync` 两形状编解码与应用判定 | 3693 → 3752 |
+| N85 | `403ac8e` | `2fd8417` | `name_sync` 请求/回包与缓存合并判定 | 3752 → 3817 |
+| N86 | `6f18da4` | `3ed6cda` | `score_sync` 回包与 `task_checkbox` 点击线格式 | 3817 → 3865 |
+
+**每片固定流程（全部真实执行）**：GLM 5.4 写稿 → `gemini-4-hydrogen-sonar` 只读审实际 diff 与上游原文（多片出现真实 BLOCK，均已修）→ 至少一次真实反转命中 → 全量 `clean test` XML 四元组 → 中文 Conventional Commit（作者 `postyizhan <185839426@qq.com>`）→ 快进 push → 回读 `0	0` → 本文件与本仓库 `plan.md` 指针同步。写稿网关不可用期间（N63–N72 的部分片、N79 的测试重写）由主 worker 直接编写，已在对应小节注明。
+
+**停点与下一批建议（按优先级）**：
+
+1. **`NbtUuid.tryReadId` 收紧**：MITE 的 `getLong` 对 byte/short/int/float/double 全部抛 `ReportedException`，而 `QuestEditCodec`、`QuestSyncRequestCodec`、`StationEditCodec` 三个既有 codec 直接调它 → 一个 int 型 `questIDHigh` 会让 `decode` 抛异常而不是返回 `empty`。纯 JVM 可修可验，建议先做（§12.99 已记录）。
+2. 剩余两条报文：`bq_standard:reward_choice`（`NetRewardChoice`）与 `betterquesting:notices`（`NetNotices`），只做线格式与判定，仍在夜间范围。
+3. 之后进入**运行时验收段**（本卡硬边界禁止）：通道注册、`PacketSender`/`RewardClaimTarget`/`PartyManager`/`NameCache`/`ScoreboardBQ` 真实接线、专服 smoke、GUI 画面验收。
+
+**整夜未验证清单**：所有新类都没有生产调用方；频道未注册；专服未启动；无画面产出；「行为等价」结论只覆盖纯逻辑层，平台副作用（事件投递、数据库标脏、GUI 刷新）均未执行。GUI/图形验收按卡面规则整夜跳过并逐条注明「已跳过（需画面）」。
+
+**遗留债务索引**：`TaskRetrieval.applyItem` 在非 consume 扫描前不清零（§12.90）；提交站完成 tick 的 `markQuestDirty` 需要 reset 前的 `questID` 快照（§12.88）；`ItemTypeSpec` 值语义是相对 vanilla 的有意偏离（§12.87）；MITE 的 `getCompoundTag` 缺键返回游离 compound，`x.getCompoundTag("k").set…` 不会写回（§12.87）；`LivesCommand` 的 `default` 拼接键与 `ADD` 不夹取是保留的上游怪点（§12.89）。
