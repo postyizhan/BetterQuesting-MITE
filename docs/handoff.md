@@ -22,9 +22,9 @@
 | HEAD 提交信息 | `test(questing): 收紧复制任务进度测试的三处空断言`（其前一个是 `docs: 同步基线到 3063/0 并记录复制任务进度（§12.67）`） | `git log -3 --format=%s` |
 | 分支与远端 | 写作时 `origin/main == b02fca5`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 本条 docs 提交**只含 `docs/`** | `git status --porcelain` |
-| 主源码 | 299 个文件 | `find src/main/java -name '*.java' \| wc -l` |
-| 测试源码 | 183 个文件（其中 176 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
-| 测试基线 | **3084 个测试、0 failure、0 error、0 skipped**，306 个测试类（2026-12-03 13:x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18），`1531 → 1537` 存储层保存重载 +6（§12.19），`1537 → 1559` Location 配置与纯几何 +22（§12.20），`1559 → 1583` Meeting 配置与实体类型匹配 +24（§12.21），`1583 → 1608` 计数任务基类 +25（§12.22），`1608 → 1643` Hunt 计数 +35（§12.23），`1643 → 1647` Hunt 计数边界与空安全 +4（§12.24），`1647 → 1678` NBT 标签匹配工具 +31（§12.25），`1678 → 1771` BlockBreak 任务 +93（§12.26），`1771 → 1831` 物品规格匹配 +60（§12.27），`1831 → 1918` InteractItem 任务 +87（§12.28），`1918 → 2002` InteractEntity 任务 +84（§12.29），`2002 → 2066` Retrieval 任务 +64（§12.30），`2066 → 2114` OptionalRetrieval +48（§12.31），`2114 → 2163` Scoreboard 任务 +49（§12.32），`2163 → 2210` XP 任务 +47（§12.33），`2210 → 2251` 物品与经验奖励 +41（§12.34），`2251 → 2297` 命令与计分板奖励 +46（§12.35），`2297 → 2368` 完成任务与选择奖励 +71（§12.36），`2368 → 2453` Crafting 任务 +85（§12.37），`2453 → 2462` 任务存储层往返锁 +9（§12.38），`2462 → 2470` 奖励存储层往返锁 +8（§12.39），`2470 → 2490` 进度 merge 语义锁 +20（§12.40），`2490 → 2503` canSubmit +13（§12.41），`2503 → 2516` 解锁判定 +13（§12.42），`2516 → 2537` 状态机 +21（§12.43），`2537 → 2553` 状态机分支覆盖 +16（§12.44），`2553 → 2566` 任务逻辑求值 +13（§12.45），`2566 → 2587` BlockBreak/Hunt 事件入口 +21（§12.46），`2587 → 2615` Interact 事件入口 +28（§12.47），`2615 → 2642` 物品流入入口 +27（§12.48），`2642 → 2657` Scoreboard/XP 事件入口 +15（§12.49），`2657 → 2674` Location/Meeting 事件入口 +17（§12.50），`2674 → 2716` 经验曲线 +42（§12.51），`2716 → 2739` tick 轮询分发 +23（§12.52），`2739 → 2759` tick 限流与批量分发 +20（§12.53），`2759 → 2779` 奖励领取接口 +20（§12.54），`2779 → 2810` 四个奖励领取 +31（§12.55），`2810 → 2829` 整单领取 +19（§12.56），`2829 → 2842` 领取帧编解码 +13（§12.57），`2842 → 2860` 领取分发 +18（§12.58），`2860 → 2871` 领取限流 +11（§12.59），`2871 → 2889` 领取服务端入口 +18（§12.60），`2889 → 2911` 自动领奖 +22（§12.61），`2911 → 2952` 队伍邀请簿 +41（§12.62），`2952 → 2963` 队伍权限门槛 +11（§12.63），`2963 → 2988` 队伍共享进度同步 +25（§12.64），`2988 → 3025` 命令路由 +37（§12.65），`3025 → 3047` 编辑版本号 +22（§12.66），`3047 → 3063` 复制任务进度 +16（§12.67），`3063 → 3063` 复制进度测试质量收紧（只改测试，§12.68），`3063 → 3084` 队伍踢人编排 +21（§12.69）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
+| 主源码 | 302 个文件 | `find src/main/java -name '*.java' \| wc -l` |
+| 测试源码 | 184 个文件（其中 177 个含 `@Test`，7 个是 fixture/oracle/recorder 辅助类） | `find src/test/java -name '*.java' \| wc -l` |
+| 测试基线 | **3096 个测试、0 failure、0 error、0 skipped**，307 个测试类（2026-12-03 14:x 在工作区 `./gradlew --offline clean test` 实测；`1500 → 1507` 主题值类型 +7（§12.17），`1507 → 1531` Checkbox 任务纯逻辑 +24（§12.18），`1531 → 1537` 存储层保存重载 +6（§12.19），`1537 → 1559` Location 配置与纯几何 +22（§12.20），`1559 → 1583` Meeting 配置与实体类型匹配 +24（§12.21），`1583 → 1608` 计数任务基类 +25（§12.22），`1608 → 1643` Hunt 计数 +35（§12.23），`1643 → 1647` Hunt 计数边界与空安全 +4（§12.24），`1647 → 1678` NBT 标签匹配工具 +31（§12.25），`1678 → 1771` BlockBreak 任务 +93（§12.26），`1771 → 1831` 物品规格匹配 +60（§12.27），`1831 → 1918` InteractItem 任务 +87（§12.28），`1918 → 2002` InteractEntity 任务 +84（§12.29），`2002 → 2066` Retrieval 任务 +64（§12.30），`2066 → 2114` OptionalRetrieval +48（§12.31），`2114 → 2163` Scoreboard 任务 +49（§12.32），`2163 → 2210` XP 任务 +47（§12.33），`2210 → 2251` 物品与经验奖励 +41（§12.34），`2251 → 2297` 命令与计分板奖励 +46（§12.35），`2297 → 2368` 完成任务与选择奖励 +71（§12.36），`2368 → 2453` Crafting 任务 +85（§12.37），`2453 → 2462` 任务存储层往返锁 +9（§12.38），`2462 → 2470` 奖励存储层往返锁 +8（§12.39），`2470 → 2490` 进度 merge 语义锁 +20（§12.40），`2490 → 2503` canSubmit +13（§12.41），`2503 → 2516` 解锁判定 +13（§12.42），`2516 → 2537` 状态机 +21（§12.43），`2537 → 2553` 状态机分支覆盖 +16（§12.44），`2553 → 2566` 任务逻辑求值 +13（§12.45），`2566 → 2587` BlockBreak/Hunt 事件入口 +21（§12.46），`2587 → 2615` Interact 事件入口 +28（§12.47），`2615 → 2642` 物品流入入口 +27（§12.48），`2642 → 2657` Scoreboard/XP 事件入口 +15（§12.49），`2657 → 2674` Location/Meeting 事件入口 +17（§12.50），`2674 → 2716` 经验曲线 +42（§12.51），`2716 → 2739` tick 轮询分发 +23（§12.52），`2739 → 2759` tick 限流与批量分发 +20（§12.53），`2759 → 2779` 奖励领取接口 +20（§12.54），`2779 → 2810` 四个奖励领取 +31（§12.55），`2810 → 2829` 整单领取 +19（§12.56），`2829 → 2842` 领取帧编解码 +13（§12.57），`2842 → 2860` 领取分发 +18（§12.58），`2860 → 2871` 领取限流 +11（§12.59），`2871 → 2889` 领取服务端入口 +18（§12.60），`2889 → 2911` 自动领奖 +22（§12.61），`2911 → 2952` 队伍邀请簿 +41（§12.62），`2952 → 2963` 队伍权限门槛 +11（§12.63），`2963 → 2988` 队伍共享进度同步 +25（§12.64），`2988 → 3025` 命令路由 +37（§12.65），`3025 → 3047` 编辑版本号 +22（§12.66），`3047 → 3063` 复制任务进度 +16（§12.67），`3063 → 3063` 复制进度测试质量收紧（只改测试，§12.68），`3063 → 3084` 队伍踢人编排 +21（§12.69），`3084 → 3096` 队伍操作报文编解码 +12（§12.70）。此前负载敏感的 `LoginSyncBulkSyncOrchestratorTest:340` 时序断言已在提交 `2ab60bf` 修复（测试缺陷，非产品缺陷；见下方「已修复：会话拆除测试的时序竞态」） | `./gradlew --offline clean test`，XML 求和命令见 §12.13.1 |
 
 
 - Windows 上若无权限创建符号链接，以下三个拒绝路径会自动跳过：`LegacyQuestProgressImporterTest` 的 `preExistingProgressDirectorySymlinkIsRejected`、`preExistingPlayerOutputSymlinkIsRejected`，以及 `QuestLootPersistenceTest` 的 `sourceAndWorldRootLinksPresentAtStartAreRejected`。macOS 与本次 Linux 基线均为 0 skipped；这仍意味着 Windows 上没有这些 symlink/reparse 路径的测试覆盖，只有能建 symlink 的平台上跑才算验证过。
@@ -2457,3 +2457,30 @@ PY
 - 审核（真实执行）：`gemini-4-hydrogen-sonar` 只读审 `PartyRemoval.java` + `PartyRemovalTest.java` 全文与上游 `kickUser`/`getPermission` 原文，**`VERDICT: PASS`**；一条非阻断（javadoc 的 `{@link PartyAccess#levelOf(EnumPartyStatus, boolean)}` 参数类型未 import，只影响 javadoc 生成，不影响编译）按原样保留。
 - **左手残留说明**：这两个文件是上一 run（`09:57` crash）未提交的产物；本轮先核对 diff 与上游逐分支对齐，发现 `assertFullPartyWithPeers` 误调 `assertFullParty`（后者断言恰好 3 名成员，而该用例有 5 名）导致 2 个用例失败，已改成逐条状态断言；产品代码未改。
 - **未验证**：没有调用方（`NetPartyAction` 未移植、通道未注册、`PartyManager.removeID` 与邀请清理未接）；专服未启动；无画面产出。
+
+### 12.70 队伍操作报文的消息与 NBT 编解码（`PartyAction` / `PartyActionMessage` / `PartyActionCodec`）
+
+阶段 7「队伍邀请、加入、退出、踢人、owner 转移」的**网络编解码**第一片。上游 `NetPartyAction` 用一个 NBT payload + 6 个 `ACTION_*` 常量承载全部队伍操作；本片只做「值对象 ↔ NBT payload」的严格转换，不做分发、不碰 `PartyManager`/`PartyInvitations`。
+
+| 动作 | wire code | 负载键 |
+|---|---|---|
+| CREATE | 0 | `action`、`partyID`、`name` |
+| DELETE | 1 | `action`、`partyID` |
+| EDIT | 2 | `action`、`partyID`、`data` |
+| INVITE | 3 | `action`、`partyID`、`username`、`expiry` |
+| ACCEPT_INVITE | 4 | `action`、`partyID` |
+| KICK | 5 | `action`、`partyID`、`username` |
+
+**decode 的 fail-closed 矩阵（全部返回 `Optional.empty()`）**：payload 为 null；`action` 缺失/非数值/不在 0..5；`partyID` 存在但非数值（缺失按上游默认 -1）；CREATE 的 `name` 非字符串或超 64 字符（缺失为 `""`）；INVITE/KICK 的 `username` 缺失、非字符串、空白或超 64 字符（**上游会在 `getString` 后解析失败并打日志，这里直接拒绝，属有意收紧**）；INVITE 的 `expiry` 存在但非数值（缺失为 0，与上游 `getLong` 默认一致）；EDIT 的 `data` 存在但非 compound（缺失为空 compound，返回时深拷贝）。未知多余键**忽略**并在 javadoc 说明由调用方校验自己用到的字段。
+
+**encode 与 decode 的不对称是有意的**：encode 对超长 name/username、空白 INVITE/KICK username 抛 `IllegalArgumentException`（本地构造错误是调用方 bug），decode 对不可信输入一律 `Optional.empty()`。`PartyActionMessage` 不实现 `equals/hashCode`（内嵌可变 NBT），`data()` 返回深拷贝、构造器也拷贝入参，测试用「构造后改原 compound / 改 `data()` 返回值再编码」两条锁住。
+
+**两处上游怪点的处理**：① `PartyActionMessage.create` 的 `partyId` 用 -1（上游 `requestCreate` 根本不发 `partyID`，服务端按 -1 处理；本编解码总是写 `partyID`，用 -1 保持文档不变式）；② `readNumericAsLong` 对非 long 数值标签按 int 投影再拓宽，浮点标签的极值行为与上游 `getLong` 不完全一致——`expiry` 在真实客户端永远是 long，属已知边界（审核记为非阻断）。
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **3096 tests / 0 failures / 0 errors / 0 skipped**，307 个测试类（基线 3084 +12，`PartyActionCodecTest` 12 用例）。
+- 反转（真实执行，1/1 命中）：删掉 `readRequiredUsername` 的 `username.isBlank()` 判断 → `usernameRequiredForInviteAndKick` FAILED（`12 tests completed, 1 failed`），还原后全绿。
+- 审核（真实执行）：opencode/GLM 5.4 写稿（本机 opencode 未安装，改用同一 Agent2API 网关的 glm-5.4）；`gemini-4-hydrogen-sonar` 只读审四个文件全文 + 上游 `NetPartyAction` 原文，**`VERDICT: PASS`**。4 条非阻断里采纳 2 条（CREATE 的 partyId 改 -1、encode 拒绝空白 username 并补测），保留 2 条（浮点 expiry 的 int 投影、`data()` 多一次拷贝——无害）。
+- **编译期踩坑（MITE）**：`NBTTagCompound.copy()` 返回 `NBTBase`，必须显式转 `(NBTTagCompound)`；`new NBTTagInt/NBTTagLong/NBTTagByte/NBTTagShort/NBTTagString(...)` 的单参构造器只设**标签名**，写值必须用双参 `(name, value)` 或 `compound.setInteger/setLong`。
+- **未验证**：没有分发与调用方（`NetPartyAction.onServer` 未移植、通道未注册）、`PartyActionCodec` 未接入任何 packet、专服未启动、无画面产出。
