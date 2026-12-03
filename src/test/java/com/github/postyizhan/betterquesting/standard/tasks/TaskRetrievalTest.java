@@ -1046,4 +1046,55 @@ class TaskRetrievalTest {
             .filter(factory -> id.equals(factory.getRegistryName()))
             .count();
     }
+
+    @Nested
+    class SubmitTest {
+
+        @Test
+        void consumeDisabledNeverTakesAnything() {
+            TaskRetrieval task = singleSpecAmountTask(3);
+            task.consume = false;
+
+            assertEquals(0, task.submitItem(PLAYER_A, STONE, 0, false, false, null, 5));
+            assertArrayEquals(new int[] {0}, task.getUsersProgress(PLAYER_A));
+            assertFalse(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void consumeEnabledDelegatesToTheDetector() {
+            TaskRetrieval task = singleSpecAmountTask(3);
+            task.consume = true;
+
+            assertEquals(2, task.submitItem(PLAYER_A, STONE, 0, false, false, null, 2));
+            assertArrayEquals(new int[] {2}, task.getUsersProgress(PLAYER_A));
+
+            assertEquals(1, task.submitItem(PLAYER_A, STONE, 0, false, false, null, 5));
+            assertArrayEquals(new int[] {3}, task.getUsersProgress(PLAYER_A));
+            assertTrue(task.isComplete(PLAYER_A));
+        }
+
+        @Test
+        void completeTaskConsumesNothingMore() {
+            TaskRetrieval task = singleSpecAmountTask(1);
+            task.consume = true;
+            task.applyItem(PLAYER_A, STONE, 0, false, false, null, 1);
+            assertTrue(task.isComplete(PLAYER_A), "precondition: the task is already complete");
+
+            assertEquals(0, task.submitItem(PLAYER_A, STONE, 0, false, false, null, 10));
+            assertArrayEquals(new int[] {1}, task.getUsersProgress(PLAYER_A));
+        }
+
+        @Test
+        void nullPlayerAndEmptyStackConsumeNothing() {
+            TaskRetrieval task = singleSpecAmountTask(3);
+            task.consume = true;
+
+            assertEquals(0, task.submitItem(null, STONE, 0, false, false, null, 5));
+            assertEquals(0, task.submitItem(PLAYER_A, STONE, 0, false, false, null, 0));
+            assertEquals(0, task.submitItem(PLAYER_A, STONE, 0, false, false, null, -1));
+            assertEquals(0, task.submitItem(PLAYER_A, null, 0, false, false, null, 5));
+            assertEquals(0, task.submitItem(PLAYER_A, "minecraft:dirt", 0, false, false, null, 5));
+            assertArrayEquals(new int[] {0}, task.getUsersProgress(PLAYER_A));
+        }
+    }
 }

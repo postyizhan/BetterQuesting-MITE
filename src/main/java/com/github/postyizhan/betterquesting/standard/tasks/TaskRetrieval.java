@@ -351,6 +351,40 @@ public class TaskRetrieval extends TaskProgressableBase<int[]> {
     }
 
     /**
+     * Manual-submission entry used by the submit station: counts items from a submitted stack,
+     * but only when this task is configured to {@code consume} them.
+     *
+     * <p>Upstream {@code TaskRetrieval.submitItem} (TaskRetrieval.java:231-249) returns the input
+     * stack untouched when {@code consume} is {@code false} or the task is already complete, and
+     * otherwise runs the detector and returns whatever the detector did not take. This method
+     * reduces that to the count the detector took: the caller keeps the leftover
+     * ({@code available - returned}) in the input slot, exactly like the tile entity does.</p>
+     *
+     * <p><b>Divergence:</b> upstream returns the stack object; this port returns the consumed
+     * amount so the caller owns the stack (the repository has no {@code ItemStack} in its task
+     * layer). Upstream also resolves {@code ParticipantInfo} and writes progress for the whole
+     * party; party sharing is out of scope here and stays with the platform event layer, exactly
+     * like {@link #applyItem}. A {@code null} player, a non-positive {@code available} amount,
+     * a {@code null} item id, or an already complete task consumes nothing.</p>
+     *
+     * @param player the submitting player
+     * @param itemId registry name of the submitted item; {@code null} never matches
+     * @param itemMeta item damage of the submitted item
+     * @param itemDamageable whether the <em>target</em> item named by the spec is damageable
+     * @param itemOreDictMatch whether the submitted item matched the spec's ore dictionary entry
+     * @param itemTags NBT of the submitted item, or {@code null} for none
+     * @param available stack size of the submitted items
+     * @return how many items were consumed, between {@code 0} and {@code available}
+     */
+    public int submitItem(UUID player, String itemId, int itemMeta, boolean itemDamageable,
+                          boolean itemOreDictMatch, NBTTagCompound itemTags, int available) {
+        if (!consume) {
+            return 0;
+        }
+        return applyItem(player, itemId, itemMeta, itemDamageable, itemOreDictMatch, itemTags, available);
+    }
+
+    /**
      * Adds items to every open matching counter of {@code progress}, in {@link #requiredItems}
      * order, each counter taking at most {@code amount - progress[i]} and at most what is left of
      * {@code budget}. Mutates {@code progress} in place.
