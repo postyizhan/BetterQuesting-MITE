@@ -3270,4 +3270,24 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 - 现象：`opencode run --model agent2api/gemini-4-hydrogen-sonar` 返回 `Error: Antigravity 上游未接受本次请求`；直连本机 Agent2API 网关 `POST /v1/chat/completions` 返回 HTTP 502 `{"code":"proxy_error","message":"Antigravity 上游未接受本次请求"}`，`gemini-4-carbon` 同样是 502；期间还遇到 `routing_cooldown`（HTTP 429，`reset_at` 到期后仍 502）。
 - 网关自身健康：`/health` = ok，`/v1/models` 正常列出模型；非 antigravity 路由（`glm-5.4`、`deepseek-v4.1-flash-1017`）可正常调用。
 - 处置：§12.103–§12.105 的异源审核改用 `deepseek-v4.1-flash-1017`（与写稿模型 glm-5.4 异源、且未参与写稿），结论均为 `VERDICT: PASS`，替换原因写进了对应提交信息与本节。**没有把「未经审核」写成通过**。
-- 待主人处理：antigravity 账号/会话需要重新授权（或换路由）后，可用 `gemini-4-hydrogen-sonar` 对 `2def62e`、`68a2bc8` 与 §12.105 的 wiring 提交补审（三片均已由 deepseek-v4.1-flash-1017 异源 PASS）。
+- 待主人处理：antigravity 账号/会话需要重新授权（或换路由）后，可用 `gemini-4-hydrogen-sonar` 对 `2def62e`、`68a2bc8`、`e4ff13b` 与 §12.107 的 wiring 提交补审。§12.103–§12.105 由 deepseek-v4.1-flash-1017 异源审过；§12.107 由 deepseek 两轮审核通过（首轮 FAIL 一条 gate 语义，修复后复审判定阻断已解决）。
+
+### 12.107 服务端任务同步接线（`QuestSyncServerWiring`）
+
+把 §12.104 的通道注册和 §12.105 的应答器接进生产启动路径：
+
+| 位置 | 内容 |
+|---|---|
+| `CommonBootstrap.initialize()` | 在 `LoginSyncServerWiring.registerReader()` 之后调用 `QuestSyncServerWiring.registerReader()`，`betterquesting:qreq` 的 C2S reader 不再是空实现 |
+| `QuestSyncServerWiring` | `PRODUCTION` = `QuestSyncResponder(new QuestDatabaseQuestSyncSource(QuestDatabase.INSTANCE, resolveViewer), Network::sendToClient)`；`registerReader()` 异常兜底并记 error |
+| `resolveViewer` | `ServerPlayer.mcServer` → `ServerIdentityContext.current` → `MitePlayerIdentityAdapter` → `PlayerIdentity.id()`；任一步缺失/异常返回 null，由 source 对进度请求 fail-closed |
+| 数据库闸门 | `CommonBootstrap.questDatabaseActiveForSync(server)`：`server == questDatabaseServer && server != questDatabaseFailedServer && lifecycle != null`。任务库加载失败/被隔离/本会话 blocked 的路径都会把前两者置 null，所以闸门只在「确实加载成功」时放行；闸门不可用时一律不回包，避免 `merge=false` 的空回包把客户端本库抹掉 |
+| 异常隔离 | gate 自身抛异常按不可用处理；`responder.receive` 抛 `RuntimeException`/`Error` 时返回 0 并记 error。RIC 直接从 `NetServerHandler.handleCustomPayload` 调 `apply`，异常不能逃出去 |
+
+**测试（真实执行，8 个用例）**：`QuestSyncServerWiringTest` 覆盖 gate 放行时「发送 → 客户端 session 重组应用 → 客户端库出现任务且只带观看者进度」、gate 拒绝时不发送、三个 null 参数、source 抛异常、sender 抛 `Error`、gate 抛异常、身份解析不出时进度请求被拒但配置请求放行，以及 gate 纯逻辑的 6 条真值断言。
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **3956 tests / 0 failures / 0 errors / 0 skipped**（394 个 XML 类文件；3948 + 7 + 1）。写稿方另做过一次反转验证：把 gate 判断取反后恰好 3 个用例失败，恢复后重跑全绿。
+- 审核（真实执行，两轮）：写稿 glm-5.4；`gemini-4-hydrogen-sonar` 仍不可用（本次探测从 502 变成无输出挂起），改用 `deepseek-v4.1-flash-1017` 流式审核。首轮 `VERDICT: FAIL` 一条阻断：gate 只检查 `lifecycle != null`，与「确实加载成功」的 javadoc 语义不符。修复：显式排除 `questDatabaseFailedServer`，并把判断拆成可单测的 `questDatabaseActive(...)` + 6 条真值断言；复审确认「阻断已解决，未引入新阻断」。5 条非阻断里：`Error` 捕获与仓库既有 wiring 一致（有意保留）；「分片中途失败导致客户端半截清库」不成立——客户端只在 assembler 判定整条完成后才 `apply`，半截传输会被超时丢弃。
+- **未验证**：客户端还不发请求、不建会话（下一片 §12.108）；没有真实专服/客户端回环，没有画面；GUI 仍读登录快照，不读 `QuestDatabase`。

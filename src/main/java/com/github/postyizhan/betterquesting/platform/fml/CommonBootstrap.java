@@ -66,6 +66,7 @@ public final class CommonBootstrap {
         initialized = true;
         ProbePackets.register();
         LoginSyncServerWiring.registerReader();
+        QuestSyncServerWiring.registerReader();
         MutationServerWiring.registerReader();
         StandardTaskFactories.register();
         StandardRewardFactories.register();
@@ -194,6 +195,24 @@ public final class CommonBootstrap {
             questDatabaseServer,
             questDatabaseLifecycle,
             QuestLineDatabase.INSTANCE);
+    }
+
+    /**
+     * 任务库是否真的可以为同步服务。{@code questDatabaseServer} 与 {@code questDatabaseLifecycle}
+     * 只在 {@link #loadQuestDatabases} 成功路径上成对赋值；隔离、加载异常与「本会话已 blocked」
+     * 的早退分支都会把前者置 null，所以「server 相等 + lifecycle 非 null + 不是 failed server」
+     * 等价于「本会话确实加载成功」。这里再显式排除 failed 标记，是为了防止未来有人只改一处赋值。
+     */
+    static boolean questDatabaseActiveForSync(Object server) {
+        return questDatabaseActive(
+            server, questDatabaseServer, questDatabaseFailedServer, questDatabaseLifecycle);
+    }
+
+    static boolean questDatabaseActive(
+        Object server, Object activeServer, Object failedServer, Object lifecycle
+    ) {
+        return server != null && server == activeServer && server != failedServer
+            && lifecycle != null;
     }
 
     static Optional<LoginQuestSnapshot> captureLoginQuestSnapshot(
