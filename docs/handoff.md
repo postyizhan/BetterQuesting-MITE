@@ -3525,3 +3525,24 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 - 服务端成功路径没有日志（设计如此：失败才 warn/error），「有去有回」由客户端的两行日志 + 服务端登录行共同证明。
 - `EvidenceClient` 是本次取证用的离线用户名，它作为一条真实缓存记录留在 Mac 的 dev 世界里；`NameCache.json` 没有回滚。取证结束后已 `launchctl unload` 两个 LaunchAgent、结束 runServer/runClient 进程，`lsof :25565` 无监听。
 - 未覆盖：玩家改名后的增量刷新、`DatabaseEvent.Update(NAMES)` 通知、`registerReader()` 的重复注册/失败路径（本 run 只跑了成功路径）。
+
+### 12.117 平台能力静态探针：阶段 6/8 需要的钩子与容器 API 在 MITE 里都存在（2026-12-05 06:5x）
+
+监督者用 `javap` / `unzip -l` 对 MITE 映射 jar（`run/.fml/remappedJars/minecraft-merged-…-3.4.2.jar`，1868 个 named class）做的**静态**探针。目的：把「阶段 6 事件桥、阶段 8 容器」这两个未知从「不知道有没有」变成「知道在哪、叫什么」。**这是编译期证据，不是运行时证据。**
+
+**阶段 6 需要的三个事件钩子（全部存在）：**
+
+| 需要的语义 | MITE 实际 API | 备注 |
+|---|---|---|
+| 方块破坏 | `ItemInWorldManager.tryHarvestBlock(int, int, int)` | 另有 `onBlockClicked(int, int, int, EnumFace)` 可拿点击事件 |
+| 物品/方块交互 | `ItemInWorldManager.XactivateBlockOrUseItem(EntityPlayer, World, ItemStack, int, int, int, EnumFace, float, float, float)` | 注意方法名带 `X` 前缀，是 MITE 自己的签名，不是 vanilla 的 `activateBlockOrUseItem` |
+| 经验变化 | `EntityPlayer.addExperience(int)` / `addExperience(int, boolean)` | 还有 `getExperienceLevel(int)` |
+| 合成产出 | `SlotCrafting`（`crafting_result` 字段 + `onCrafting` 族）、`InventoryCrafting`、`CraftingManager` | 与 vanilla 1.6.4 同构 |
+
+**RIC/FishModLoader 没有游戏玩法事件。** `net.xiaoyu233.fml.reload.event` 里只有注册/重载类事件：`BlockRegistryEvent`、`ItemRegistryEvent`、`EntityRegisterEvent`、`CommandRegisterEvent`、`PacketRegisterEvent`、`RecipeRegistryEvent`、`PlayerLoggedInEvent`、`HandleChatCommandEvent`、`LanguageResourceReloadEvent` 等。**没有 BlockBreak/Interact/Craft/XP 事件**——所以阶段 6 的事件桥只能走 mixin 挂上表里的方法，不能等平台事件。
+
+**阶段 8 需要的容器/方块实体 API（全部存在）：** `TileEntity` 及 `TileEntityChest` / `TileEntityAnvil` / `TileEntityDispenser` / `TileEntityDropper` / `TileEntityBrewingStand` / `TileEntityBeacon` / `TileEntityCommandBlock` …；容器侧有 `Container`、`ContainerChest`、`ContainerHopper`、`ContainerDispenser`、`ContainerWorkbench`、`ContainerRepair`，槽位有 `Slot` / `SlotCrafting` / `SlotArmor` 等，还有 `IInventory` 与 **`ISidedInventory`**。也就是说 MITE 保留了 1.6.4 的容器体系，`ContainerBridge` 不需要发明新接口。
+
+**结论与下一步**：阶段 6/8 的阻塞是「接线工作量」，不是「平台缺能力」。建议顺序不变（奖励领取端到端 → ContainerBridge + 提交站 → 事件桥），但每片都要带运行时证据。
+
+**仍未验证（本探针不覆盖）**：这些方法在真实游戏循环里的调用时机与参数语义（尤其 `XactivateBlockOrUseItem` 与 MITE 自定义方块交互的配合）、`ISidedInventory` 在 MITE 方块上的真实实现、漏斗/区块卸载时的容器行为。需要一次运行时探针（mixin 打点 + 真实操作）。
