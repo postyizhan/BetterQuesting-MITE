@@ -3291,3 +3291,25 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 - 测试（真实执行）：`./gradlew --offline clean test` = **3956 tests / 0 failures / 0 errors / 0 skipped**（394 个 XML 类文件；3948 + 7 + 1）。写稿方另做过一次反转验证：把 gate 判断取反后恰好 3 个用例失败，恢复后重跑全绿。
 - 审核（真实执行，两轮）：写稿 glm-5.4；`gemini-4-hydrogen-sonar` 仍不可用（本次探测从 502 变成无输出挂起），改用 `deepseek-v4.1-flash-1017` 流式审核。首轮 `VERDICT: FAIL` 一条阻断：gate 只检查 `lifecycle != null`，与「确实加载成功」的 javadoc 语义不符。修复：显式排除 `questDatabaseFailedServer`，并把判断拆成可单测的 `questDatabaseActive(...)` + 6 条真值断言；复审确认「阻断已解决，未引入新阻断」。5 条非阻断里：`Error` 捕获与仓库既有 wiring 一致（有意保留）；「分片中途失败导致客户端半截清库」不成立——客户端只在 assembler 判定整条完成后才 `apply`，半截传输会被超时丢弃。
 - **未验证**：客户端还不发请求、不建会话（下一片 §12.108）；没有真实专服/客户端回环，没有画面；GUI 仍读登录快照，不读 `QuestDatabase`。
+
+### 12.108 客户端任务同步接线（`QuestSyncClientWiring`）
+
+把 S2C 侧接进客户端启动路径，让「登录 → 发请求 → 收分片 → 应用」在真实客户端成立：
+
+| 位置 | 内容 |
+|---|---|
+| `BetterQuestingClientMod.onInitializeClient()` | 先调用 `QuestSyncClientWiring.registerReader()`；reader 与 tick handler 在这里注册，早于任何登录 |
+| `QuestSyncClientWiring` | 登录时（mixin 的 `handleLogin` RETURN）关旧会话、建 `QuestSyncClientSession`、发一条 `QuestSyncRequest(true, true, List.of())` 全库请求；收到分片交给 session；每 20 tick `expireIdle()` |
+| `NetClientHandlerLoginSyncMixin` | 在既有 login/terminate 注入点各加一行，调用 `onLogin` / `onTerminal`（注入点与方法签名未动） |
+| 单人模式 | **不建会话、不发请求**：客户端与内置服共用 `QuestDatabase.INSTANCE`，`merge=false` 全量回包会先 `clear()`，把服务端权威进度（含其他玩家）抹掉。这是相对上游 `NetBulkSync` 的收紧 |
+| 会话拆除 | 请求编码失败时关闭刚建的会话；`apply` 抛异常时也关闭会话，避免后续分片落在半应用状态上继续写 |
+| 注册兜底 | reader 与 tick handler **各自** try/catch。tick handler 不再放静态块——静态块抛异常会变成 `ExceptionInInitializerError`，方法内 try/catch 拦不住（审核抓出的阻断） |
+
+**测试（真实执行，8 个用例）**：`QuestSyncClientWiringTest` 覆盖「专用服登录恰好发一条全库请求」「单人发 0 条且不建会话」「服务端 responder 产生的分片被应用进客户端独立库」「`onTerminal` 后分片被忽略且不抛」「重复登录关闭旧会话并重建（旧会话后续分片被拒）」「tick 每 20 次才 expire 一次」「sender 抛异常不留会话」「apply 抛异常不逃出且会话被关闭」。
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **3964 tests / 0 failures / 0 errors / 0 skipped**（395 个 XML 类文件；3956 + 8）。
+- 审核（真实执行，两轮）：写稿 glm-5.4；`gemini-4-hydrogen-sonar` 仍不可用，改用 `deepseek-v4.1-flash-1017` 流式审核。首轮 `VERDICT: FAIL` 一条阻断：`registerReader()` 的 try/catch 覆盖不到静态初始化块。修复后补审 `VERDICT: PASS`；非阻断的「请求编码失败关闭会话」「apply 异常关闭会话」已采纳。
+- 写稿方另做过反转验证：去掉 `close()` 后用例 4/5 失败，去掉 tick 节流后用例 6 失败，翻转单人判断后用例 2 失败；每处恢复后复测全绿。
+- **未验证**：`registerReader()` 本身没有单测（它触碰 ManyLib `TickHandler` 静态初始化，在 JVM 单测里注册会污染全局 handler；真实调用路径留给运行时取证）；没有真实专服 + 客户端回环，没有画面；GUI 仍读登录快照，不读 `QuestDatabase`。

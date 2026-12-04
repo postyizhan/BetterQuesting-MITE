@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml.mixin.client;
 
 import com.github.postyizhan.betterquesting.platform.fml.client.LoginSyncClientWiring;
+import com.github.postyizhan.betterquesting.platform.fml.client.QuestSyncClientWiring;
 import net.minecraft.NetClientHandler;
 import net.minecraft.Packet;
 import net.minecraft.Packet1Login;
@@ -17,6 +18,7 @@ public abstract class NetClientHandlerLoginSyncMixin {
         at = @At("RETURN"))
     private void betterquesting$onLogin(Packet1Login packet, CallbackInfo ci) {
         LoginSyncClientWiring.onLogin((NetClientHandler) (Object) this);
+        QuestSyncClientWiring.onLogin((NetClientHandler) (Object) this);
     }
 
     @Inject(
@@ -56,5 +58,6 @@ public abstract class NetClientHandlerLoginSyncMixin {
 
     private void terminate() {
         LoginSyncClientWiring.onTerminal((NetClientHandler) (Object) this);
+        QuestSyncClientWiring.onTerminal((NetClientHandler) (Object) this);
     }
 }
