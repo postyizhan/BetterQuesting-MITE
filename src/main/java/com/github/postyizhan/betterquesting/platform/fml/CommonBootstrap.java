@@ -67,6 +67,7 @@ public final class CommonBootstrap {
         ProbePackets.register();
         LoginSyncServerWiring.registerReader();
         QuestSyncServerWiring.registerReader();
+        NameSyncServerWiring.registerReader();
         MutationServerWiring.registerReader();
         StandardTaskFactories.register();
         StandardRewardFactories.register();

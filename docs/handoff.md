@@ -3406,3 +3406,35 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 - 没有运行时观察：本片只有单测，没在 Mac 或容器里跑真实客户端/专服。
 - 名称同步的触发时机（登录请求 / 玩家改名后刷新）与事件通知（`DatabaseEvent.Update(NAMES)` 等价物）未接。
 - 奖励领取 claim 的端到端（幂等 + operation ID 去重）未开始。
+
+### 12.113 `name_sync` 服务端生产接线（`NameSyncServerWiring`，2026-12-05 05:1x–05:3x）
+
+**做了什么。** 把 §12.112 的 `nreq` 频道真正挂上生产启动路径：
+
+- 新增 `platform/fml/NameSyncServerWiring`：`registerReader()` 把 `NameSyncTransportPackets.registerServer` 指向 `receiveFromRic`；生产实例放在嵌套 `Production` 持有类里**惰性**构造（`NameCacheNameSyncSource(NameCache.INSTANCE)` + `Network.sendToClient`），所以构造失败也发生在 `receiveFromRic` 的 try/catch 之内，而不是变成类初始化期的 `ExceptionInInitializerError` 把类毒化。
+- `CommonBootstrap.initialize()` 在 `QuestSyncServerWiring.registerReader();` 之后加一行 `NameSyncServerWiring.registerReader();`，其余未动。
+- `receive` 对 null 参数返回 0，`responder` 抛 `RuntimeException | Error` 时记 error 并返回 0；不解析身份、不做权限判断（名称缓存对所有玩家公开，与上游 `NetNameSync` 一致）。
+
+**证据等级：单测（接线 + 通道注册路径），无运行时观察。** `./gradlew --offline clean test` = **3990 / 0 / 0 / 0**（398 个 XML，2026-12-05T05:32Z；比上一片 3986 多 4）。`NameSyncServerWiringTest` 4 个用例：正常请求把 responder 产生的每个包都交给 sender、null 收件人或 null 请求不发包、source 抛异常被吞且不发包、sender 在第一个包就抛异常时不逃出。
+
+**审核（真实执行，两轮）。** `gemini-4-hydrogen-sonar` / `gemini-4-carbon` / `gemini-4-neon` / `gemini-3-flash` 全部 Antigravity `proxy_error`，`deepseek-v4-flash` / `qwen3.7-max` 全部 `lobsterai_upstream 40302`；改用 `kimi-k3` 流式只读审核。首轮 **VERDICT: FAIL** 三条：① 静态 `PRODUCTION` 在 `registerReader()` 的 try/catch 之前初始化，异常会毒化类 ← 已改为惰性持有类；② 断言 `instanceof` 模式匹配不可用 ← **不采纳**：本仓库是 Java 17，`QuestSyncServerWiring` 生产代码早已使用同一写法且编译通过；③ 双重注册用例污染全局 `PacketReader` 注册表 ← 已删除该用例。补审 **VERDICT: PASS / 无阻断**。
+
+**未做。**
+
+- **客户端侧没有接线**：`nname` 频道在客户端仍未注册，客户端也从不发 `nreq` 请求。本片只是「服务端听得到并会回包」，端到端链路在运行时仍不成立。
+- `registerReader()` 本身仍无单测（触碰全局注册表，保留给运行时取证）。
+- 名称同步的触发时机（登录后请求、玩家改名刷新）与 `DatabaseEvent.Update(NAMES)` 等价的通知未接；奖励 claim 未开始。
+
+### 12.114 结论：单人/集成服务器不补任务同步填充路径（2026-12-05 05:3x）
+
+监督复核要求对「单人世界客户端库永远为空」给出二选一结论。**结论：不补填充路径，改为明确记录限制并调整阶段 5 验收措辞。**
+
+**依据（代码与既有记录，不是推断）：**
+
+1. `QuestSyncClientWiring.login()` 在 `integratedServer.integratedServerRunning()` 时直接返回，这是 §12.108 明确写下的**有意行为**，不是遗漏：单人下客户端与内置服共用同一个 `QuestDatabase.INSTANCE`，而 `merge=false` 的全库回包会先 `clear()`，等于用服务端权威库（含其他玩家进度）去覆盖同一份内存库，只会搬起石头砸自己的脚。
+2. 该行为已有可证伪单测：`QuestSyncClientWiringTest.integratedServerLoginSendsNothingAndBuildsNoSession`；把判断翻转，这个用例就会失败（§12.108 记录过反向验证）。
+3. 单人里面板显示 `No quests` 的真正原因不在同步链路：GUI 读的是**登录快照/文本导出**，不直接读 `QuestDatabase`（§12.111 的边界记录）。所以即使补一条「本地填充」，只要 GUI 仍走快照路径，面板也不会变。
+
+**因此阶段 5 的验收措辞应为：**「服务端状态变化能刷新客户端任务状态」限**专服 + 远程客户端**（§12.111 已用真实专服 + 真实客户端证明 quest_sync 链路成立）；单人世界的 GUI 快照刷新是**另一条独立的待办**，不在任务同步链路的范围内。
+
+**仍未做的单人相关工作：** GUI 快照路径（`LoginNameSnapshot` 同类机制）如何刷新任务列表，尚未调查；这条要单独立项，不在本卡范围。
