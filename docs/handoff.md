@@ -3472,3 +3472,56 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 - `DatabaseEvent.Update(NAMES)` 等价的通知未接：应用后不会主动刷新 GUI，等 GUI 下次读缓存才可见（§12.112 已记录）。
 - 玩家改名后的增量刷新未接：本片只有登录时的一次全量请求。
 - 没有真实运行时观察前，不能声称端到端在运行时成立。
+
+### 12.116 运行时观察：`name_sync` 在真实专服 + 真实客户端跑通（2026-12-05 05:43–05:47）
+
+§12.115 缺的那条运行时证据，在提交 `d235cbf` 上拿到了。**本 run 只做源码同步、启动、读日志与文件前后对比；客户端运行由 LaunchAgent 在 Mac 的 Aqua 会话里调起。**
+
+**构建源核对。** Mac 副本没有 `.git`，用 `git archive d235cbf | ssh m 'tar -x -C ~/code/BetterQuesting-MITE'` 同步；同步后 `NameSyncClientWiring.java` 两端 sha256 都是 `5776ed69b886815017914936c5bd2fb40ed29a2de926a63a12640b13b6eda3b6`，与提交内容一致。Mac 侧 `./gradlew --offline classes` BUILD SUCCESSFUL（arm64 Zulu 17.0.21.1）。
+
+**环境。** macOS 27.2.1 / arm64 宿主。专服用 arm64 Zulu 17（`/Library/Java/JavaVirtualMachines/zulu-17.jdk`）；客户端用 x86_64 Zulu 17.0.20.1，经 `launchctl load` 的 LaunchAgent 在 `session=Aqua` 里启动（与 §12.111 同法）。专服世界沿用 §12.111 的 `run/world`：`QuestDatabase.json` 3 个任务，`NameCache.json` 运行前只有 1 条 `Player816`（sha256 `a6360c893ff53a6d3ea7c2add1a0b1ec62ae8904ac8ff661babb5cdc739600ad`）。
+
+**运行方式。**
+
+- 专服：LaunchAgent `com.postyizhan.nsserver` → `./gradlew --offline --console=plain runServer`，日志 `~/bq/namesync-server.log`。05:43:24 `Done (0.394s)!`、`Loaded BetterQuesting QuestDatabase.json`、`Loaded BetterQuesting NameCache.json`，`lsof` 显示 `java` 在 `*:25565 (LISTEN)`。
+- 客户端：LaunchAgent `com.postyizhan.nsclient` → `./gradlew --offline --console=plain runClient --args="--server 127.0.0.1 --port 25565 --username EvidenceClient"`，`JAVA_TOOL_OPTIONS=-Dbq.debug.namesync=1`，日志 `~/bq/namesync-client.log`。用新用户名是为了让专服在登录时新增一条名称，否则两边计数相同、看不出变化。
+
+**客户端日志（逐行原文，`~/bq/namesync-client.log`）。**
+
+```
+[05:44:29] [main/INFO] (STDOUT) Setting user: EvidenceClient
+[05:44:31] [Minecraft main thread/INFO] (STDOUT) Connecting to 127.0.0.1, 25565
+[05:44:32] [Minecraft main thread/INFO] (betterquesting) BetterQuesting namesync: sent login request (everything)
+[05:44:32] [Minecraft main thread/INFO] (betterquesting) BetterQuesting namesync: received fragment 0/1 (transferId=1, totalLength=174 bytes)
+[05:44:32] [Minecraft main thread/INFO] (betterquesting) BetterQuesting namesync: applied; the client name cache now holds 2 names
+```
+
+**服务端侧（`~/bq/namesync-server.log`）。**
+
+```
+[05:44:31] [Server thread/INFO] (STDOUT) EvidenceClient[/127.0.0.1:59042] logged in with entity id 46 at (-140.5, 69.0, 90.5)
+[05:44:33] [Server thread/INFO] (STDOUT) EvidenceClient sent a master hash that validated
+```
+
+**NameCache 前后对比（专服世界文件）。** 运行前 1 条（`Player816`），运行后 2 条（新增 `EvidenceClient`，uuid `99343679-d4d7-54ea-b4db-14b6078bbb9f`）。`diff NameCache.before.json run/world/betterquesting/NameCache.json` 的原文：
+
+```diff
+7a8,12
+> 			"name:8": "EvidenceClient",
+> 			"uuid:8": "99343679-d4d7-54ea-b4db-14b6078bbb9f"
+> 		},
+> 		"1:10": {
+> 			"isOP:1": 0,
+```
+
+客户端日志里**没有** `Loaded BetterQuesting NameCache.json` —— 这份文件只在服务端 `loadNameCache(MinecraftServer)` 里加载，客户端启动时不读它，所以客户端 `NameCache` 是从 0 条开始的，应用后是 2 条；专服文件也在登录时从 1 条变成 2 条，两边一致。
+
+**证据等级：真实运行时观察（跨进程日志 + 磁盘文件前后对比）。** 原始日志与前后文件已复制到 `docs/evidence/namesync-2026-12-05/`（含 sha256 与关键行摘录）。可证明：真实专服 → 真实客户端登录 → 客户端发出一条全量 `nreq` → 服务端回包（1 片 174 字节）→ 客户端重组解码并应用 → 客户端 `NameCache` 从空变成 2 条（`EvidenceClient` + `Player816`），专服侧也确实记录并持久化了这两条。
+
+**边界（不要过度解读）。**
+
+- 回包只有**一片**（2 条名称，174 字节）；多片、乱序、超时仍只有 `NameSyncLinkTest` / `NameSyncClientWiringTest` 的单测覆盖。
+- 没有 GUI 截图：名称进入 `NameCache` 后没有 `DatabaseEvent.Update(NAMES)` 等价通知，界面不会自动刷新，本片也没有名称显示面板；证据是日志与文件，不是界面。
+- 服务端成功路径没有日志（设计如此：失败才 warn/error），「有去有回」由客户端的两行日志 + 服务端登录行共同证明。
+- `EvidenceClient` 是本次取证用的离线用户名，它作为一条真实缓存记录留在 Mac 的 dev 世界里；`NameCache.json` 没有回滚。取证结束后已 `launchctl unload` 两个 LaunchAgent、结束 runServer/runClient 进程，`lsof :25565` 无监听。
+- 未覆盖：玩家改名后的增量刷新、`DatabaseEvent.Update(NAMES)` 通知、`registerReader()` 的重复注册/失败路径（本 run 只跑了成功路径）。

@@ -1,0 +1,17 @@
+{
+	"build:8": "1.0.0",
+	"format:8": "3.1.0",
+	"mitePortFormat:8": "1",
+	"nameCache:9": {
+		"0:10": {
+			"isOP:1": 0,
+			"name:8": "EvidenceClient",
+			"uuid:8": "99343679-d4d7-54ea-b4db-14b6078bbb9f"
+		},
+		"1:10": {
+			"isOP:1": 0,
+			"name:8": "Player816",
+			"uuid:8": "f01a4423-aa5a-5945-8228-a7e16cc1be12"
+		}
+	}
+}
