@@ -3176,3 +3176,26 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 **处置**：worker 身份被限定在自己的卡上（`kanban_complete` 对其它卡返回 `worker is scoped to task t_912e9140; refusing to mutate`），所以状态变更与归档只能由主人执行。worker 能做的部分已做：四张卡各留一条 **verify-only 指令评论**——只在被派发时核对文件与 XML 四元组、用实测证据 `kanban_complete` 自己的卡，**不开新片、不写业务代码、不 push**。
 
 **给主人的后续动作**：把 `t_900c737e`、`t_c3fde726`、`t_c275eeeb`、`t_d7d14b6f` 归档（或直接完成）；若希望继续推进纯逻辑段，按 §12.100 的下一批建议**重新开一张串行卡**（先做 `NbtUuid.tryReadId` 收紧，再接 `reward_choice`/`notices` 两条报文），不要沿用这四张过期卡面（它们的基线数字停留在 1507–3103，已全部作废）。
+
+### 12.102 macOS 运行时自动化取证（2026-12-04 晚间，未改 `src/`）
+
+**目标**：把「在世界里按 B 打开任务列表」从人工按键变成可重复执行的自动化，给阶段 5 补上机器可复现的运行时证据。
+
+**三条结论**（按可行性排序）：
+
+1. **专服冒烟可行**。MacBook（arm64，macOS 27.2.1，Zulu 17）上 `./gradlew runServer` 通过：世界生成 `Done (1.247s)!`，BetterQuesting 打印 `Dedicated/integrated server start probe observed` 并加载 `QuestDatabase.json`/`QuestingParties.json`/`QuestSettings.json`/`LifeDatabase.json`，进度目录缺失时按空进度兜底。说明服务端生命周期 mixin 与任务库加载在真实专服上成立。
+2. **无头容器不可行**。Docker `--platform linux/amd64` + Xvfb + llvmpipe 下，`Minecraft.launchIntegratedServer` 会真的把服务端起起来（世界生成、区块落盘、实体 tick 都在跑），但客户端始终停在 `GuiMainMenu`，`theWorld` 恒为 null——该方法是「在调用线程自旋等 `serverIsInRunLoop()`、再建 NetClientHandler、再 displayGuiScreen」的阻塞流程，无头软件 GL 下走不完。**容器因此只用于渲染取证**（§12.6 那条路径仍然有效）。
+3. **真实图形会话可行**。macOS Aqua 会话里由 LaunchAgent（`/bin/bash` + 脚本，日志打印 `session=Aqua`）或 Terminal 启动客户端，用 **x86_64 JDK 17（Rosetta）** 跑（LWJGL 2.9.0 的 macOS 原生库只有 x86_64），`autoWorld` 能正常挂上世界（`world=true`）。按键不走合成 X 事件，而走 ManyLib 自己的分发 `((InputEventHandler) InputEventHandler.getKeybindManager()).onKeyInput(48, 0, 1, -1)`：**`modifiers` 必须是 -1**，传 0 时 `handled=false`（实测 6 组参数，唯一成功组合见下）。返回 `handled=true` 且 `screen=com.github.postyizhan.betterquesting.platform.fml.client.MiteCanvasScreen`。
+
+**证据（2026-12-04 22:24，MacBook 硬件 GL，无人工按键）**：
+
+- `run/screenshots/2026-12-04_22.24.04.png`（按 B 前）：平坦世界 + HUD + 快捷栏，60 KB 级。
+- `run/screenshots/2026-12-04_22.24.05.png`（按 B 后）：同场景，屏幕中央出现「Quest Lines」面板，深灰半透明背景，内容一行 `No quests`；底部有 `Saved screenshot as 2026-12-04_22.24.04.png` 提示。
+- 日志：`[bq-evidence] pressB try key=48 scan=0 action=1 mods=-1 handled=true screen=...MiteCanvasScreen`。
+- 证据等级：**真实单帧平台渲染**（硬件 GL，游戏自身截图通道），与 §12.6 的容器软件 GL 单帧证据互补；仍不是「真实键盘事件」，按键是 ManyLib 分发入口的等价调用。
+
+**已知限制**：这套启动方式下 LWJGL 窗口不上屏（桌面截图里只有其他 App），但渲染、音效、输入分发、游戏内截图全部正常，因此**取证不需要窗口可见**；`-XstartOnFirstThread` 实测会让客户端直接退出，暂不采用。
+
+**仓库影响**：主线一行未改。取证 mixin、`-Dbq.evidence.*` 开关只在 `/tmp` 副本；Mac 侧产物在 `~/bq/`、`~/Applications/BQClient.app`、LaunchAgent `com.postyizhan.bqclient`/`com.postyizhan.bqprobe`（均已卸载）。测试基线仍为 **3865 / 0 / 0 / 0**（`build/test-results` 时间 2026-12-03T23:28:42Z）。
+
+**下一步**：把这套 harness 作为阶段 4（C2S handler）与阶段 7（通道注册）的默认验收手段——先在 Mac 上跑到 `screen` 变化/日志断言，再回填 handoff。
