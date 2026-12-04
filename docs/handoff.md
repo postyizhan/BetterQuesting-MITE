@@ -3313,3 +3313,13 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 - 审核（真实执行，两轮）：写稿 glm-5.4；`gemini-4-hydrogen-sonar` 仍不可用，改用 `deepseek-v4.1-flash-1017` 流式审核。首轮 `VERDICT: FAIL` 一条阻断：`registerReader()` 的 try/catch 覆盖不到静态初始化块。修复后补审 `VERDICT: PASS`；非阻断的「请求编码失败关闭会话」「apply 异常关闭会话」已采纳。
 - 写稿方另做过反转验证：去掉 `close()` 后用例 4/5 失败，去掉 tick 节流后用例 6 失败，翻转单人判断后用例 2 失败；每处恢复后复测全绿。
 - **未验证**：`registerReader()` 本身没有单测（它触碰 ManyLib `TickHandler` 静态初始化，在 JVM 单测里注册会污染全局 handler；真实调用路径留给运行时取证）；没有真实专服 + 客户端回环，没有画面；GUI 仍读登录快照，不读 `QuestDatabase`。
+
+### 12.109 运行时观察尝试（2026-12-05 02:15–02:25，未取得链路日志）
+
+按技能 `bqmite-mite-runtime-testing` 在 MacBook 上做了真实运行时尝试，结论是**只有服务端启动级证据，没有拿到客户端链路日志**：
+
+- 已做：`git archive` 源码同步到 Mac 的 `~/code/BetterQuesting-MITE`；`./gradlew --offline classes` 成功；把 `typical-quest-database.json`（3 个任务）放进 `run/world/betterquesting/QuestDatabase.json`（原空库备份到 `/tmp/QuestDatabase.empty.json.bak`）；`run/server.properties` 改 `online-mode=false`；以 arm64 JDK17 后台 `./gradlew --offline runServer`。
+- 服务端实测日志（进程启动级）：`Dedicated/integrated server start probe observed`、`Loaded BetterQuesting QuestDatabase.json`、`Done (0.455s)!`，说明新代码在真实专服里完成启动与任务库加载；这**不能**证明 quest_sync 收发。
+- 客户端：在 `/tmp` 侧写了 evidence-only mixin（`GuiMainMenuAutoConnectMixin`，主菜单绘制 60 帧后 `GuiConnecting` 到 `127.0.0.1:25565`），只复制到 Mac 的构建副本，未回主线。用 LaunchAgent（`session=Aqua`）+ x86_64 JDK17 启动 `runClient`；客户端日志停在 `Writing reference files... [ok]`（02:18:42）后不再增长，`BQ-EVIDENCE` 与 `quest sync applied` 均未出现，主菜单的 `drawScreen` 没有跑到第 60 帧。
+- 处置：已 `launchctl unload` 并结束 client/server 进程；没有伪造截图或把「进程启动」写成「链路跑通」。
+- 下一步（留给后续 run）：用 `jstack` 看客户端主线程卡点（怀疑主菜单渲染/资源加载在 Aqua 会话里停住），或改用容器内 x86 客户端连专服；拿到 `BetterQuesting quest sync applied; ... holds N quests` 才算端到端运行时证据。
