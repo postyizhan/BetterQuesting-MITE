@@ -94,7 +94,7 @@ class QuestSyncClientWiringTest {
 
         QuestSyncClientWiring wiring = new QuestSyncClientWiring(
             clientDb, () -> false, System::nanoTime, packet -> { },
-            (database, integratedServer, nanoClock) -> {
+            (database, integratedServer, nanoClock, onAssembled) -> {
                 QuestSyncClientSession session =
                     new QuestSyncClientSession(database, integratedServer, nanoClock);
                 created.add(session);
@@ -135,7 +135,7 @@ class QuestSyncClientWiringTest {
         List<QuestSyncClientSession> created = new ArrayList<>();
         QuestSyncClientWiring wiring = new QuestSyncClientWiring(
             clientDb, () -> false, () -> clock[0], sent::add,
-            (database, integratedServer, nanoClock) -> {
+            (database, integratedServer, nanoClock, onAssembled) -> {
                 QuestSyncClientSession session =
                     new QuestSyncClientSession(database, integratedServer, nanoClock);
                 created.add(session);
@@ -246,6 +246,30 @@ class QuestSyncClientWiringTest {
         wiring.login();
 
         assertDoesNotThrow(() -> wiring.receive(null, serverFragment("From server")));
+    }
+
+    /**
+     * 9. 调试日志的四个观测点按顺序各记一行。fixture 是单任务回包，只有一片，
+     * 所以 received 行恰好一条；若换成多片回包，received 行数按分片数计。
+     */
+    @Test
+    void debugLogRecordsTheFourObservationPointsInOrder() {
+        QuestDatabase clientDb = new QuestDatabase();
+        List<Packet> sent = new ArrayList<>();
+        List<String> logs = new ArrayList<>();
+        QuestSyncClientWiring wiring = new QuestSyncClientWiring(
+            clientDb, () -> false, System::nanoTime, sent::add, QuestSyncClientSession::new, logs::add);
+
+        wiring.login();
+        wiring.receive(null, serverFragment("From server"));
+
+        assertEquals(4, logs.size());
+        assertTrue(logs.get(0).contains("sent login request"), logs.get(0));
+        assertTrue(logs.get(1).contains("received fragment"), logs.get(1));
+        assertTrue(logs.get(2).contains("assembled payload"), logs.get(2));
+        assertTrue(logs.get(2).contains("entries"), logs.get(2));
+        assertTrue(logs.get(3).contains("applied"), logs.get(3));
+        assertTrue(logs.get(3).contains("holds 1"), logs.get(3));
     }
 
     /** 单任务回包只有一片，直接取出。 */

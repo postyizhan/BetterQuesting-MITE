@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.platform.fml.client;
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncClientSession;
+import com.github.postyizhan.betterquesting.network.questsync.QuestSyncPayload;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncRequest;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncTransportPackets;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
@@ -10,6 +11,7 @@ import fi.dy.masa.malilib.event.TickHandler;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import moddedmite.rustedironcore.network.Network;
 import moddedmite.rustedironcore.network.Packet;
@@ -31,6 +33,14 @@ import net.minecraft.NetClientHandler;
  * 单人模式下客户端与内置服务端共用同一个 {@code QuestDatabase.INSTANCE}，把这份回包
  * 应用进去等于清掉服务端的权威进度、再按「只带观看者进度」的回包重建，其他玩家的
  * 完成记录会丢失。因此内置服务器在运行时本接线直接跳过。</p>
+ *
+ * <p><b>调试日志（默认关闭）。</b>系统属性 {@code -Dbq.debug.questsync=1}（或 {@code =true}）
+ * 开启，见 {@link QuestSyncDebug}。共四个观测点，全部走注入的 {@link DebugLog}：
+ * 发送登录请求、收到分片、分片重组并解码完成、应用成功（含任务数）。</p>
+ *
+ * <p><b>行为变化：</b>原有「应用成功」INFO 保持无条件输出（本次未改其行为）；
+ * {@code -Dbq.debug.questsync=1} 额外增加四条 INFO（发送请求 / 收到分片 / 重组完成 / 应用成功），
+ * 默认关闭时不产生任何额外输出；失败路径的 warn/error 始终可见。</p>
  */
 public final class QuestSyncClientWiring {
     @FunctionalInterface
@@ -43,6 +53,12 @@ public final class QuestSyncClientWiring {
         boolean integratedServerRunning();
     }
 
+    /** 调试日志出口；生产实现是 {@link QuestSyncDebug#info}（受系统属性开关控制），测试注入收集器。 */
+    @FunctionalInterface
+    interface DebugLog {
+        void log(String message);
+    }
+
     private static final int EXPIRE_INTERVAL_TICKS = 20;
 
     private static final QuestSyncClientWiring PRODUCTION = new QuestSyncClientWiring(
@@ -52,16 +68,25 @@ public final class QuestSyncClientWiring {
             return minecraft != null && minecraft.isIntegratedServerRunning();
         },
         System::nanoTime,
-        Network::sendToServer);
+        Network::sendToServer,
+        QuestSyncClientSession::new,
+        QuestSyncDebug::info);
 
     /** 只注册一次 tick handler；重复调用不抛异常（ManyLib 侧不保证幂等）。 */
     private static boolean tickHandlerRegistered;
 
-    /** 创建每个连接一份的 {@link QuestSyncClientSession}；抽成可注入是为了让测试能拿到会话对象。 */
+    /**
+     * 创建每个连接一份的 {@link QuestSyncClientSession}；抽成可注入是为了让测试能拿到会话对象。
+     * {@code onAssembled} 是会话的观测钩子（重组并解码成功后、应用前），必须原样交给会话。
+     */
     @FunctionalInterface
     interface SessionFactory {
         QuestSyncClientSession create(
-            QuestDatabase database, BooleanSupplier integratedServer, LongSupplier nanoClock);
+            QuestDatabase database,
+            BooleanSupplier integratedServer,
+            LongSupplier nanoClock,
+            Consumer<QuestSyncPayload> onAssembled
+        );
     }
 
     private final QuestDatabase database;
@@ -69,6 +94,7 @@ public final class QuestSyncClientWiring {
     private final LongSupplier nanoClock;
     private final Sender sender;
     private final SessionFactory sessionFactory;
+    private final DebugLog debugLog;
     private QuestSyncClientSession session;
     private int ticksSinceExpire;
 
@@ -88,11 +114,23 @@ public final class QuestSyncClientWiring {
         Sender sender,
         SessionFactory sessionFactory
     ) {
+        this(database, integratedServer, nanoClock, sender, sessionFactory, QuestSyncDebug::info);
+    }
+
+    QuestSyncClientWiring(
+        QuestDatabase database,
+        IntegratedServerFlag integratedServer,
+        LongSupplier nanoClock,
+        Sender sender,
+        SessionFactory sessionFactory,
+        DebugLog debugLog
+    ) {
         this.database = Objects.requireNonNull(database, "database");
         this.integratedServer = Objects.requireNonNull(integratedServer, "integratedServer");
         this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
         this.sender = Objects.requireNonNull(sender, "sender");
         this.sessionFactory = Objects.requireNonNull(sessionFactory, "sessionFactory");
+        this.debugLog = Objects.requireNonNull(debugLog, "debugLog");
     }
 
     /**
@@ -151,10 +189,16 @@ public final class QuestSyncClientWiring {
             return;
         }
         QuestSyncClientSession created = sessionFactory.create(
-            database, integratedServer::integratedServerRunning, nanoClock);
-        Packet packet = QuestSyncTransportPackets.c2s(new QuestSyncRequest(true, true, List.of()));
+            database,
+            integratedServer::integratedServerRunning,
+            nanoClock,
+            payload -> debugLog.log("assembled payload (" + payload.entries().size() + " entries, merge="
+                + payload.merge() + ", resetCompletion=" + payload.resetCompletion() + ")"));
+        QuestSyncRequest request = new QuestSyncRequest(true, true, List.of());
+        Packet packet = QuestSyncTransportPackets.c2s(request);
         if (QuestSyncTransportPackets.isRejected(packet)) {
             created.close();
+            debugLog.log("login request could not be encoded; no quest sync on this connection");
             BetterQuestingMod.LOGGER.warn(
                 "BetterQuesting could not encode the quest-sync login request; "
                     + "no quest sync will happen on this connection");
@@ -163,6 +207,8 @@ public final class QuestSyncClientWiring {
         session = created;
         try {
             sender.send(packet);
+            debugLog.log("sent login request (config=" + request.getConfig() + ", progress="
+                + request.getProgress() + ", all ids=" + request.requestIds().isEmpty() + ")");
         } catch (RuntimeException | Error failure) {
             // 请求没发出去就不会有回包：关掉会话，避免之后到达的分片落进一条无人请求的传输
             closeSession();
@@ -178,6 +224,11 @@ public final class QuestSyncClientWiring {
      * 异常不能逃出去。</p>
      */
     void receive(EntityPlayer player, QuestingFragment fragment) {
+        if (fragment != null) {
+            debugLog.log("received fragment " + fragment.fragmentIndex() + "/" + fragment.fragmentCount()
+                + " (transferId=" + fragment.transferId() + ", totalLength=" + fragment.totalLength()
+                + " bytes)");
+        }
         QuestSyncClientSession current = session;
         if (current == null) {
             return;
@@ -188,6 +239,7 @@ public final class QuestSyncClientWiring {
                 BetterQuestingMod.LOGGER.info(
                     "BetterQuesting quest sync applied; the client quest database now holds {} quests",
                     database.size());
+                debugLog.log("applied; the client quest database now holds " + database.size() + " quests");
             } else if (outcome == QuestSyncClientSession.Outcome.REJECTED) {
                 BetterQuestingMod.LOGGER.warn(
                     "BetterQuesting rejected a quest-sync fragment; the quest database is unchanged");

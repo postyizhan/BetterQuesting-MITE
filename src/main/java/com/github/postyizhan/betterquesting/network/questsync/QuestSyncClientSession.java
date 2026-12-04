@@ -7,6 +7,7 @@ import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import net.minecraft.NBTTagCompound;
 
@@ -33,6 +34,7 @@ public final class QuestSyncClientSession {
     private final BooleanSupplier integratedServer;
     private final LongSupplier nanoClock;
     private final BoundedFragmentAssembler assembler;
+    private final Consumer<QuestSyncPayload> onAssembled;
 
     /**
      * 便捷构造器：时钟用 {@link System#nanoTime}。
@@ -45,6 +47,8 @@ public final class QuestSyncClientSession {
     }
 
     /**
+     * 便捷构造器：不带观测钩子。
+     *
      * @param database         客户端任务库，非 null
      * @param integratedServer 是否正在运行内置服务器（对应上游 {@code isIntegratedServerRunning}），非 null
      * @param nanoClock        单调纳秒时钟，供 assembler 判空闲超时；非 null
@@ -52,9 +56,28 @@ public final class QuestSyncClientSession {
      */
     public QuestSyncClientSession(
         QuestDatabase database, BooleanSupplier integratedServer, LongSupplier nanoClock) {
+        this(database, integratedServer, nanoClock, payload -> { });
+    }
+
+    /**
+     * @param database         客户端任务库，非 null
+     * @param integratedServer 是否正在运行内置服务器（对应上游 {@code isIntegratedServerRunning}），非 null
+     * @param nanoClock        单调纳秒时钟，供 assembler 判空闲超时；非 null
+     * @param onAssembled      观测钩子：分片重组并解码成功后、应用前调用一次；可为空实现，
+     *                         不得依赖其副作用（钩子抛出的 {@link RuntimeException} 会被吞掉，
+     *                         不影响应用阶段）
+     * @throws NullPointerException 任一参数为 null
+     */
+    public QuestSyncClientSession(
+        QuestDatabase database,
+        BooleanSupplier integratedServer,
+        LongSupplier nanoClock,
+        Consumer<QuestSyncPayload> onAssembled
+    ) {
         this.database = Objects.requireNonNull(database, "database");
         this.integratedServer = Objects.requireNonNull(integratedServer, "integratedServer");
         this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
+        this.onAssembled = Objects.requireNonNull(onAssembled, "onAssembled");
         this.assembler = new BoundedFragmentAssembler(QuestSyncTransportPackets.FRAGMENT_LIMITS);
     }
 
@@ -104,6 +127,11 @@ public final class QuestSyncClientSession {
             payload = decoded.get();
         } catch (RuntimeException failure) {
             return Outcome.REJECTED;
+        }
+        try {
+            // 调试钩子只做观测：不得影响应用阶段，也不得把异常带进 vanilla 的包处理
+            onAssembled.accept(payload);
+        } catch (RuntimeException ignored) {
         }
         // 应用阶段不在这里吞异常：QuestSyncApplier.apply 可能已经 clear() 或写入了部分元素，
         // 此时返回 REJECTED 会谎称「任务库不变」。让异常向上传播，由 transport 层记录并隔离。

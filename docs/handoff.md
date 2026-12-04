@@ -3323,3 +3323,33 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 - 客户端：在 `/tmp` 侧写了 evidence-only mixin（`GuiMainMenuAutoConnectMixin`，主菜单绘制 60 帧后 `GuiConnecting` 到 `127.0.0.1:25565`），只复制到 Mac 的构建副本，未回主线。用 LaunchAgent（`session=Aqua`）+ x86_64 JDK17 启动 `runClient`；客户端日志停在 `Writing reference files... [ok]`（02:18:42）后不再增长，`BQ-EVIDENCE` 与 `quest sync applied` 均未出现，主菜单的 `drawScreen` 没有跑到第 60 帧。
 - 处置：已 `launchctl unload` 并结束 client/server 进程；没有伪造截图或把「进程启动」写成「链路跑通」。
 - 下一步（留给后续 run）：用 `jstack` 看客户端主线程卡点（怀疑主菜单渲染/资源加载在 Aqua 会话里停住），或改用容器内 x86 客户端连专服；拿到 `BetterQuesting quest sync applied; ... holds N quests` 才算端到端运行时证据。
+
+### 12.110 运行时取证开关 `bq.debug.questsync`（2026-12-05 02:5x–03:2x）
+
+**动机。** §12.108 的客户端接线只在失败时打日志，成功路径完全静默；监督者在 Mac 上跑真实客户端（世界加载 + 打开任务面板）后，日志里一条 questsync 记录都没有，无法从运行时证明端到端跑过。本片只加观测，不改业务语义。
+
+**改动。**
+
+| 位置 | 内容 |
+|---|---|
+| `QuestSyncDebug`（新） | 开关判定与输出。属性名 `bq.debug.questsync`，取值 `1` 或 `true`（忽略大小写与首尾空白）为开，其余（含未设置）为关。关闭时零输出；日志器自身抛 `RuntimeException`/`Error` 时吞掉 |
+| `QuestSyncClientSession` | 新增 4 参构造器，多一个 `Consumer<QuestSyncPayload> onAssembled`：分片重组并解码成功后、`QuestSyncApplier.apply` 之前调用一次。钩子抛 `RuntimeException` 被吞掉，**不影响应用阶段**；原 3 参构造器委托为无操作钩子 |
+| `QuestSyncClientWiring` | 注入 `DebugLog`（生产实现 `QuestSyncDebug::info`，测试注入收集器）；`SessionFactory` 多一个 `onAssembled` 参数并原样交给会话 |
+| 四个观测点 | ①发送登录请求（config/progress/是否全库）②收到分片（index/count/transferId/totalLength）③重组并解码完成（entries/merge/resetCompletion）④应用成功（任务数） |
+
+**行为边界。**
+
+- 原有「应用成功」的 `LOGGER.info` **保持无条件输出**：`DebugLog` 只是额外一条，默认关闭时生产日志与改动前一致（首稿曾把这条 INFO 改成受开关控制，属行为回归，已在提交前自行恢复并在此记录）。
+- 失败路径的 `warn` / `error`（请求编码失败、分片被拒、`apply` 抛异常、发送抛异常）不受开关影响，始终可见。
+- 钩子只做观测：会话内 `onAssembled` 的异常被吞，`apply` 阶段的异常照旧向上抛给 transport 层。
+- 未设置属性时不新增任何日志；`QuestSyncDebug.enabled()` 每次读一次系统属性，代价可忽略。
+
+**测试（真实执行）。**
+
+- `QuestSyncDebugTest`（2 个用例）：开启取值 `1`/`true`/`TRUE`/`" true "`；关闭取值 `null`/`""`/`0`/`yes`/`false`。
+- `QuestSyncClientWiringTest#debugLogRecordsTheFourObservationPointsInOrder`：注入收集器，登录 + 一片回包后断言恰好 4 行、顺序为 sent → received → assembled → applied，且 assembled 行含 `entries`、applied 行含 `holds 1`。
+- 全量：`./gradlew --offline clean test` = **3967 tests / 0 failures / 0 errors / 0 skipped**（396 个 XML 类文件；3964 + 3）。
+
+**审核。** `gemini-4-hydrogen-sonar` 仍不可用（本次复测 HTTP 502 `Antigravity 上游未接受本次请求`）；按监督复核认可的降级继续用 `deepseek-v4.1-flash-1017` 流式只读审核，结论见提交信息与本节末尾。
+
+**未做。** 没有真实运行时观察：本片只提供开关，Mac 上的「专服 1 任务库 → 客户端登录 → 请求 → 回包 → 应用 → 面板显示」由监督者用 `-Dbq.debug.questsync=1` 取证；`name_sync` 链路与奖励 claim 端到端仍未开始。
