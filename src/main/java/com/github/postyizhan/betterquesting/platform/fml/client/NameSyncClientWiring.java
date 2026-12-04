@@ -1,0 +1,284 @@
+package com.github.postyizhan.betterquesting.platform.fml.client;
+
+import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.api.storage.INameCache;
+import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
+import com.github.postyizhan.betterquesting.network.name.NameSyncClientSession;
+import com.github.postyizhan.betterquesting.network.name.NameSyncRequest;
+import com.github.postyizhan.betterquesting.network.name.NameSyncTransportPackets;
+import com.github.postyizhan.betterquesting.storage.NameCache;
+import fi.dy.masa.malilib.event.TickHandler;
+import java.util.Objects;
+import java.util.function.LongSupplier;
+import moddedmite.rustedironcore.network.Network;
+import moddedmite.rustedironcore.network.Packet;
+import net.minecraft.EntityPlayer;
+import net.minecraft.Minecraft;
+import net.minecraft.NetClientHandler;
+
+/**
+ * 名称缓存同步（上游 {@code NetNameSync}）的客户端接线：登录时向服务端发一条全量
+ * {@code nreq} 请求，把 {@code nname} 分片交给 {@link NameSyncClientSession} 重组，
+ * 再由 {@code NameSyncApplier} 应用进客户端名称缓存。本类只做这四件事，不做别的。
+ *
+ * <p><b>只在客户端主线程调用。</b>RIC 在 tick 排空读包队列时调用 {@code Packet.apply}，
+ * 与 {@code handleLogin} / tick handler 同在主线程，本类不做任何线程切换。</p>
+ *
+ * <p><b>单人/集成服务器同样早退：不建会话、不发请求。</b>与 quest_sync 的结论一致
+ * （handoff §12.114）。单人下客户端与内置服务端共用同一个 {@code NameCache.INSTANCE}：
+ * 服务端 {@code NameCacheNameSyncSource} 读它，客户端 {@code NameSyncApplier} 写它。
+ * 全量请求的回包是 {@code merge=false}，应用时会先 {@code clear()} 再按同一份缓存的
+ * NBT 序列化结果重灌——纯属自我拷贝，而且只会因序列化往返丢条目。登录同步已经带本机
+ * 玩家自己的 {@code LoginNameSnapshot}，本机玩家的名称不缺。因此内置服务器在运行时
+ * 本接线直接跳过。</p>
+ *
+ * <p><b>调试日志（默认关闭）。</b>系统属性 {@code -Dbq.debug.namesync=1}（或 {@code =true}）
+ * 开启，见 {@link NameSyncDebug}。共三个观测点，全部走注入的 {@link DebugLog}：
+ * 发送登录请求、收到分片、应用成功（含名称数）。成功路径默认静默；失败路径的
+ * warn/error 始终可见。</p>
+ */
+public final class NameSyncClientWiring {
+    @FunctionalInterface
+    interface Sender {
+        void send(Packet packet);
+    }
+
+    @FunctionalInterface
+    interface IntegratedServerFlag {
+        boolean integratedServerRunning();
+    }
+
+    /** 调试日志出口；生产实现是 {@link NameSyncDebug#info}（受系统属性开关控制），测试注入收集器。 */
+    @FunctionalInterface
+    interface DebugLog {
+        void log(String message);
+    }
+
+    /** 创建每个连接一份的 {@link NameSyncClientSession}；抽成可注入是为了让测试能拿到会话对象。 */
+    @FunctionalInterface
+    interface SessionFactory {
+        NameSyncClientSession create(INameCache cache, LongSupplier nanoClock);
+    }
+
+    private static final int EXPIRE_INTERVAL_TICKS = 20;
+
+    private static final NameSyncClientWiring PRODUCTION = new NameSyncClientWiring(
+        NameCache.INSTANCE,
+        () -> {
+            Minecraft minecraft = Minecraft.getMinecraft();
+            return minecraft != null && minecraft.isIntegratedServerRunning();
+        },
+        System::nanoTime,
+        Network::sendToServer,
+        NameSyncClientSession::new,
+        NameSyncDebug::info);
+
+    /** 只注册一次 tick handler；重复调用不抛异常（ManyLib 侧不保证幂等）。 */
+    private static boolean tickHandlerRegistered;
+
+    private final INameCache cache;
+    private final IntegratedServerFlag integratedServer;
+    private final LongSupplier nanoClock;
+    private final Sender sender;
+    private final SessionFactory sessionFactory;
+    private final DebugLog debugLog;
+    private NameSyncClientSession session;
+    private int ticksSinceExpire;
+
+    NameSyncClientWiring(
+        INameCache cache,
+        IntegratedServerFlag integratedServer,
+        LongSupplier nanoClock,
+        Sender sender
+    ) {
+        this(cache, integratedServer, nanoClock, sender, NameSyncClientSession::new);
+    }
+
+    NameSyncClientWiring(
+        INameCache cache,
+        IntegratedServerFlag integratedServer,
+        LongSupplier nanoClock,
+        Sender sender,
+        SessionFactory sessionFactory
+    ) {
+        this(cache, integratedServer, nanoClock, sender, sessionFactory, NameSyncDebug::info);
+    }
+
+    NameSyncClientWiring(
+        INameCache cache,
+        IntegratedServerFlag integratedServer,
+        LongSupplier nanoClock,
+        Sender sender,
+        SessionFactory sessionFactory,
+        DebugLog debugLog
+    ) {
+        this.cache = Objects.requireNonNull(cache, "cache");
+        this.integratedServer = Objects.requireNonNull(integratedServer, "integratedServer");
+        this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
+        this.sender = Objects.requireNonNull(sender, "sender");
+        this.sessionFactory = Objects.requireNonNull(sessionFactory, "sessionFactory");
+        this.debugLog = Objects.requireNonNull(debugLog, "debugLog");
+    }
+
+    /**
+     * 注册 S2C reader 与 tick handler。两件事各自兜底：任一步失败只意味着对应链路不通，
+     * 不能抛到 {@code BetterQuestingClientMod.onInitializeClient} 去拖垮客户端启动。
+     * 也正因为如此，tick handler 不放在静态初始化块里——静态块抛异常会变成
+     * {@code ExceptionInInitializerError}，方法内的 try/catch 拦不住。
+     */
+    public static void registerReader() {
+        try {
+            NameSyncTransportPackets.registerClient(NameSyncClientWiring::receiveFromRic);
+        } catch (RuntimeException | Error failure) {
+            logFailure("register the client name-sync reader", failure);
+        }
+        try {
+            synchronized (NameSyncClientWiring.class) {
+                if (!tickHandlerRegistered) {
+                    TickHandler.getInstance().registerClientTickHandler(
+                        minecraft -> PRODUCTION.tick(System.nanoTime()));
+                    tickHandlerRegistered = true;
+                }
+            }
+        } catch (RuntimeException | Error failure) {
+            logFailure("register the client name-sync tick handler", failure);
+        }
+    }
+
+    /**
+     * 连接建立（含单人）时调用。{@code handler} 不用于绑定：客户端同一时刻只有一条连接，
+     * 重复调用按「重连」处理，先关掉旧会话。null 安全。
+     */
+    public static void onLogin(NetClientHandler handler) {
+        try {
+            PRODUCTION.login();
+        } catch (RuntimeException | Error failure) {
+            logFailure("start a client name-sync session", failure);
+        }
+    }
+
+    /** 断开连接时调用；幂等且 null 安全。 */
+    public static void onTerminal(NetClientHandler handler) {
+        try {
+            PRODUCTION.closeSession();
+        } catch (RuntimeException | Error failure) {
+            logFailure("close a client name-sync session", failure);
+        }
+    }
+
+    private static void receiveFromRic(EntityPlayer player, QuestingFragment fragment) {
+        PRODUCTION.receive(player, fragment);
+    }
+
+    void login() {
+        closeSession();
+        // 单人/集成服务器早退：客户端与内置服共用同一个 NameCache.INSTANCE，全量回包 merge=false
+        // 会先 clear() 再按同一份缓存重灌，纯属自我拷贝且只会因序列化往返丢条目（见类 javadoc）
+        if (integratedServer.integratedServerRunning()) {
+            return;
+        }
+        NameSyncClientSession created = sessionFactory.create(cache, nanoClock);
+        NameSyncRequest request = NameSyncRequest.everything();
+        Packet packet = NameSyncTransportPackets.c2s(request);
+        if (NameSyncTransportPackets.isRejected(packet)) {
+            created.close();
+            debugLog.log("login request could not be encoded; no name sync on this connection");
+            BetterQuestingMod.LOGGER.warn(
+                "BetterQuesting could not encode the name-sync login request; "
+                    + "no name sync will happen on this connection");
+            return;
+        }
+        session = created;
+        try {
+            sender.send(packet);
+            debugLog.log("sent login request (everything)");
+        } catch (RuntimeException | Error failure) {
+            // 请求没发出去就不会有回包：关掉会话，避免之后到达的分片落进一条无人请求的传输
+            closeSession();
+            logFailure("send the name-sync login request", failure);
+        }
+    }
+
+    /**
+     * 处理一个到达的 S2C 分片。没有会话时直接返回。
+     *
+     * <p>{@code player} 只用于与 RIC 的回调签名一致：客户端同一时刻只有一条连接，
+     * 不按发送者绑定，也不做逐玩家校验。</p>
+     *
+     * <p>{@link NameSyncClientSession#accept} 在应用阶段抛出的异常在这里被吞掉并记 error：
+     * 此时名称缓存可能已被清空或部分写入，但 RIC 直接从原版包处理调用 {@code Packet.apply}，
+     * 异常不能逃出去。</p>
+     */
+    void receive(EntityPlayer player, QuestingFragment fragment) {
+        if (fragment != null) {
+            debugLog.log("received fragment " + fragment.fragmentIndex() + "/" + fragment.fragmentCount()
+                + " (transferId=" + fragment.transferId() + ", totalLength=" + fragment.totalLength()
+                + " bytes)");
+        }
+        NameSyncClientSession current = session;
+        if (current == null) {
+            return;
+        }
+        try {
+            NameSyncClientSession.Outcome outcome = current.accept(fragment);
+            if (outcome == NameSyncClientSession.Outcome.APPLIED) {
+                // 成功路径默认静默（需求：失败才 warn）；只有 -Dbq.debug.namesync=1 时才输出
+                debugLog.log("applied; the client name cache now holds " + cache.size() + " names");
+            } else if (outcome == NameSyncClientSession.Outcome.REJECTED) {
+                BetterQuestingMod.LOGGER.warn(
+                    "BetterQuesting rejected a name-sync fragment; the name cache is unchanged");
+            }
+        } catch (RuntimeException | Error failure) {
+            // 应用可能已清缓存或部分写入：关掉会话，避免后续分片落在半应用状态上继续写
+            closeSession();
+            logFailure("apply a name-sync fragment", failure);
+        }
+    }
+
+    /**
+     * 每 {@value #EXPIRE_INTERVAL_TICKS} 个 tick 清理一次空闲超时的传输。
+     * {@code nanoTime} 只用于与登录同步接线保持同一回调签名；超时判定读的是会话自己的时钟。
+     */
+    void tick(long nanoTime) {
+        NameSyncClientSession current = session;
+        if (current == null) {
+            ticksSinceExpire = 0;
+            return;
+        }
+        if (++ticksSinceExpire < EXPIRE_INTERVAL_TICKS) {
+            return;
+        }
+        ticksSinceExpire = 0;
+        try {
+            current.expireIdle();
+        } catch (RuntimeException | Error failure) {
+            logFailure("expire idle name-sync fragments", failure);
+        }
+    }
+
+    /**
+     * 关闭当前会话；幂等、null 安全，且自身永不抛异常。
+     *
+     * <p>失败路径（发送失败、应用抛异常）也要调用本方法：若 {@link NameSyncClientSession#close()}
+     * 在这里抛出去，异常会顺着 {@code receive} 逃进原版包处理，或顺着 {@code login} 逃进登录注入点。
+     * assembler 的 close 目前只是清集合，理论上不抛；这层兜底是为了让「异常不逃出」不依赖它的实现细节。</p>
+     */
+    void closeSession() {
+        NameSyncClientSession current = session;
+        session = null;
+        if (current != null) {
+            try {
+                current.close();
+            } catch (RuntimeException | Error failure) {
+                logFailure("close a client name-sync session", failure);
+            }
+        }
+    }
+
+    private static void logFailure(String operation, Throwable failure) {
+        try {
+            BetterQuestingMod.LOGGER.error("BetterQuesting could not {}", operation, failure);
+        } catch (RuntimeException | Error ignored) {
+        }
+    }
+}

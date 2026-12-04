@@ -3438,3 +3438,37 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 **因此阶段 5 的验收措辞应为：**「服务端状态变化能刷新客户端任务状态」限**专服 + 远程客户端**（§12.111 已用真实专服 + 真实客户端证明 quest_sync 链路成立）；单人世界的 GUI 快照刷新是**另一条独立的待办**，不在任务同步链路的范围内。
 
 **仍未做的单人相关工作：** GUI 快照路径（`LoginNameSnapshot` 同类机制）如何刷新任务列表，尚未调查；这条要单独立项，不在本卡范围。
+
+### 12.115 `name_sync` 客户端接线（`NameSyncClientWiring`，2026-12-05 05:2x–05:4x）
+
+**做了什么。** 把 §12.113 的「服务端听得到」补成完整链路：客户端启动注册 S2C 读取器，登录发一条全量 `nreq`，回包分片交给 `NameSyncClientSession` 应用进客户端 `NameCache`，断开时关会话。
+
+| 位置 | 内容 |
+|---|---|
+| `platform/fml/client/NameSyncClientWiring`（新） | `registerReader()` 注册 `nname` reader + tick handler（两者各自 try/catch，tick 只注册一次，不在静态块里初始化）；`onLogin` 建会话并发**一条** `NameSyncRequest.everything()`（不带筛选列表）；`receive` 把分片交给会话，`APPLIED` 只走调试日志，`REJECTED` 记 warn；建会话后发送失败/应用抛异常都关会话；`onTerminal` 幂等关闭；`tick` 每 20 tick 调一次 `expireIdle()`，自身 try/catch |
+| `platform/fml/client/NameSyncDebug`（新） | 系统属性 `bq.debug.namesync`，取值 `1` / `true`（忽略大小写与首尾空白）开启；未设置时零输出；日志器抛 `RuntimeException`/`Error` 时吞掉 |
+| `BetterQuestingClientMod.onInitializeClient` | 在 quest_sync 之后加一行 `NameSyncClientWiring.registerReader()` |
+| `NetClientHandlerLoginSyncMixin` | `Packet1Login` 头注入与 `terminate` 各加一行 `NameSyncClientWiring.onLogin/onTerminal`，与 quest_sync 同点 |
+
+**单人/集成服务器结论：同样早退，不建会话、不发请求。** 理由与任务同步同构但是独立成立的：单人下客户端与内置服在同一个 JVM，`NameSyncServerWiring` 的 source 读 `NameCache.INSTANCE`，客户端 applier 写的也是同一个实例；全量回包是 `merge=false`，应用时会先 `clear()` 再按同一份缓存的 NBT 序列化结果重灌。这是一次自我拷贝，只会因序列化往返丢条目，不可能带来新信息。本机玩家自己的名称走的是登录快照（`LoginNameSnapshot` / `ClientPlayerNameState`），不依赖这条链路。改动把判断放在 `login()` 里，与 `QuestSyncClientWiring` 保持同一位置；`login()` 先关旧会话再早退，所以「专服 → 单人」切换不会留下悬空会话。
+
+**失败兜底。** 从原版包处理可达的路径（`receive`）里，`accept` 的应用异常被吞并记 error，随后关会话；`closeSession()` 自身也做了 try/catch —— 审计指出原先「应用异常的 catch 里再调 close」是唯一未兜底的出口，虽然当前 assembler 的 `close()` 只清集合、理论上不抛，但「异常不逃出」不应依赖它的实现细节。注册、登录、断开、tick 四个静态入口全部 try/catch，失败只记 error，不拖垮客户端启动或包处理。
+
+**测试（真实执行）。** `./gradlew --offline clean test` = **3999 tests / 0 failures / 0 errors / 0 skipped**（400 个 XML 类文件，2026-12-05T05:33Z；比 §12.113 的 3990 多 9，与新增用例数一致）。
+
+- `NameSyncClientWiringTest`（7 例）：专服登录恰好发 1 个包且解回 `requestsEverything()`、两个筛选列表都未指定；单人登录不发包、不建会话，随后送来的合法全量分片不改缓存；服务端 `NameSyncResponder` + `NameCacheNameSyncSource` 真实生成的分片被应用进客户端 `NameCache`（含 OP 旗标）；关闭会话后分片被忽略、缓存不变、重复关闭无害；sender 抛异常不逃出 `login()` 且不留会话；apply 抛异常被吞、会话关闭、后续分片不再写缓存；三个调试观测点按顺序各一行。
+- `NameSyncDebugTest`（2 例）：`1` / `true` / `TRUE` / `" true "` 开启，`null` / 空串 / `0` / `yes` / `false` 关闭。
+- 测试夹具不是手拼 NBT：分片一律由真实的 responder 对一条独立 `NameCache` 生成，再经 `extractFragment` 取出；「会话没关」用 `merge=false` 会先清库这一点做行为断言，不是只查 null。
+
+**审核（真实执行）。** 先试 `gemini-4-hydrogen-sonar`：网关返回 HTTP 502 `proxy_error: Antigravity 上游未接受本次请求`（整晚同因），按既有降级用 `kimi-k3` 流式只读审核，输入为完整 diff + 上下游语义说明。结论 **VERDICT: PASS / 无阻断**；三条非阻断：① 应用异常分支里 `closeSession()` 未单独兜底 ← 已采纳并修；② 「断开后忽略」用例直接调 `closeSession()` 而不是静态 `onTerminal()`（静态方法只是同一调用的 try/catch 包装，`PRODUCTION` 在单测里不可达）← 记录不修；③ 「收到分片」调试日志在 `session == null` 时也会打 ← 有意保留，便于观察迟到的孤儿分片。`kimi-k3` 未覆盖：编译、测试执行、`QuestingFragment` / `INameCache` 等签名、Java 源级别、mixin 注入点在目标环境是否触发。
+
+**流程说明。** 本片实现稿在上一轮 worker（输出超限崩溃）里已落到工作树；本轮没有用 `opencode run` 重写同一份代码，只做逐行核对、补 `closeSession()` 兜底、重跑全量与送审。这是对既有纪律的偏离，记录在此，不当作「按流程新写」。
+
+**证据等级：单测（客户端接线 + 通道注册路径），无运行时观察。** 下一节记录 Mac 专服 + 客户端的运行时取证结果。
+
+**未做。**
+
+- `registerReader()` 本身仍无单测：它会写全局 `PacketReader` 注册表，保留给运行时取证（与 §12.113 同口径）。
+- `DatabaseEvent.Update(NAMES)` 等价的通知未接：应用后不会主动刷新 GUI，等 GUI 下次读缓存才可见（§12.112 已记录）。
+- 玩家改名后的增量刷新未接：本片只有登录时的一次全量请求。
+- 没有真实运行时观察前，不能声称端到端在运行时成立。
