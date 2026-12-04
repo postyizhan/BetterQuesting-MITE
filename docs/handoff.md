@@ -3385,3 +3385,24 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 - 面板是**文本列表**呈现，不是图形化任务树连线；GUI 读的是登录快照/文本导出，不直接读 `QuestDatabase`（§12.108 已记录），所以这张图能证明「库里有 3 个任务且界面读得到」，不能当作图形 GUI 验收。
 - `name_sync` 与奖励 claim 仍未接，仍未运行时验证。
 - 03:28 那一轮起的专服与客户端进程在本 run 核对时仍在运行，未由本 run 关闭。
+
+### 12.112 `name_sync` 传输层与纯 JVM 端到端链路（2026-12-05 04:3x）
+
+**做了什么。** 把已入库的 `name` 报文层（§12.9x 的 `NameSyncRequest` / `RequestCodec` / `NameSyncPayload` / `PayloadCodec` / `NameSyncEntry` / `NameSyncRules`）接到真实 RIC 通道，并补一条与 `quest_sync` 同构的纯 JVM 端到端链路：
+
+- `NameSyncTransportPackets`（384 行）：真实通道注册 `betterquesting:nreq`（C2S，19 字符）/ `betterquesting:nname`（S2C，20 字符）。上游 `betterquesting:name_sync` 22 字符会被 1.6.4 `Packet250CustomPayload` 接收侧的 20 字符上限截断，因此换名，理由与 `qreq`/`qsync` 同源（§12.104）。请求单包直发；回包先编成 NBT 字节，再走 `BoundedFragmenter` + `QuestingFragmentCodec` 切片，一包一片。分片器、codec 与 transferId 计数器都独立于 `quest_sync`，避免两套 assembler 的 retired-transferId 互相误伤。入站 `apply` 吞 `RuntimeException | Error` 并记 warn，因为 RIC 直接把 `apply` 挂在 `NetServerHandler.handleCustomPayload` 上；出站方法从不抛异常，失败降级为 rejected 包或空列表。
+- `NameCacheNameSyncSource`：对齐上游 `NetNameSync.sendNames` 三种情况——无筛选时 `idList == null` → 全量、`merge=false`；带筛选时 `idList` 非 null，UUID 原样加入、名称经 `NameCache.getUUID` 解析，解析为 null 的名称跳过（不报错）、`merge=true`；「带筛选但一条都没查到」保持**非 null 空列表**，绝不退化成 `null`，否则会把全量缓存灌给只要一条记录的客户端。
+- `NameSyncResponder`：`capture` → `s2c` → 逐包 `sender.send`；null 请求 / capture 抛异常 / capture 返回 null / 编码失败都返回 0 且不发包；发送中途失败停止并返回已发片数（客户端 assembler 凑不齐会超时丢弃，不会应用半截回包）。
+- `NameSyncApplier`：只把条目与 `merge` 旗标交给 `INameCache.readFromNBT(list, merge)`，清库由 `readFromNBT` 内部完成，不重复 clear。与上游的唯一差异是不 post `DatabaseEvent.Update(NAMES)`（本仓库阶段 4 还没有这条事件通道），与 `QuestSyncApplier` 不投 `Update(QUEST)` 同源。
+- `NameSyncClientSession`：`BoundedFragmentAssembler` 重组 → `BoundedNbtWireCodec` + `NameSyncPayloadCodec` 解码 → `NameSyncApplier` 应用；null / 拒绝 / 未完成 / 解码失败一律 REJECTED 且不碰缓存，只有 assembler 判定完成并成功应用才 APPLIED。应用阶段的异常**不**在会话层吞掉（apply 可能已清库或写入部分元素，返回 REJECTED 会谎称缓存未变），由 transport 的 receiver 包裹隔离。
+
+**证据等级：单测（端到端链路 + 通道注册路径）。** `NameSyncLinkTest` 19 个用例覆盖：全量替换陈旧条目、按 UUID 增量合并、按名称解析、按名称全部未命中时返回 `merge=true` 空回包且不动缓存、空全量回包清库、三片回包只在到齐后应用、损坏分片被拒且缓存不变、时钟倒退与关闭后拒绝、空闲超时丢弃半截传输、responder 在 capture 拒绝/抛异常时不发包、sender 抛异常时停止、applier 的 merge 语义与 null 参数、source 对 null 请求返回 null、`extract*` 忽略 rejected/外来包、两个频道名长度不超过 20、超长请求降级为 rejected 包。全量实测 `./gradlew --offline clean test` = **3986 / 0 / 0 / 0**（397 个 XML 类文件，2026-12-05T04:35Z），比上一片 3967 多 19，与新增用例数一致。
+
+**审核。** `gemini-4-hydrogen-sonar` 仍不可用：`opencode run` 只打印 `> build · gemini-4-hydrogen-sonar` 后挂起，直连网关 `gemini-4-hydrogen` / `gemini-4-neon` / `gemini-3-flash` 全部 `proxy_error: Antigravity 上游未接受本次请求`；`deepseek-v4-flash` / `qwen3.7-max` 返回 `lobsterai_upstream 40302`。按监督复核认可的异源降级，本次审核用 `kimi-k3`（网关 `/v1/chat/completions`，流式，`max_tokens` 12000）：**VERDICT: PASS / 无阻断**。两条非阻断：`NameSyncLinkTest` 第 9、11 个用例的 clocked 会话没有 close（单测内无害），`expireIdle()` 在守卫之外调用注入时钟（可接受）。未覆盖的检查点：`kimi-k3` 只看 diff 与上游语义描述，不编译、不跑测试、不核对 1.6.4 字节码。
+
+**未做（下一片）。**
+
+- 生产接线未做：`NameSyncTransportPackets.registerServer/registerClient` 目前只被测试调用，`CommonBootstrap.initialize()` 与客户端初始化都还没注册这两个频道，服务端也没有 `NameCacheNameSyncSource` + `NameSyncResponder` 的真实 reader。也就是说，**本片到「真实注册入口」为止，尚未在运行时占用频道**。
+- 没有运行时观察：本片只有单测，没在 Mac 或容器里跑真实客户端/专服。
+- 名称同步的触发时机（登录请求 / 玩家改名后刷新）与事件通知（`DatabaseEvent.Update(NAMES)` 等价物）未接。
+- 奖励领取 claim 的端到端（幂等 + operation ID 去重）未开始。
