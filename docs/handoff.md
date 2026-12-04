@@ -3353,3 +3353,35 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 **审核。** `gemini-4-hydrogen-sonar` 仍不可用（本次复测 HTTP 502 `Antigravity 上游未接受本次请求`）；按监督复核认可的降级继续用 `deepseek-v4.1-flash-1017` 流式只读审核，结论见提交信息与本节末尾。
 
 **未做。** 没有真实运行时观察：本片只提供开关，Mac 上的「专服 1 任务库 → 客户端登录 → 请求 → 回包 → 应用 → 面板显示」由监督者用 `-Dbq.debug.questsync=1` 取证；`name_sync` 链路与奖励 claim 端到端仍未开始。
+
+### 12.111 运行时观察：quest_sync 端到端在真实专服 + 真实客户端跑通（2026-12-05 03:24–03:32）
+
+§12.109 缺的那条运行时证据，在 03:28 那一轮拿到了。**本 run 只做证据核对（读日志 / 截图 / 源码哈希），没有跑这次客户端**；运行由同一 profile 的监督者在 MacBook 上完成。
+
+**构建源核对。** Mac 副本 `QuestSyncClientWiring.java` / `QuestSyncDebug.java` 的 `git hash-object` 与 `ff0d214` 里的 blob 完全一致（`6aa1478b…`、`009109b7…`），所以下面这条日志对应的是已入库代码，不是某个只在工作树里的版本。
+
+**运行方式。** MacBook（macOS 27.2.1 arm64 宿主 + x86_64 zulu JDK17）：专服 `./gradlew --offline runServer`（LaunchAgent，03:24:42 起）；客户端 `./gradlew --console=plain runClient --args="--server 127.0.0.1 --port 25565"`，`JAVA_TOOL_OPTIONS=-Dbq.evidence.pressB=1 -Dbq.debug.questsync=1`。`--server/--port` 在 MITE 的 DevLaunchInjector 下可直接进服，不需要 evidence mixin 模拟主菜单点击。
+
+**客户端日志（`~/bq/client-run.log`，逐行原文）。**
+
+```
+[03:28:32] [Minecraft main thread/INFO] (STDOUT) Connecting to 127.0.0.1, 25565
+[03:28:33] [Minecraft main thread/INFO] (betterquesting) BetterQuesting questsync: sent login request (config=true, progress=true, all ids=true)
+[03:28:33] [Minecraft main thread/INFO] (betterquesting) BetterQuesting questsync: received fragment 0/1 (transferId=1, totalLength=3658 bytes)
+[03:28:33] [Minecraft main thread/INFO] (betterquesting) BetterQuesting questsync: assembled payload (3 entries, merge=false, resetCompletion=false)
+[03:28:33] [Minecraft main thread/INFO] (betterquesting) BetterQuesting quest sync applied; the client quest database now holds 3 quests
+[03:28:33] [Minecraft main thread/INFO] (betterquesting) BetterQuesting questsync: applied; the client quest database now holds 3 quests
+```
+
+**服务端侧（`run/logs/2026-12-05-7.log.gz`）。** `[03:24:42] [Server thread/INFO] (STDOUT) Done (0.422s)!` 与 `Loaded BetterQuesting QuestDatabase.json`：真实专服加载了含 3 个任务的库；`3658 bytes` 那一片是从 127.0.0.1:25565 这条真实连接上收下来的，不是同进程直调。
+
+**界面侧（`run/screenshots/2026-12-05_03.28.35.png`）。** 按 B 打开 `MiteCanvasScreen` 后的一帧里，面板以文本列表列出三个任务：`First Steps` / `Hidden Path` / `The Convergence`（各自 UUID 与描述），与回包的 `3 entries` 对得上。
+
+**证据等级：真实运行时观察（跨进程日志 + 单帧截图）。** 可证明的事：真实专服 → 真实客户端登录 → C2S 请求 → S2C 回包（分片）→ 重组解码 → 应用进客户端任务库 → 界面能读到这 3 个任务。
+
+**边界（不要过度解读）。**
+
+- 这一轮回包只有**一片**（3 个任务的库）；多片与乱序仍只有 `QuestSyncLinkTest` 的单测覆盖。
+- 面板是**文本列表**呈现，不是图形化任务树连线；GUI 读的是登录快照/文本导出，不直接读 `QuestDatabase`（§12.108 已记录），所以这张图能证明「库里有 3 个任务且界面读得到」，不能当作图形 GUI 验收。
+- `name_sync` 与奖励 claim 仍未接，仍未运行时验证。
+- 03:28 那一轮起的专服与客户端进程在本 run 核对时仍在运行，未由本 run 关闭。
