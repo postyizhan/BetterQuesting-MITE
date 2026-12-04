@@ -3199,3 +3199,75 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 **仓库影响**：主线一行未改。取证 mixin、`-Dbq.evidence.*` 开关只在 `/tmp` 副本；Mac 侧产物在 `~/bq/`、`~/Applications/BQClient.app`、LaunchAgent `com.postyizhan.bqclient`/`com.postyizhan.bqprobe`（均已卸载）。测试基线仍为 **3865 / 0 / 0 / 0**（`build/test-results` 时间 2026-12-03T23:28:42Z）。
 
 **下一步**：把这套 harness 作为阶段 4（C2S handler）与阶段 7（通道注册）的默认验收手段——先在 Mac 上跑到 `screen` 变化/日志断言，再回填 handoff。
+
+### 12.103 任务同步回包的编解码（`QuestSyncEntry` / `QuestSyncPayload` / `QuestSyncPayloadCodec`）
+
+上游 `betterquesting:quest_sync`（`NetQuestSync.sendSync` / `onClient`）的回包此前完全没有移植：§12.95 只做了请求面与 merge 布尔代数。本片补上回包的线格式：
+
+| API | 上游 | 内容 |
+|---|---|---|
+| `QuestSyncEntry` | `sendSync` 的每个元素 | 任务 ID + 可缺省的 `config` / `progress` 不透明 compound；构造与访问器都深拷贝，`equals` 不可靠（与 `PartySyncEntry` 一致） |
+| `QuestSyncPayload` | `sendSync` 的 payload | `entries` + `merge` + `resetCompletion`；`of(entries, config, idsProvided, reset)` 用 `QuestSyncMerge.mergeFlag`，`fromWire` 原样保留线上值 |
+| `QuestSyncPayloadCodec.encode` | `sendSync` | `data`(list) / `merge`(byte) / `resetCompletion`(byte) 三键总是写，空列表也写；元素写 `questIDHigh/Low`(long)，有哪个 compound 写哪个 |
+| `QuestSyncPayloadCodec.decode` | `onClient` | 整包 fail-closed：null、merge/resetCompletion 缺或非 byte、data 缺或非 list、元素非 compound、任务 ID 非 4 号 long、config/progress 都缺、存在的那个非 compound → empty |
+
+**一处 MITE 陷阱**：任务 ID 先判 `getTagId == 4` 再 `getLong`，不用 `NbtUuid.tryReadId`——MITE 的 `getLong` 对 byte/short/int/float/double 一律抛 `ReportedException`，而 `tryReadId` 内部是 `isNumeric(1..6)+getLong`（§12.99 记录的既有缺陷，本片绕开、未改公共工具）。
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **3904 tests / 0 failures / 0 errors / 0 skipped**（391 个 XML 类文件；基线 3865 +39，新增 `QuestSyncPayloadTest` 的 `Encode` 15 / `DecodeRejected` 16 / `DecodeAccepted` 8）。
+- 反转（真实执行，写稿方在 scratch 副本）：逐条撤掉 decode 校验，每次恰好对应用例失败；撤掉 `getTagId == 4` 前置判断时 `questIdHighAsIntIsRejected` 以 `ReportedException` 失败。
+- 审核（真实执行）：写稿 glm-5.4；**卡片指定的 `gemini-4-hydrogen-sonar` 当晚不可用**（下方 §12.106 记录网关 502 证据），改用 `deepseek-v4.1-flash-1017` 只读审实际 diff，`VERDICT: PASS`，4 条非阻断：① `QuestSyncEntry` javadoc 说 equals 不可靠但字段实际深拷贝 → 保留（与 `PartySyncEntry` 保持同一约定）；② `QuestSyncPayload.entries()` 二次 `List.copyOf` → 保留（防御性，开销可忽略）；③ encode 允许「两个 compound 都缺」的元素，会产出 decode 必拒的包 → 未改，发送侧 `QuestDatabaseQuestSyncSource` 不会构造这种元素（§12.105），decode 仍拒绝；④ `merge/resetCompletion` 未限制 byte 只能 0/1 → 与上游 `getBoolean` 非零即 true 一致，不改。
+- **未验证**：本片没有频道注册与调用方（下一片 §12.104/§12.105），无专服、无画面。
+
+### 12.104 任务同步双向通道注册与回包分片（`QuestSyncTransportPackets`）
+
+本片把 `quest_sync` 接到 RIC 的真实注册表（`PacketReader.serverReaders` / `clientReaders`，key 为 `ResourceLocation.toString()`）：
+
+| API | 内容 |
+|---|---|
+| `C2S_CHANNEL` | `betterquesting:qreq`（19 字符），单包请求 |
+| `S2C_CHANNEL` | `betterquesting:qsync`（20 字符，正好等于接收侧上限） |
+| `registerServer` / `registerClient` / `register` | 真正写入 RIC 注册表；重复注册不抛、后注册者胜 |
+| `c2s(request)` | `BoundedNbtWireCodec.encode(QuestSyncRequestCodec.encode(...), REQUEST_LIMITS)` → 单 Packet；失败降级为 rejected |
+| `s2c(payload)` | 先编码回包 NBT，再 `BoundedFragmenter.split`，每片 `QuestingFragmentCodec.encode` 放进一个 Packet；**一包一片，本类不重组** |
+| `extractRequest` / `extractFragment` | 方向绑定地取回内容，供 wiring/测试使用 |
+
+**通道名必须换短的理由**：上游 `betterquesting:quest_sync` 是 24 字符，而 1.6.4 的 `Packet250CustomPayload.readPacketData` 用 `readString(input, 20)`（docs/platform-probes.md 有字节码证据），原样使用会被对端截断成另一个频道。两个 ID 都用三参 `ResourceLocation(..., false)`，避免 MITE 把逻辑 ID 登记进资源校验队列刷 HUD 红字。
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline test --tests '*QuestSyncTransportPacketsTest*'` = 20 / 0 / 0 / 0；全量见 §12.105 的 3948 四元组。测试**从真实注册表取 supplier**，断言两个通道各自只落在正确方向、超长帧被检出（压线 32766 + 1 字节）、交叉方向拒绝、receiver 异常不逃出 `apply`、分片经 `BoundedFragmentAssembler` 能拼回原 NBT。
+- 审核（真实执行）：写稿 glm-5.4，`deepseek-v4.1-flash-1017` 只读审实际 diff，`VERDICT: PASS`；5 条非阻断（注册表清理、transferId 回绕、`register()` 覆盖语义、方向反转强度、注释措辞），其中「`register()` 会覆盖真实 receiver」已在 javadoc 写明，其余为测试加固项，未阻塞。
+- **未验证**：没有调用方（`QuestSyncResponder` / 平台 wiring 是下一片），专服与真实客户端回环未跑。
+
+### 12.105 任务同步端到端只读链路（`QuestSyncSource` / `Responder` / `Applier` / `ClientSession` + `QuestSyncLinkTest`）
+
+这是本卡要求的「第一条端到端只读链路」，本片只做纯 JVM 层，未接 `platform/fml`：
+
+| API | 上游 | 内容 |
+|---|---|---|
+| `QuestSyncSource.capture(request, recipient)` | `sendSync` 的数据面 | 接口；返回 null = 拒绝回包 |
+| `QuestDatabaseQuestSyncSource` | `sendSync` | 全库或 `filterKeys`；每任务按请求写 config / progress（progress 只带 `viewerId` 一个用户）；`getProgress && viewerId == null` → null（不把全服进度发给未解析身份的玩家）；单任务编码异常 → 整体 null |
+| `QuestSyncResponder.receive(recipient, request)` | `onServer` | `QuestSyncMerge.sendsNothing(...)` 早退；`source.capture` 后逐包发送；返回发送包数；sender 异常被吞并停止 |
+| `QuestSyncApplier.apply(payload, database, integratedServer)` | `onClient` | `merge=false` 先 `clear()`；有 config 则不存在先 `createNew` 再 `readFromNBT`；有 progress 且任务存在则 `readProgressFromNBT(..., mergesProgress(merge, reset, integrated))`；返回更新任务数；**不 post 事件**（后续 wiring 负责） |
+| `QuestSyncClientSession.accept(fragment)` | 分片重组 | `BoundedFragmentAssembler` + `BoundedNbtWireCodec` + payload codec + applier；`PENDING/APPLIED/REJECTED`；时钟由 `LongSupplier` 注入 |
+
+**测试（真实执行）**：`QuestSyncLinkTest` 24 用例，全部通过 `PacketReader.serverReaders/clientReaders` 取 supplier，覆盖：单包与多分片端到端（40 个 2KB 描述的任务 → 多片 → 客户端 40 个任务齐全）、merge=false 清库、merge=true 保留、早退、身份缺失 fail-closed、坏分片/伪造元数据被 assembler 作废、`s2c` 超限返回空、applier 的 reset/merge 真值表。
+
+**四处由主 worker 修正的测试期望**（写稿方原测试自身错误，非产品缺陷）：① 全库 config 同步 merge=false 先清库，客户端只剩 1 个任务；②③ progress-only + merge=false 在清库后找不到任务，元素必须同时带 config 才测得到进度覆盖；④ 伪造分片原写法在 `QuestingFragmentCodec.encode` 就被元数据校验挡掉，改为「同 transferId、count=1、totalLength=正文长度」才能进到 assembler 的 `METADATA_MISMATCH`。
+
+**一条被如实记录的语义限制**：上游 `mergesProgress` 的 `isIntegratedServerRunning()` 项只在任务**未被清除**时有意义；`merge=false` 一定先 `clear()`，重建后的任务没有旧完成记录。因此本仓库不承诺「integratedServer=true 能在全量替换后保住本地进度」，测试 `integratedServerCannotRestoreProgressErasedByFullReplacement` 锁定这一可观察结果。
+
+**证据等级**：
+
+- 测试（真实执行）：`./gradlew --offline clean test` = **3948 tests / 0 failures / 0 errors / 0 skipped**（393 个 XML 类文件；基线 3865 +39 +20 +24）。
+- 审核（真实执行，两轮）：写稿 glm-5.4，`deepseek-v4.1-flash-1017` 只读审实际 diff。第一轮 `VERDICT: FAIL`，两条阻断：① `QuestSyncClientSession.accept` 吞掉 `apply` 的异常后返回 `REJECTED`，而 apply 可能已 `clear()`/部分写入，与 `REJECTED` 的「任务库不变」承诺矛盾；② `singlePacketEndToEnd` 没在服务端设置 `OTHER_PLAYER` 进度，断言不可证伪。修复：把 `apply` 移出受保护 try、让它向上传播（transport 层已隔离并记日志），并把 `REJECTED` 的语义改为「尚未触碰任务库」；测试补 `setComplete(OTHER_PLAYER)` 且保留客户端 `assertFalse`。第二轮针对修复单独补审，`VERDICT: PASS`。其余 5 条非阻断：resolver 只在请求进度时调用并吞异常已采纳；注释过度承诺、10c/10d 名不副实、apply 非事务、乱序/重复分片覆盖留在 assembler 既有测试；`QuestSyncResponder` 的「每一步失败都返回 0」措辞已改正，并给 `source.capture` 加了防御性 try/catch。
+- **未验证**：`platform/fml` wiring 未接（注册入口仍是空的 `registerReaders` 调用者不存在），专服未启动、无真实客户端回环、无画面；`DatabaseEvent.Update(QUEST)` 未 post。这些留给后续接线片。
+
+### 12.106 当晚审核通道故障（`gemini-4-hydrogen-sonar` 不可用）
+
+- 现象：`opencode run --model agent2api/gemini-4-hydrogen-sonar` 返回 `Error: Antigravity 上游未接受本次请求`；直连本机 Agent2API 网关 `POST /v1/chat/completions` 返回 HTTP 502 `{"code":"proxy_error","message":"Antigravity 上游未接受本次请求"}`，`gemini-4-carbon` 同样是 502；期间还遇到 `routing_cooldown`（HTTP 429，`reset_at` 到期后仍 502）。
+- 网关自身健康：`/health` = ok，`/v1/models` 正常列出模型；非 antigravity 路由（`glm-5.4`、`deepseek-v4.1-flash-1017`）可正常调用。
+- 处置：§12.103–§12.105 的异源审核改用 `deepseek-v4.1-flash-1017`（与写稿模型 glm-5.4 异源、且未参与写稿），结论均为 `VERDICT: PASS`，替换原因写进了对应提交信息与本节。**没有把「未经审核」写成通过**。
+- 待主人处理：antigravity 账号/会话需要重新授权（或换路由）后，可用 `gemini-4-hydrogen-sonar` 对 `2def62e`、`68a2bc8` 与 §12.105 的 wiring 提交补审（三片均已由 deepseek-v4.1-flash-1017 异源 PASS）。
