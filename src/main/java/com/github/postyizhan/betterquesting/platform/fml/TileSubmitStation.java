@@ -2,10 +2,10 @@ package com.github.postyizhan.betterquesting.platform.fml;
 
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
-import com.github.postyizhan.betterquesting.platform.api.DirtyPlayerSink;
-import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.HeldItem;
 import com.github.postyizhan.betterquesting.questing.station.SubmitStationPump;
 import com.github.postyizhan.betterquesting.questing.station.SubmitStationState;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskOptionalRetrieval;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskRetrieval;
 import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import java.io.IOException;
@@ -94,44 +94,42 @@ public final class TileSubmitStation extends TileEntity implements ISidedInvento
     @Override
     public void updateEntity() {
         if (!(worldObj instanceof WorldServer world) || world.isRemote) return;
-        var progress = CommonBootstrap.writableQuestProgress(world.getMinecraftServer());
-        if (progress == null) return;
-        tick(world.getTotalWorldTime(), QuestSettings.INSTANCE.getProperty(NativeProps.EDIT_MODE),
-            QuestDatabase.INSTANCE, progress);
+        var server = world.getMinecraftServer();
+        var bridge = MiteQuestEvents.stationBridge(server);
+        if (bridge == null) return;
+        tick(world.getTotalWorldTime(), server.getTickCounter(), QuestSettings.INSTANCE.getProperty(NativeProps.EDIT_MODE), bridge);
     }
 
-    void tick(long time, boolean editMode, QuestDatabase quests, DirtyPlayerSink dirtyPlayers) {
+    void tick(long time, int tick, boolean editMode, QuestEventBridge bridge) {
         UUID owner = state.owner();
         if (!SubmitStationPump.shouldTick(false, state.isSetup(), editMode, time, owner != null)) return;
 
         // Read the current quest definition on each scheduled tick so edits are visible immediately.
-        var quest = quests.get(state.questId());
-        TaskRetrieval task = quest != null && quest.getTasks().getValue(state.taskId()) instanceof TaskRetrieval retrieval
+        var ref = bridge.findTask(state.questId(), state.taskId());
+        TaskRetrieval task = ref != null && ref.task() instanceof TaskRetrieval retrieval
             ? retrieval : null;
         ItemStack input = stacks[SLOT_INPUT];
         boolean outputPresent = stacks[SLOT_OUTPUT] != null || state.outputTag() != null;
-        boolean canAccept = task != null && input != null && !outputPresent && accepts(task, owner, input);
+        boolean canAccept = task != null && input != null && !outputPresent && bridge.eligible(ref, owner)
+            && accepts(task, owner, input);
         var plan = SubmitStationPump.plan(false, state.isSetup(), editMode, time, owner != null,
-            quest != null, task != null, input != null, outputPresent, canAccept);
+            ref != null, task != null, input != null, outputPresent, canAccept);
 
         boolean inventoryChanged = false;
-        boolean taskComplete = task != null && task.isComplete(owner);
-        boolean needsProgressSave = false;
-        boolean reset = false;
+        boolean taskComplete = task != null && (task.isComplete(owner)
+            || task instanceof TaskOptionalRetrieval optional && optional.isSkipped(owner));
         switch (plan.step()) {
             case SUBMIT -> {
                 Item item = input.getItem();
-                int consumed = task.submitItem(owner, matches(item), input.getItemSubtype(),
-                    item.isDamageable(), input.getTagCompound(), input.stackSize);
-                if (consumed > 0) {
-                    input.stackSize -= consumed;
+                NBTTagCompound tags = input.getTagCompound();
+                var sample = new HeldItem(null, input.getItemSubtype(), item.isDamageable(),
+                    tags == null ? null : (NBTTagCompound) tags.copy(), matches(item));
+                bridge.onSubmit(owner, tick, ref, sample, input.stackSize, taken -> {
+                    input.stackSize -= taken;
                     if (input.stackSize == 0) putStack(SLOT_INPUT, null);
-                    inventoryChanged = true;
-                }
+                    onInventoryChanged();
+                });
                 taskComplete = task.isComplete(owner);
-                var outcome = SubmitStationPump.afterSubmit(taskComplete, inventoryChanged);
-                needsProgressSave = outcome.needsUpdate();
-                reset = outcome.resetStation();
             }
             case MOVE_TO_OUTPUT -> {
                 putStack(SLOT_OUTPUT, input);
@@ -140,9 +138,7 @@ public final class TileSubmitStation extends TileEntity implements ISidedInvento
             }
             default -> { }
         }
-        var post = SubmitStationPump.postTick(needsProgressSave, quest != null, true, task != null, taskComplete);
-        if (post.markQuestDirty()) dirtyPlayers.markDirty(owner);
-        reset |= post.resetStation();
+        boolean reset = SubmitStationPump.postTick(false, ref != null, true, task != null, taskComplete).resetStation();
         if (reset) state.reset();
         if (inventoryChanged || reset) onInventoryChanged();
     }
@@ -220,10 +216,10 @@ public final class TileSubmitStation extends TileEntity implements ISidedInvento
     }
 
     private TaskRetrieval liveItemTask() {
-        if (!state.isSetup() || !(worldObj instanceof WorldServer world) || world.isRemote
-            || CommonBootstrap.writableQuestProgress(world.getMinecraftServer()) == null) return null;
-        var quest = QuestDatabase.INSTANCE.get(state.questId());
-        return quest != null && quest.getTasks().getValue(state.taskId()) instanceof TaskRetrieval task ? task : null;
+        if (!state.isSetup() || !(worldObj instanceof WorldServer world) || world.isRemote) return null;
+        var bridge = MiteQuestEvents.stationBridge(world.getMinecraftServer());
+        var ref = bridge == null ? null : bridge.findTask(state.questId(), state.taskId());
+        return ref != null && ref.task() instanceof TaskRetrieval task && bridge.eligible(ref, state.owner()) ? task : null;
     }
 
     private static boolean accepts(TaskRetrieval task, UUID owner, ItemStack stack) {

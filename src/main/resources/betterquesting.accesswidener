@@ -1,4 +1,5 @@
 accessWidener v2 named
+accessible method net/minecraft/EntityPlayer getExperienceRequired (I)I
 accessible method net/minecraft/SaveHandler getWorldDirectory ()Ljava/io/File;
 accessible method net/minecraft/ServerPlayer incrementWindowID ()V
 accessible field net/minecraft/ServerPlayer currentWindowId I

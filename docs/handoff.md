@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+阶段 6 轮询与物品流入事件桥从干净副本的 **4325 / 0 / 0 / 0** 增至 **4345 / 0 / 0 / 0**。离线全量重跑汇总 440 份 JUnit XML。七类入口、两次反转与 Mac 专服取证见 §12.153。
+
 阶段 6 方块破坏、击杀和持物交互从干净副本 `c1f5716` 的 **4310 / 0 / 0 / 0** 增至 **4325 / 0 / 0 / 0**。离线全量重跑汇总 438 份 JUnit XML。事件入口、专服日志和两次反转见 §12.152。
 
 GUI 任务详情与领奖从干净副本 `8a04d8a` 的 **4294 / 0 / 0 / 0** 增至 **4310 / 0 / 0 / 0**，离线全量重跑汇总 437 份 JUnit XML。栅格、状态和三次变异见 §12.151。
@@ -4273,3 +4275,43 @@ Mac 取证使用 `~/.hermes/scripts/bq-mac.sh` 的隔离目录，运行 FishModL
 ```
 
 专服正常停止后，该取证玩家的进度文件记录了 `bq_standard:block_break` 和 `"data:11": [1]`。击杀和持物交互计数的实机行为待验证。Claude 烟测返回 `403 Insufficient account balance`，两个已配置的 Gemini 模型返回模型不存在，Antigravity 账户已禁用。指定渠道的异源审核待补。
+
+### 12.153 阶段 6 轮询与物品流入事件桥
+
+| 任务 | 服务端触发路径 |
+|---|---|
+| Location | RIC 服务端 tick 读取当前世界维度和玩家坐标，按任务半径、距离算法和反转标志判断。已接生物群系和原生视线查询。配置了结构条件时暂停推进，等平台提供结构归属查询。 |
+| Meeting | 同一轮询读取玩家周围的实体包围盒，排除自身及死亡实体。按注册 ID 或子类、配置数量和可选 NBT 比较，玩家目标使用 `Player`。 |
+| XP | 登录基线取 `EntityPlayer.experience` 和 `getExperienceLevel()`。轮询累计正增量，按配置区分原生点数与原生等级。消耗任务从本次连接中已获得且仍可用的经验扣款，扣款同步重设读数，等级进度换算为既有存档单位。 |
+| Scoreboard | 以原生 `Scoreboard.getObjective` 和 `func_96510_d` 只读采样。实际分值变化后才执行配置的比较操作，首次连接读数仅作为基线。 |
+| Retrieval | 原生窗口及漏斗往提交站输入槽供料，`TileSubmitStation.updateEntity` 经绑定任务调用 `TaskRetrieval.submitItem`。实际从站内扣除的数量用于共享，每位接收者单独检查前置。无预算时原物料留在输入槽等待下一次泵送。 |
+| OptionalRetrieval | 可按同一提交路径交付；`/bq_skip <quest UUID> <task index>` 由服务端从发令玩家解析身份与可用任务，只有本人记录跳过。显式选择写入 `skippedUsers:9`，对应条目从本轮物品接收中退出，重置进度时一并清除。 |
+| Crafting | `SlotCrafting.onPickupFromSlot` 捕获当前可取的原生结果槽物品、数量、子类型与 NBT。取用正常返回后才计数，按 `allowCraft` 和任务物品规格判定。 |
+
+`TickThrottle` 每 20 tick 调度轮询，`QuestTickDriver` 在定义间轮转。每个玩家每个服务端 tick 最多访问或应用 32 个任务槽位，轮询和本片事件共享预算。需要延后应用的物品流入和共享事件保留采样结果，下次调度复核任务绑定、成员与前置。接收者各自检查 `canSubmit`、完成状态及前置，保留任务定义的 `LOCKED_PROGRESS`。编辑模式暂停玩法轮询和本片进度变更。
+
+两种增量基线随断线清除，已获得的 XP 进度、分数任务完成标记及可选跳过状态仍由 `QuestProgressLifecycle` 保存。原生每玩家格式维持 `miteTaskProgressFormat:8 = "1"`。新增 XP 的 long `value`、Crafting 的 int 数组 `data` 与 OptionalRetrieval 的 UUID 列表校验；跳过条目的 UUID 必须与文件路径一致。完成和前置解锁后沿用 `qsync` 增量。
+
+两项反转各用 `./gradlew --offline test --rerun-tasks --console=plain --tests` 重跑对应测试类，读取实际变异源码和 XML 后逐字节恢复。
+
+| 临时变异 | XML 四元组 | 唯一失败 |
+|---|---|---|
+| 等级任务读取绝对等级 | 12 / 1 / 0 / 0 | `xpIgnoresAbsoluteLevelOnLoginAndAfterReconnect`，登录原有等级使进度实得 27，预期 0。 |
+| 跳过只改内存，省略 NBT 写入 | 7 / 1 / 0 / 0 | `optionalSkipPersistsWithoutAQuestCompletionAndBlocksFurtherSubmission`，从每玩家文件重载后显式跳过实得 false，预期 true。 |
+
+清理并运行 `./gradlew --offline clean test --rerun-tasks --console=plain` 后，440 份 XML 合计 **4345 / 0 / 0 / 0**。本片新增 20 个用例，其中 13 个覆盖轮询与 7 个覆盖物品流入。
+
+Mac 取证使用 `bq-mac.sh` 的隔离专服与原生 TCP 客户端。临时服务端夹具关闭新世界默认的编辑模式，创建任务和真实配方，移动玩家、生成 Villager、改动原生经验与计分板读数。客户端登录后发送原生合成结果取用、`/bq_skip` 和提交站 shift-click。夹具读取生产路径产生的进度与脏标记。
+
+```text
+[03:25:16] [Server thread/INFO] (STDOUT) Starting minecraft server version 1.6.4-MITE-HDS (R196) DEV
+[03:25:23] [Server thread/INFO] (STDOUT) Done (6.328s)! For help, type "help" or "?"
+[03:26:06] [Server thread/INFO] (betterquesting) [event2-runtime] before native changes Location=false Meeting=false XP=false Scoreboard=false
+[03:26:06] [Server thread/INFO] (betterquesting) [event2-runtime] native dimension=0 x=-51.5 Villager=true XP level 0 -> 1 Score=5
+[03:26:09] [Server thread/INFO] (betterquesting) [event2-runtime] Location=true Meeting=true XP=true XP-progress=7 Scoreboard=true OptionalSkip=true Crafting=4/4 Retrieval=2 InputRemaining=null dirty=false
+[event2-tcp] received quest progress sync fragment (444 bytes)
+```
+
+正常停止后检查实际进度文件，七类 `taskID` 均已保存，XP 为 `value:4 = 7`，Crafting 和 Retrieval 分别写入 `data:11 = [4]` 与 `[2]`。OptionalRetrieval 只写入该玩家的 `skippedUsers:9`，物品计数列表为空。重登基线和消费型 XP 的扣款已做 JVM 回归，图形客户端操作待实测。
+
+异源审核待补。Claude 两次烟测返回 `403 Insufficient account balance`，已配置的 Gemini Carbon 和 Hydrogen Sonar 模型均返回模型不存在。

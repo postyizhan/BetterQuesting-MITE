@@ -92,10 +92,12 @@ public final class CommonBootstrap {
             public void onPlayerLoggedIn(PlayerLoggedInEvent event) {
                 updatePlayerNameCache(event.player());
                 MutationServerWiring.onPlayerLoggedIn(event.player());
+                MiteQuestEvents.onPlayerLoggedIn(event.player());
             }
 
             @Override
             public void onPlayerLoggedOut(PlayerLoggedOutEvent event) {
+                MiteQuestEvents.onPlayerLoggedOut(event.player());
                 InviteSyncServerWiring.onPlayerLoggedOut(event.player());
                 LoginSyncServerWiring.onPlayerLoggedOut(event.player());
                 MutationServerWiring.onPlayerLoggedOut(event.player());
@@ -105,6 +107,7 @@ public final class CommonBootstrap {
             @Override
             public void onServerTick(MinecraftServer server) {
                 InviteSyncServerWiring.onServerTick(server);
+                MiteQuestEvents.onServerTick(server);
             }
         });
         Handlers.Initialization.register(new IInitializationListener() {

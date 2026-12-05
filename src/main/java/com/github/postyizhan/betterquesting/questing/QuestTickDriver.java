@@ -1,23 +1,52 @@
 package com.github.postyizhan.betterquesting.questing;
 
+import com.github.postyizhan.betterquesting.api.questing.tasks.ITask;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskLocation;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskMeeting;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskScoreboard;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskXP;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
- * Applies one already-collected player snapshot to a group of quests: the pure part of the platform
- * tick hook. This class only iterates; where the quests come from (the {@code QuestDatabase}) and
- * the registration of the tick itself are not handled here and stay with the platform layer, which
- * is also responsible for the cadence (see {@link TickThrottle}) and for collecting the snapshot.
- * <p>
- * Each quest receives the same snapshot through {@link QuestInstance#applyPlayerTick}, so this
- * method must be called on the server thread like any other quest state mutation.
- * <p>
- * The return value counts quests, not tasks: a quest contributes {@code 1} when its own
- * {@code applyPlayerTick} reports a change, however many of its tasks changed. The caller may use
- * a non-zero result to decide marking the player dirty; a zero result means no quest changed.
+ * Iterates quest definitions for player tick dispatch. Live observers use the bounded task
+ * traversal and supply connection baselines and eligibility. The whole-quest snapshot overload
+ * retains the original value-only dispatch contract.
  */
 public final class QuestTickDriver {
     private QuestTickDriver() {
+    }
+
+    public record TaskRef(UUID questId, QuestInstance quest, int index, ITask task) {}
+
+    /** Takes one common definition snapshot for all player slices in a polling tick. */
+    public static List<TaskRef> pollTasks(QuestDatabase quests) {
+        List<TaskRef> result = new ArrayList<>();
+        quests.orderedEntries().forEach(entry -> {
+            if (!(entry.getValue() instanceof QuestInstance quest)) return;
+            for (var task : quest.getTasks().getEntries()) {
+                ITask value = task.getValue();
+                if (value instanceof TaskLocation || value instanceof TaskMeeting
+                    || value instanceof TaskXP || value instanceof TaskScoreboard) {
+                    result.add(new TaskRef(entry.getKey(), quest, task.getID(), value));
+                }
+            }
+        });
+        return result;
+    }
+
+    /** Rotates through the poll tasks, returning the next cursor even when a tick runs out of budget. */
+    public static int visitTasks(List<TaskRef> tasks, int cursor, int limit, Predicate<TaskRef> visit) {
+        if (tasks.isEmpty()) return 0;
+        int next = Math.floorMod(cursor, tasks.size());
+        for (int remaining = Math.min(limit, tasks.size()); remaining > 0; remaining--) {
+            if (!visit.test(tasks.get(next))) break;
+            next = (next + 1) % tasks.size();
+        }
+        return next;
     }
 
     /**

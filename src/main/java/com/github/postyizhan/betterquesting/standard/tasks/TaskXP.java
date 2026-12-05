@@ -12,10 +12,8 @@ import net.minecraft.NBTTagCompound;
  * XP task configuration plus the pure value rules upstream applies in {@code detect} /
  * {@code tickTask}.
  *
- * <p>The XP event bridge is not wired up yet: this class only persists the editor-facing settings,
- * the per-player XP progress ({@code long}) and the value-only cost / completion rules. Reading the
- * player's XP, level-to-XP conversion ({@code XPHelper}), granting completion and marking quests
- * dirty all need live game objects and are out of scope.
+ * The server poll supplies earned raw XP or earned levels. Level progress uses the portable
+ * XP curve for storage, so existing saved progress keeps its meaning.
  */
 public class TaskXP extends TaskProgressableBase<Long> {
 
@@ -161,6 +159,32 @@ public class TaskXP extends TaskProgressableBase<Long> {
             return XpCurve.levelXp(amount);
         }
         return Math.max(0L, amount);
+    }
+
+    public long remainingGain(UUID player) {
+        long progress = Math.max(0, getUsersProgress(player));
+        return levels ? Math.max(0L, (long) amount - XpCurve.levelForXp(progress)) : Math.max(0L, amount - progress);
+    }
+
+    /** Records positive gains from the connection baseline in this task's configured units. */
+    public boolean applyEarnedXp(UUID player, long earned) {
+        if (player == null || isComplete(player) || earned <= 0) return false;
+        long target = levels && amount > XpCurve.MAX_EXACT_LEVEL ? Long.MAX_VALUE : requiredXp();
+        long progress = Math.max(0, getUsersProgress(player));
+        long before = progress;
+        long accepted = Math.min(earned, remainingGain(player));
+        if (accepted > 0 && progress < target) {
+            long increase = accepted;
+            if (levels) {
+                int level = XpCurve.levelForXp(progress);
+                int next = (int) Math.min(level + accepted, XpCurve.MAX_EXACT_LEVEL);
+                increase = XpCurve.levelXp(next) - XpCurve.levelXp(level);
+            }
+            progress += Math.min(increase, target - progress);
+            if (progress != before) setUserProgress(player, progress);
+        }
+        if (progress >= target) setComplete(player);
+        return progress >= target || progress != before;
     }
 
     /**

@@ -11,12 +11,7 @@ import net.minecraft.NBTTagCompound;
 /**
  * Meeting task configuration plus the pure half of upstream's candidate filter.
  *
- * <p>Detection is not wired up yet: this class only persists the editor-facing settings, answers
- * the two value-only questions upstream asks in {@code detect} and, through
- * {@link #applyMeeting}, turns an already-counted number of matches into completion. Entity
- * lookup ({@code EntityList}), the AABB scan ({@code getEntitiesWithinAABBExcludingEntity}) and
- * the NBT comparison ({@code ItemComparison.CompareNBTTag}) all need live world objects and are
- * out of scope.
+ * The server collects nearby entities and sends the count of matching candidates to this task.
  */
 public class TaskMeeting extends TaskBase {
 
@@ -29,8 +24,7 @@ public class TaskMeeting extends TaskBase {
     public boolean subtypes = true;
 
     /**
-     * NBT representation of the intended target. Used only for NBT comparison checks, which are
-     * not implemented yet.
+     * NBT representation of the intended target for comparison with the scanned entity.
      */
     public NBTTagCompound targetTags = new NBTTagCompound();
 
@@ -115,10 +109,8 @@ public class TaskMeeting extends TaskBase {
      * only when its registered entity id string equals {@link #idName} exactly, case included.
      * A {@code null} id never qualifies, matching upstream's {@code subjectID == null} guard.
      *
-     * <p>This is only that one check. The NBT comparison upstream performs when
-     * {@link #ignoreNBT} is {@code false} is handled elsewhere, and detection is not yet connected
-     * to the game loop, so a {@code true} result here does <em>not</em> mean the task can currently
-     * be completed in game. See {@link #applyMeeting} for the step that grants completion.
+     * <p>The polling bridge also checks the candidate's NBT when required, then supplies the
+     * match count to {@link #applyMeeting(UUID, int)}.
      */
     public boolean matchesEntityType(String candidateEntityId, boolean assignableToTargetClass) {
         if (candidateEntityId == null) {
@@ -162,15 +154,12 @@ public class TaskMeeting extends TaskBase {
      * keeps no per-player count for this task: the count is rebuilt from the world on every scan.
      */
     public boolean applyMeeting(UUID player, String candidateEntityId, boolean assignableToTargetClass, int matchedCount) {
-        if (player == null || isComplete(player)) {
-            return false;
-        }
-        if (!matchesEntityType(candidateEntityId, assignableToTargetClass)) {
-            return false;
-        }
-        if (!reachedBy(matchedCount)) {
-            return false;
-        }
+        return matchesEntityType(candidateEntityId, assignableToTargetClass) && applyMeeting(player, matchedCount);
+    }
+
+    /** The count contains only candidates which passed the task's type and NBT filters. */
+    public boolean applyMeeting(UUID player, int matchedCount) {
+        if (player == null || isComplete(player) || !reachedBy(matchedCount)) return false;
         setComplete(player);
         return true;
     }

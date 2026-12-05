@@ -12,11 +12,8 @@ import net.minecraft.NBTTagCompound;
  * Scoreboard task configuration plus the pure value rule upstream applies in {@code detect}
  * (TaskScoreboard.java:122).
  *
- * <p>The scoreboard itself is not wired up yet: this class only persists the editor-facing
- * settings, the per-player completion flag and the value-only comparison
- * {@link #isSatisfied}. Reading the objective from the live {@code Scoreboard}, creating it when
- * missing ({@code IScoreObjectiveCriteria} lookup, {@code ScoreDummyCriteria} fallback) and
- * granting completion all need live game objects and are out of scope.
+ * <p>The polling bridge compares native readings against the connection baseline and supplies
+ * the changed score to {@link #applyScore}.
  *
  * <p>Upstream extends {@code TaskBase} directly, not {@code TaskProgressableBase}: the only
  * per-player state is the completion flag and progress is never stored, so this port does the
@@ -118,9 +115,6 @@ public class TaskScoreboard extends TaskBase {
      * {@code operation.checkValues(points, target)} as upstream's {@code detect} does
      * (TaskScoreboard.java:122). {@link #conversion} is display-only and deliberately not
      * applied here.
-     *
-     * <p>Only covers the pure value part: reading the score from the live scoreboard and granting
-     * completion are not wired up yet.
      */
     public boolean isSatisfied(int points) {
         return operation.checkValues(points, target);

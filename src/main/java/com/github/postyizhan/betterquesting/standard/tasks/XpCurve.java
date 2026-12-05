@@ -10,9 +10,8 @@ package com.github.postyizhan.betterquesting.standard.tasks;
  * (lines 69-79) value for value; the inverse {@link #levelForXp} replaces upstream's
  * {@code getXPLevel} (lines 55-67), which leans on a pre-computed 2147-entry table.
  *
- * <p><b>Scope:</b> only the formulas are guaranteed to match upstream {@code XPHelper}. Whether
- * MITE changed its own experience curve has <em>not</em> been verified here and must be checked
- * against runtime data before the platform layer reads real player XP.
+ * <p>MITE's experience curve is read through the native player API. These formulas supply the
+ * portable storage units for levels gained, including progress saved by earlier versions.
  *
  * <p>No Minecraft types, no pre-computed tables, no floating point: every value is exact integer
  * arithmetic in {@code long}.

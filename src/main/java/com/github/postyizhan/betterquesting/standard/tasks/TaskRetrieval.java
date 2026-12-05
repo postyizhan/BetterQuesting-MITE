@@ -343,7 +343,7 @@ public class TaskRetrieval extends TaskProgressableBase<int[]> {
     }
 
     private int applyItem(UUID player, int available, IntPredicate matches) {
-        if (player == null || available <= 0 || isComplete(player)) {
+        if (available <= 0 || !canReceiveItems(player)) {
             return 0;
         }
         int[] progress = getUsersProgress(player);
@@ -395,9 +395,13 @@ public class TaskRetrieval extends TaskProgressableBase<int[]> {
     /** Tests the configured IDs against the same live item, including registry aliases. */
     public boolean canAcceptItem(UUID player, Predicate<String> resolvesToItem, int meta,
                                  boolean damageable, NBTTagCompound tags) {
-        return consume && player != null && !isComplete(player)
+        return consume && canReceiveItems(player)
             && firstUnfilledMatchingIndex(getUsersProgress(player),
                 index -> matchesResolvedItem(index, resolvesToItem, meta, damageable, tags)) >= 0;
+    }
+
+    protected boolean canReceiveItems(UUID player) {
+        return player != null && !isComplete(player);
     }
 
     public int submitItem(UUID player, Predicate<String> resolvesToItem, int meta, boolean damageable,
@@ -481,7 +485,7 @@ public class TaskRetrieval extends TaskProgressableBase<int[]> {
 
     /** Applies one nonempty inventory snapshot. Partial counts are recomputed before any stack is fed. */
     public boolean retrieveItems(UUID player, List<ObservedItem> observed) {
-        if (consume || player == null || requiredItems.isEmpty() || isComplete(player) || observed.isEmpty()) return false;
+        if (consume || !canReceiveItems(player) || requiredItems.isEmpty() || observed.isEmpty()) return false;
 
         int[] previous = getUsersProgress(player);
         int[] progress = previous.clone();

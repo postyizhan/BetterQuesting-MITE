@@ -12,7 +12,8 @@
     "NetServerHandlerLoginSyncMixin",
     "NetServerHandlerQuestEventMixin",
     "NetServerHandlerSubmitStationMixin",
-    "ServerPlayerQuestDeathMixin"
+    "ServerPlayerQuestDeathMixin",
+    "SlotCraftingQuestMixin"
   ],
   "client": [
     "FontRendererMixin",

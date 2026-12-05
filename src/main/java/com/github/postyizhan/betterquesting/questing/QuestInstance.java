@@ -299,12 +299,9 @@ public class QuestInstance implements IQuest {
      * task types upstream advances from its living-update tick handler
      * ({@code bq_standard.handlers.EventHandler.onEntityLiving}, EventHandler.java:251-271) rather
      * than from a game event. Upstream dispatches {@code ITaskTickable.tickTask} there every tick
-     * per player; this port has no such living-update event (MITE's RIC event API only offers
-     * login / logout and registration events), so the tick is replaced by "snapshot + pure
-     * dispatch": the platform layer collects the snapshot and the cadence, this method only hands
-     * the snapshot to the tasks' existing {@code apply*} entry points. Nothing else of upstream is
-     * reproduced here: no {@code ticksExisted} cadence, no {@code EDIT_MODE} gate, no party
-     * ({@code ParticipantInfo}) expansion and no dirty marking. Those stay with the caller.
+     * per player. This value-only overload keeps its original cumulative-XP contract. The server
+     * uses {@link QuestTickDriver#visitTasks} to dispatch bounded samples and handles XP and
+     * scoreboard baselines, edit mode, party eligibility and dirty marking at the bridge.
      * <p>
      * Dispatch is by task type; every other task type is skipped, because it is driven by game
      * events and takes no part in tick polling:

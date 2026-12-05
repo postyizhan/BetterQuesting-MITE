@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.IntPredicate;
+import java.util.function.Predicate;
 import net.minecraft.NBTBase;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
@@ -17,12 +19,8 @@ import net.minecraft.NBTTagList;
  * Crafting task configuration plus the pure value rules upstream applies in
  * {@code detect} and {@code onItemInternal}.
  *
- * <p>The craft / smelt / anvil event handlers and the statistics lookup are not wired up yet:
- * this class only persists the editor-facing settings, the per-player per-item counts and the
- * value-only checks (spec matching, completion check, which counter a crafted item belongs to).
- * Resolving {@link ItemTypeSpec#itemId} against the item registry, the ore dictionary lookup,
- * deciding whether the target item is damageable and granting completion all need live game
- * objects and are out of scope.
+ * The server supplies crafting result item IDs and registry aliases. Smelting, anvil results and
+ * crafted-item statistics are separate sources.
  */
 public class TaskCrafting extends TaskProgressableBase<int[]> {
 
@@ -347,6 +345,20 @@ public class TaskCrafting extends TaskProgressableBase<int[]> {
      */
     public boolean applyCrafted(UUID player, String itemId, int itemMeta, boolean itemDamageable,
                                  boolean itemOreDictMatch, NBTTagCompound itemTags, int produced) {
+        return applyCrafted(player, produced,
+            index -> matchesRequired(index, itemId, itemMeta, itemDamageable, itemOreDictMatch, itemTags));
+    }
+
+    /** Applies a live crafting result using the server's item lookup for each configured ID. */
+    public boolean applyCrafted(UUID player, Predicate<String> resolvesToItem, int meta,
+                                boolean damageable, NBTTagCompound tags, int produced) {
+        return allowCraft && applyCrafted(player, produced, index -> {
+            String id = requiredItems.get(index).itemId;
+            return id != null && resolvesToItem.test(id) && matchesRequired(index, id, meta, damageable, false, tags);
+        });
+    }
+
+    private boolean applyCrafted(UUID player, int produced, IntPredicate matches) {
         if (player == null || produced <= 0 || isComplete(player)) {
             return false;
         }
@@ -357,7 +369,7 @@ public class TaskCrafting extends TaskProgressableBase<int[]> {
             if (progress[i] >= amount) {
                 continue;
             }
-            if (!matchesRequired(i, itemId, itemMeta, itemDamageable, itemOreDictMatch, itemTags)) {
+            if (!matches.test(i)) {
                 continue;
             }
             // 差额写法：避免 progress > 0 且 produced 接近 Integer.MAX_VALUE 时 int 加法溢出（与 TaskRetrieval 一致）

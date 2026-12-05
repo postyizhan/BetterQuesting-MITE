@@ -1,22 +1,30 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
+import com.github.postyizhan.betterquesting.api.questing.IQuest;
 import com.github.postyizhan.betterquesting.api.questing.tasks.ITask;
 import com.github.postyizhan.betterquesting.platform.api.DirtyPlayerSink;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
+import com.github.postyizhan.betterquesting.questing.QuestTickDriver.TaskRef;
 import com.github.postyizhan.betterquesting.questing.party.PartyManager;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskBlockBreak;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskCrafting;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskHunt;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskInteractItem;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskOptionalRetrieval;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskRetrieval;
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -24,13 +32,17 @@ import net.minecraft.NBTTagCompound;
 
 /** Dispatches server gameplay snapshots for one server session. */
 final class QuestEventBridge {
+    static final int TASKS_PER_PLAYER_TICK = 32;
     private final QuestDatabase quests;
     private final PartyManager parties;
     private final DirtyPlayerSink dirtyPlayers;
     private final Consumer<Changes> sync;
     private final LongSupplier clock;
     private final Set<BlockPosition> brokenThisTick = new HashSet<>();
+    private final Map<UUID, Integer> taskCounts = new HashMap<>();
+    private final Map<UUID, ArrayDeque<PendingTask>> pending = new HashMap<>();
     private int breakTick;
+    private int budgetTick;
 
     QuestEventBridge(QuestDatabase quests, PartyManager parties, DirtyPlayerSink dirtyPlayers,
                      Consumer<Changes> sync, LongSupplier clock) {
@@ -77,12 +89,98 @@ final class QuestEventBridge {
         });
     }
 
-    private int apply(Actor actor, BiPredicate<ITask, UUID> applyTask) {
-        Set<UUID> participants = new LinkedHashSet<>();
-        participants.add(actor.id());
-        var party = parties == null ? null : parties.getParty(actor.id());
-        if (party != null) participants.addAll(party.getValue().getMembers());
+    void onCrafted(Actor actor, int tick, HeldItem item, int amount) {
+        if (!actor.canProgress() || amount <= 0) return;
+        Batch batch = new Batch(tick, actor.id());
+        quests.orderedEntries().forEach(entry -> {
+            if (!(entry.getValue() instanceof QuestInstance quest)) return;
+            for (var entryTask : quest.getTasks().getEntries()) {
+                if (!(entryTask.getValue() instanceof TaskCrafting task) || !task.allowCraft) continue;
+                var ref = new TaskRef(entry.getKey(), quest, entryTask.getID(), task);
+                batch.share(ref, player -> task.applyCrafted(player, item.matchesId(), item.meta(),
+                    item.damageable(), item.tags(), amount), false);
+            }
+        });
+        batch.finish();
+    }
 
+    TaskRef findTask(UUID questId, int index) {
+        if (questId == null || index < 0 || !(quests.get(questId) instanceof QuestInstance quest)) return null;
+        ITask task = quest.getTasks().getValue(index);
+        return task == null ? null : new TaskRef(questId, quest, index, task);
+    }
+
+    int onSubmit(UUID owner, int tick, TaskRef ref, HeldItem item, int amount, IntConsumer debit) {
+        if (ref == null || !(ref.task() instanceof TaskRetrieval task) || !eligible(ref, owner)
+            || !reserve(tick, owner)) return 0;
+        int taken = task.submitItem(owner, item.matchesId(), item.meta(), item.damageable(), item.tags(), amount);
+        if (taken == 0) return 0;
+        debit.accept(taken);
+        Batch batch = new Batch(tick, owner);
+        batch.record(owner, ref.questId());
+        batch.share(ref, player -> !player.equals(owner) && task.submitItem(player, item.matchesId(),
+            item.meta(), item.damageable(), item.tags(), taken) > 0, true);
+        batch.finish();
+        return taken;
+    }
+
+    boolean skipOptional(Actor actor, int tick, UUID questId, int index) {
+        if (!actor.canProgress()) return false;
+        TaskRef ref = findTask(questId, index);
+        UUID player = actor.id();
+        if (ref == null || !(ref.task() instanceof TaskOptionalRetrieval task) || !eligible(ref, player)
+            || !quests.isUnlockedFor(ref.quest(), player) || !reserve(tick, player) || !task.skip(player)) return false;
+        Map<UUID, Set<UUID>> changed = new HashMap<>();
+        recordChange(changed, player, questId);
+        finish(changed, Set.of(player), quests.orderedEntries().toList());
+        return true;
+    }
+
+    boolean reserve(int tick, UUID player) {
+        if (budgetTick != tick) {
+            budgetTick = tick;
+            taskCounts.clear();
+        }
+        int count = taskCounts.getOrDefault(player, 0);
+        if (count >= TASKS_PER_PLAYER_TICK) return false;
+        taskCounts.put(player, count + 1);
+        return true;
+    }
+
+    void drainPending(int tick) {
+        if (pending.isEmpty()) return;
+        Map<UUID, Set<UUID>> changed = new HashMap<>();
+        var playerQueues = pending.entrySet().iterator();
+        while (playerQueues.hasNext()) {
+            var entry = playerQueues.next();
+            UUID player = entry.getKey();
+            ArrayDeque<PendingTask> queue = entry.getValue();
+            while (!queue.isEmpty() && reserve(tick, player)) {
+                PendingTask update = queue.removeFirst();
+                TaskRef ref = update.ref();
+                if (quests.get(ref.questId()) != ref.quest() || ref.quest().getTasks().getValue(ref.index()) != ref.task()
+                    || !participants(update.source()).contains(player) || !eligible(ref, player)) continue;
+                if (update.apply().test(player)) recordChange(changed, player, ref.questId());
+            }
+            if (queue.isEmpty()) playerQueues.remove();
+        }
+        if (!changed.isEmpty()) finish(changed, changed.keySet(), quests.orderedEntries().toList());
+    }
+
+    boolean eligible(TaskRef ref, UUID player) {
+        return !ref.task().isComplete(player) && canProgress(ref.quest(), player);
+    }
+
+    private Set<UUID> participants(UUID source) {
+        Set<UUID> participants = new LinkedHashSet<>();
+        participants.add(source);
+        var party = parties == null ? null : parties.getParty(source);
+        if (party != null) participants.addAll(party.getValue().getMembers());
+        return participants;
+    }
+
+    private int apply(Actor actor, BiPredicate<ITask, UUID> applyTask) {
+        Set<UUID> participants = participants(actor.id());
         Map<UUID, Set<UUID>> changed = new HashMap<>();
         var definitions = quests.orderedEntries().toList();
         for (var entry : definitions) {
@@ -96,8 +194,12 @@ final class QuestEventBridge {
                 }
             }
         }
-        if (changed.isEmpty()) return 0;
+        return finish(changed, participants, definitions);
+    }
 
+    private int finish(Map<UUID, Set<UUID>> changed, Set<UUID> participants,
+                       List<Map.Entry<UUID, IQuest>> definitions) {
+        if (changed.isEmpty()) return 0;
         Set<UUID> global = new HashSet<>();
         Set<QuestPlayer> completedThisEvent = new HashSet<>();
         long completedAt = clock.getAsLong();
@@ -141,6 +243,44 @@ final class QuestEventBridge {
             && (quest.getProperty(NativeProps.LOCKED_PROGRESS) || quests.isUnlockedFor(quest, player));
     }
 
+    final class Batch {
+        private final int tick;
+        private final UUID source;
+        private final Set<UUID> participants;
+        private final Map<UUID, Set<UUID>> changed = new HashMap<>();
+
+        Batch(int tick, UUID source) {
+            this.tick = tick;
+            this.source = source;
+            this.participants = participants(source);
+        }
+
+        boolean hasEligibleRecipient(TaskRef ref) {
+            return participants.stream().anyMatch(player -> eligible(ref, player));
+        }
+
+        void share(TaskRef ref, Predicate<UUID> apply, boolean sourceReserved) {
+            for (UUID player : participants) {
+                if (!eligible(ref, player)) continue;
+                if ((sourceReserved && player.equals(source)) || reserve(tick, player)) {
+                    if (apply.test(player)) record(player, ref.questId());
+                } else {
+                    pending.computeIfAbsent(player, ignored -> new ArrayDeque<>())
+                        .addLast(new PendingTask(source, ref, apply));
+                }
+            }
+        }
+
+        private void record(UUID player, UUID quest) {
+            recordChange(changed, player, quest);
+        }
+
+        void finish() {
+            if (!changed.isEmpty()) QuestEventBridge.this.finish(changed, participants, quests.orderedEntries().toList());
+        }
+    }
+
+    private record PendingTask(UUID source, TaskRef ref, Predicate<UUID> apply) {}
     private record QuestPlayer(UUID quest, UUID player) {}
 
     record Actor(UUID id, boolean connected, boolean creative, boolean spectator) {

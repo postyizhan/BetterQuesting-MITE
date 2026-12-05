@@ -1,6 +1,8 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.api.properties.NativeProps;
+import com.github.postyizhan.betterquesting.api.util.NbtTagComparison;
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.Actor;
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.BlockBreak;
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.BlockPosition;
@@ -9,13 +11,23 @@ import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.Change
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.HeldItem;
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.Interact;
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.Kill;
+import com.github.postyizhan.betterquesting.platform.fml.QuestPollingBridge.ExperienceAccess;
+import com.github.postyizhan.betterquesting.platform.fml.QuestPollingBridge.PlayerView;
+import com.github.postyizhan.betterquesting.platform.fml.QuestPollingBridge.ScoreReading;
+import com.github.postyizhan.betterquesting.platform.fml.QuestPollingBridge.XpReading;
 import com.github.postyizhan.betterquesting.platform.fml.mixin.EntityListAccessor;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.questing.QuestTickDriver;
 import com.github.postyizhan.betterquesting.questing.party.PartyManager;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskLocation;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskMeeting;
+import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import com.google.common.base.Suppliers;
 import huix.glacier.api.registry.RegistryIds;
 import huix.glacier.api.registry.sync.remappers.RegistryRemapper;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -23,15 +35,22 @@ import moddedmite.rustedironcore.api.event.Handlers;
 import moddedmite.rustedironcore.api.event.listener.IEntityEventListener;
 import net.minecraft.Block;
 import net.minecraft.DamageSource;
+import net.minecraft.Entity;
 import net.minecraft.EntityList;
 import net.minecraft.EntityLivingBase;
 import net.minecraft.EntityPlayer;
 import net.minecraft.EnumGameType;
 import net.minecraft.Item;
 import net.minecraft.ItemStack;
+import net.minecraft.MathHelper;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.RaycastCollision;
+import net.minecraft.Score;
+import net.minecraft.ScoreObjective;
+import net.minecraft.Scoreboard;
 import net.minecraft.ServerPlayer;
+import net.minecraft.SlotCrafting;
+import net.minecraft.Vec3;
 import net.minecraft.World;
 import net.minecraft.WorldServer;
 import net.minecraft.server.MinecraftServer;
@@ -46,6 +65,7 @@ public final class MiteQuestEvents {
     private MiteQuestEvents() {}
 
     static void register() {
+        Handlers.Command.register(event -> event.register(new OptionalRetrievalSkipCommand()));
         Handlers.EntityEvent.register(new IEntityEventListener() {
             @Override
             public void onDeath(EntityLivingBase victim, DamageSource source) {
@@ -57,14 +77,171 @@ public final class MiteQuestEvents {
     static void onServerStarted(MinecraftServer server) {
         QuestProgressLifecycle progress = CommonBootstrap.writableQuestProgress(server);
         PartyManager parties = CommonBootstrap.partyManagerActiveForSync(server) ? PartyManager.INSTANCE : null;
-        current = progress == null ? null : new Session(server, Thread.currentThread(),
-            new QuestEventBridge(QuestDatabase.INSTANCE, parties, progress,
-                changes -> sync(server, changes), System::currentTimeMillis));
+        if (progress == null) {
+            current = null;
+            return;
+        }
+        var bridge = new QuestEventBridge(QuestDatabase.INSTANCE, parties, progress,
+            changes -> sync(server, changes), System::currentTimeMillis);
+        current = new Session(server, Thread.currentThread(), bridge, new QuestPollingBridge(bridge));
     }
 
     static void onServerStopping(MinecraftServer server) {
         Session session = current;
         if (session != null && session.server() == server) current = null;
+    }
+
+    static void onPlayerLoggedIn(ServerPlayer player) {
+        Session session = sessionFor(player);
+        if (session != null && actor(player, player.worldObj).canProgress() && !editMode()) {
+            session.polling().connected(player.playerNetServerHandler, xpReading(player), ownScores(player));
+        }
+    }
+
+    static void onPlayerLoggedOut(ServerPlayer player) {
+        Session session = sessionFor(player);
+        if (session != null) session.polling().disconnected(player.playerNetServerHandler);
+    }
+
+    static void onServerTick(MinecraftServer server) {
+        Session session = current;
+        if (session == null || session.server() != server || !session.isCurrent()) return;
+        if (editMode()) {
+            session.polling().reset();
+            return;
+        }
+        int tick = server.getTickCounter();
+        session.bridge().drainPending(tick);
+        var manager = server.getConfigurationManager();
+        if (!QuestPollingBridge.shouldPoll(tick) || manager == null || manager.playerEntityList.isEmpty()) return;
+        var tasks = QuestTickDriver.pollTasks(QuestDatabase.INSTANCE);
+        for (Object entry : manager.playerEntityList) {
+            if (!(entry instanceof ServerPlayer player)) continue;
+            try {
+                var world = player.worldObj;
+                Actor actor = actor(player, world);
+                if (!actor.canProgress()) {
+                    session.polling().disconnected(player.playerNetServerHandler);
+                    continue;
+                }
+                Scoreboard board = world.getScoreboard();
+                var own = board.func_96510_d(player.getEntityName());
+                var xp = new ExperienceAccess(() -> xpReading(player), player::getExperienceLevel,
+                    EntityPlayer::getExperienceRequired, cost -> player.addExperience(-cost));
+                session.polling().poll(tick, tasks, new PlayerView(actor, player.playerNetServerHandler,
+                    world.provider.dimensionId, player.posX, player.posY, player.posZ, xp, () -> ownScores(player),
+                    name -> scoreReading(board, own, name), task -> passesLocationFilters(player, world, task),
+                    task -> meetingCount(player, world, task)));
+            } catch (RuntimeException failure) {
+                BetterQuestingMod.LOGGER.error("Could not poll BetterQuesting tasks for {}", player.getEntityName(), failure);
+            }
+        }
+    }
+
+    private static XpReading xpReading(ServerPlayer player) {
+        return new XpReading(player.experience, player.getExperienceLevel());
+    }
+
+    private static Map<String, ScoreReading> ownScores(ServerPlayer player) {
+        Map<String, ScoreReading> scores = new HashMap<>();
+        Map<?, ?> entries = player.worldObj.getScoreboard().func_96510_d(player.getEntityName());
+        entries.forEach((key, value) -> {
+            if (key instanceof ScoreObjective objective && value instanceof Score score) {
+                scores.put(objective.getName(), new ScoreReading(objective, score.getScorePoints()));
+            }
+        });
+        return scores;
+    }
+
+    static ScoreReading scoreReading(Scoreboard board, Map<?, ?> ownScores, String name) {
+        ScoreObjective objective = board.getObjective(name);
+        if (objective == null) return null;
+        return new ScoreReading(objective, ownScores.get(objective) instanceof Score score ? score.getScorePoints() : null);
+    }
+
+    private static boolean passesLocationFilters(ServerPlayer player, World world, TaskLocation task) {
+        if (task.biome >= 0 && world.getBiomeGenForCoords(MathHelper.floor_double(player.posX),
+            MathHelper.floor_double(player.posZ)).biomeID != task.biome) return false;
+        if (!task.visible || task.range <= 0) return true;
+        var hit = world.getBlockCollisionForVision(
+            Vec3.createVectorHelper(player.posX, player.posY + player.getEyeHeight(), player.posZ),
+            Vec3.createVectorHelper(task.x, task.y, task.z), false);
+        return hit == null || !hit.isBlock();
+    }
+
+    private static int meetingCount(ServerPlayer player, World world, TaskMeeting task) {
+        if (task.range < 0) return 0;
+        Class<?> target = entityClass(task.idName);
+        if (target == null) return 0;
+        var box = player.boundingBox.expand(task.range, task.range, task.range);
+        // Large edited ranges would otherwise iterate every chunk in the rectangle, including unloaded ones.
+        var nearby = task.range <= 64 ? world.getEntitiesWithinAABBExcludingEntity(player, box) : world.loadedEntityList;
+        int count = 0;
+        for (Object candidate : nearby) {
+            if (!(candidate instanceof Entity entity) || entity == player || !entity.isEntityAlive()
+                || !box.intersectsWith(entity.boundingBox)) continue;
+            String id = entity instanceof EntityPlayer ? PLAYER_ID : EntityList.getEntityString(entity);
+            if (!task.matchesEntityType(id, target.isInstance(entity))) continue;
+            if (!task.ignoreNBT && !NbtTagComparison.compareCompounds(task.targetTags, entityTags(entity), true)) continue;
+            if (task.reachedBy(++count)) break;
+        }
+        return count;
+    }
+
+    private static Class<?> entityClass(String id) {
+        return PLAYER_ID.equals(id) ? EntityPlayer.class : EntityListAccessor.bq$getStringToClassMapping().get(id);
+    }
+
+    private static NBTTagCompound entityTags(Entity entity) {
+        NBTTagCompound tags = new NBTTagCompound();
+        if (entity instanceof EntityPlayer) {
+            tags.setString("id", PLAYER_ID);
+            entity.writeToNBT(tags);
+        } else {
+            entity.writeToNBTOptional(tags);
+        }
+        return tags;
+    }
+
+    static QuestEventBridge stationBridge(MinecraftServer server) {
+        Session session = current;
+        return session != null && session.server() == server && session.isCurrent() ? session.bridge() : null;
+    }
+
+    static boolean skipOptional(ServerPlayer player, UUID quest, int task) {
+        Session session = sessionFor(player);
+        return session != null && !editMode() && session.bridge().skipOptional(actor(player, player.worldObj),
+            session.server().getTickCounter(), quest, task);
+    }
+
+    public static CraftCapture beforeCraftPickup(ServerPlayer player, SlotCrafting slot, ItemStack stack) {
+        try {
+            Session session = sessionFor(player);
+            if (session == null || editMode() || player.openContainer != slot.getContainer() || stack == null
+                || stack.stackSize <= 0 || slot.getStack() != stack || !player.openContainer.canInteractWith(player)
+                || !slot.canPlayerCraftItem(player)) return null;
+            Actor actor = actor(player, player.worldObj);
+            if (!actor.canProgress()) return null;
+            HeldItem item = taskItem(stack);
+            return item.id() == null ? null : new CraftCapture(session, actor, item, stack.stackSize);
+        } catch (RuntimeException failure) {
+            BetterQuestingMod.LOGGER.error("Could not capture BetterQuesting crafting result", failure);
+            return null;
+        }
+    }
+
+    public static void afterCraftPickup(CraftCapture capture) {
+        if (capture == null || !capture.session().isCurrent()) return;
+        try {
+            capture.session().bridge().onCrafted(capture.actor(), capture.session().server().getTickCounter(),
+                capture.item(), capture.amount());
+        } catch (RuntimeException failure) {
+            BetterQuestingMod.LOGGER.error("Could not apply BetterQuesting crafting result", failure);
+        }
+    }
+
+    private static boolean editMode() {
+        return QuestSettings.INSTANCE.getProperty(NativeProps.EDIT_MODE);
     }
 
     public static BreakCapture beforeBlockRemoval(ServerPlayer player, World world, int x, int y, int z) {
@@ -109,19 +286,9 @@ public final class MiteQuestEvents {
             String entityId = playerTarget ? PLAYER_ID : EntityList.getEntityString(victim);
             if (entityId == null) return;
             session.bridge().onKill(new Kill(actor, entityId, source.getDamageType(), id -> {
-                Class<?> target = PLAYER_ID.equals(id) ? EntityPlayer.class
-                    : EntityListAccessor.bq$getStringToClassMapping().get(id);
+                Class<?> target = entityClass(id);
                 return target != null && target.isInstance(victim);
-            }, Suppliers.memoize(() -> {
-                NBTTagCompound tags = new NBTTagCompound();
-                if (playerTarget) {
-                    tags.setString("id", PLAYER_ID);
-                    victim.writeToNBT(tags);
-                } else {
-                    victim.writeToNBTOptional(tags);
-                }
-                return tags;
-            })));
+            }, Suppliers.memoize(() -> entityTags(victim))));
         } catch (RuntimeException failure) {
             BetterQuestingMod.LOGGER.error("Could not apply BetterQuesting entity death", failure);
         }
@@ -213,13 +380,21 @@ public final class MiteQuestEvents {
     }
 
     private static HeldItem heldItem(ItemStack stack) {
+        return sampleItem(stack, false);
+    }
+
+    static HeldItem taskItem(ItemStack stack) {
+        return sampleItem(stack, true);
+    }
+
+    private static HeldItem sampleItem(ItemStack stack, boolean subtype) {
         Item item = stack == null || stack.stackSize <= 0 ? null : stack.getItem();
         if (item == null) return EMPTY_HAND;
         var registry = RegistryRemapper.<Item>getRegistryRemapper(RegistryIds.ITEMS);
         var name = registry == null ? null : registry.getRegistry().getKey(item);
         String id = name == null ? "mite:" + item.itemID : name.toString();
         var tags = stack.getTagCompound();
-        return new HeldItem(id, stack.getItemDamage(), item.isDamageable(),
+        return new HeldItem(id, subtype ? stack.getItemSubtype() : stack.getItemDamage(), item.isDamageable(),
             tags == null ? null : (NBTTagCompound) tags.copy(),
             configured -> configured != null && (id.equals(configured) || MiteItemLookup.findTaskItem(configured) == item));
     }
@@ -235,7 +410,7 @@ public final class MiteQuestEvents {
         }
     }
 
-    private record Session(MinecraftServer server, Thread thread, QuestEventBridge bridge) {
+    private record Session(MinecraftServer server, Thread thread, QuestEventBridge bridge, QuestPollingBridge polling) {
         boolean isCurrent() {
             return current == this && Thread.currentThread() == thread
                 && CommonBootstrap.writableQuestProgress(server) != null;
@@ -244,4 +419,5 @@ public final class MiteQuestEvents {
 
     public record BreakCapture(Session session, BlockBreak event) {}
     public record InteractionCapture(Session session, Interact event) {}
+    public record CraftCapture(Session session, Actor actor, HeldItem item, int amount) {}
 }

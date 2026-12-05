@@ -11,11 +11,8 @@ import net.minecraft.NBTTagCompound;
 /**
  * Location task configuration plus pure geometry.
  *
- * <p>Detection is not wired up yet: this class only persists the editor-facing settings and answers
- * the position-related questions upstream asks in {@code internalDetect}, plus
- * {@link #applyPosition}, which turns an already-collected position into completion. Everything
- * else in that method (biome matching, structure lookup and the {@code visible} line-of-sight ray
- * trace) needs live world objects and is out of scope.
+ * The polling bridge supplies the player's dimension and coordinates and checks biome and
+ * visibility conditions. The structure condition requires a structure membership lookup.
  */
 public class TaskLocation extends TaskBase {
 
@@ -159,16 +156,12 @@ public class TaskLocation extends TaskBase {
      * complete (a completed task is never granted again) or the position condition does not hold.
      */
     public boolean applyPosition(UUID player, int playerDimension, double playerX, double playerY, double playerZ) {
-        if (player == null || isComplete(player)) {
-            return false;
-        }
-        boolean matched = isWithinRange(playerDimension, playerX, playerY, playerZ);
-        if (invert) {
-            matched = !matched;
-        }
-        if (!matched) {
-            return false;
-        }
+        return applyPosition(player, isWithinRange(playerDimension, playerX, playerY, playerZ));
+    }
+
+    /** Applies the positional test combined with any supported world predicates. */
+    public boolean applyPosition(UUID player, boolean matchesPosition) {
+        if (player == null || isComplete(player) || matchesPosition == invert) return false;
         setComplete(player);
         return true;
     }

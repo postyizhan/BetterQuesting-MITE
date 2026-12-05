@@ -1,19 +1,73 @@
 package com.github.postyizhan.betterquesting.standard.tasks;
 
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskOptionalRetrieval;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
+import net.minecraft.NBTTagCompound;
+import net.minecraft.NBTTagList;
+import net.minecraft.NBTTagString;
 
 /**
  * Optional retrieval task, the port of upstream {@code bq_standard.tasks.TaskOptionalRetrieval}
  * (TaskOptionalRetrieval.java:10-26).
  *
- * <p>Configuration ({@code requiredItems} and the six flags), per-player progress, the NBT save /
- * load format and the completion rule ({@link #isSatisfied}) are all inherited unchanged from
- * {@link TaskRetrieval}. Exactly as upstream, this subclass differs from its parent in only three
- * places: the unlocalised display name, the factory id, and {@link #ignored(UUID)}.
+ * A player can explicitly skip the item submission for the current quest run. Keep that choice
+ * separate from the item counters and the completion flag, which the quest can set on its own.
  */
 public class TaskOptionalRetrieval extends TaskRetrieval {
+    public static final String SKIPPED_USERS = "skippedUsers";
+    private final Set<UUID> skippedUsers = new TreeSet<>();
+
+    public boolean isSkipped(UUID player) {
+        return player != null && skippedUsers.contains(player);
+    }
+
+    public boolean skip(UUID player) {
+        return canReceiveItems(player) && skippedUsers.add(player);
+    }
+
+    @Override
+    protected boolean canReceiveItems(UUID player) {
+        return super.canReceiveItems(player) && !isSkipped(player);
+    }
+
+    @Override
+    public void resetUser(UUID player) {
+        super.resetUser(player);
+        if (player == null) skippedUsers.clear();
+        else skippedUsers.remove(player);
+    }
+
+    @Override
+    public NBTTagCompound writeProgressToNBT(NBTTagCompound nbt, List<UUID> users) {
+        super.writeProgressToNBT(nbt, users);
+        NBTTagList skipped = new NBTTagList();
+        for (UUID player : skippedUsers) {
+            if (users == null || users.contains(player)) skipped.appendTag(new NBTTagString("", player.toString()));
+        }
+        if (skipped.tagCount() > 0) nbt.setTag(SKIPPED_USERS, skipped);
+        else nbt.removeTag(SKIPPED_USERS);
+        return nbt;
+    }
+
+    @Override
+    public void readProgressFromNBT(NBTTagCompound nbt, boolean merge) {
+        super.readProgressFromNBT(nbt, merge);
+        if (!merge) skippedUsers.clear();
+        for (var tag : NbtCompat.elements(NbtCompat.getListOrEmpty(nbt, SKIPPED_USERS))) {
+            if (!(tag instanceof NBTTagString name) || name.data == null) continue;
+            try {
+                UUID player = UUID.fromString(name.data);
+                if (player.toString().equals(name.data)) skippedUsers.add(player);
+            } catch (IllegalArgumentException malformedUuid) {
+                // A malformed entry does not prevent other players' choices from loading.
+            }
+        }
+    }
 
     @Override
     public String getUnlocalisedName() {

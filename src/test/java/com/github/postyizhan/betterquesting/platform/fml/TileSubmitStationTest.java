@@ -182,6 +182,7 @@ class TileSubmitStationTest {
         final QuestDatabase quests = new QuestDatabase();
         final TaskRetrieval task = new TaskRetrieval();
         final List<UUID> dirty = new ArrayList<>();
+        final QuestEventBridge bridge = new QuestEventBridge(quests, null, dirty::add, ignored -> {}, () -> 42);
 
         Fixture(int requiredAmount) {
             ItemTypeSpec spec = new ItemTypeSpec();
@@ -193,7 +194,7 @@ class TileSubmitStationTest {
         }
 
         void tick(long time, boolean editMode) {
-            station.tick(time, editMode, quests, dirty::add);
+            station.tick(time, (int) time, editMode, bridge);
         }
     }
 }
