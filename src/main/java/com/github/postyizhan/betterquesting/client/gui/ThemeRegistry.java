@@ -84,6 +84,10 @@ public final class ThemeRegistry {
             color(fields, "contentBackground"), color(fields, "accentColor"),
             color(fields, "disabledColor"), dimension(fields, "padding"),
             dimension(fields, "borderWidth"), dimension(fields, "titleHeight"),
+            dimensionOrDefault(fields, "nodeWidth", BQTheme.DEFAULT.nodeWidth()),
+            dimensionOrDefault(fields, "nodeHeight", BQTheme.DEFAULT.nodeHeight()),
+            dimensionOrDefault(fields, "columnGap", BQTheme.DEFAULT.columnGap()),
+            dimensionOrDefault(fields, "rowGap", BQTheme.DEFAULT.rowGap()),
             texture(fields.get("nineSliceTexture")));
     }
 
@@ -94,7 +98,8 @@ public final class ThemeRegistry {
             String name = json.nextName();
             JsonToken expected;
             switch (name) {
-                case "padding", "borderWidth", "titleHeight" -> expected = JsonToken.NUMBER;
+                case "padding", "borderWidth", "titleHeight", "nodeWidth", "nodeHeight",
+                    "columnGap", "rowGap" -> expected = JsonToken.NUMBER;
                 case "panelBackground", "borderColor", "titleBackground", "titleText",
                     "contentBackground", "accentColor", "disabledColor", "nineSliceTexture" ->
                     expected = JsonToken.STRING;
@@ -137,6 +142,10 @@ public final class ThemeRegistry {
         } catch (NumberFormatException invalid) {
             throw new IllegalArgumentException(field + " must be an integer");
         }
+    }
+
+    private static int dimensionOrDefault(Map<String, String> fields, String field, int fallback) {
+        return fields.containsKey(field) ? dimension(fields, field) : fallback;
     }
 
     private static ResourceKey texture(String value) {

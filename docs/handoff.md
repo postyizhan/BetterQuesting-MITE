@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+GUI 任务线布局与滚动裁剪从干净副本的 **4235 / 0 / 0 / 0** 增至 **4250 / 0 / 0 / 0**，离线全量重跑汇总 431 份 JUnit XML。绘制入口、栅格和变异证据见 §12.147。
+
 GUI 主题与面板骨架从干净副本的 **4215 / 0 / 0 / 0** 增至 **4235 / 0 / 0 / 0**。`./gradlew --offline test --rerun-tasks --console=plain` 的全量结果来自 429 份 JUnit XML。资源接线、像素断言和三次反转见 §12.146。
 
 `loot_sync` 从干净副本 `0f2f7cb` 的 **4183 / 0 / 0 / 0** 增至 **4201 / 0 / 0 / 0**。全量离线重跑汇总 424 份 JUnit XML。接线、联机与变异证据见 §12.144。观察站切片从干净的 `0f2f7cb` 的 **4183 / 0 / 0 / 0** 增至 **4197 / 0 / 0 / 0**，离线全量重跑共 424 份 JUnit XML。接线、专服重载和三轮变异见 §12.145。
@@ -4077,3 +4079,34 @@ Linux aarch64 / Java 17 隔离专服通过原版放置和 `onPlayerRightClickChe
 三次变异均在核对源码与 XML 后恢复。Qwen `qwen3.8-flash` 补审给出 `Approve with Comments`。复核确认纹理轴长度为 0 已被 UV 边界拒绝，并补充对应断言。窄边框按可用空间分摊，失败纹理记录随单个绘制目标销毁。Claude 两次烟测均返回 `403 Insufficient account balance`，两个 Gemini 路由报告模型不存在，Antigravity 返回 `403 PERMISSION_DENIED`。指定的 Claude/Gemini 审核待补。
 
 恢复后运行 `./gradlew --offline test --rerun-tasks --console=plain`。429 份 XML 汇总 **4235 / 0 / 0 / 0**，其中主题注册 13 项、无头面板 7 项。四元组顺序为 tests / failures / errors / skipped。
+
+### 12.147 阶段 5 第 2 片任务线布局与滚动裁剪
+
+`QuestLineLayout` 以 UUID 和依赖构建任务线。迭代遍历将强连通分量归入同一列，沿分量间的最长前置路径计算列深，同列按 UUID 自然顺序排布。图外依赖跳过，每个含环的布局实例发一次 WARN。`project` 返回包括视口外节点在内的屏幕矩形。屏幕坐标等于视口原点加屏幕单位的有符号 pan，再加经 zoom 缩放的内容坐标。zoom 范围为 0.5–2.0。
+
+`BQTheme` 与主题 JSON 提供 `nodeWidth`、`nodeHeight`、`columnGap`、`rowGap`，默认分别为 24、12、16、8。旧主题省略的字段逐项使用内置值。`QuestLineCanvasModel` 先画横后竖的主题边框色连线，再以 `accentColor` 或 `disabledColor` 画节点。填充在取整前与内容视口求交，和原任务列表投影共用矩形裁剪。深图测试以 12000 个节点验证了远端平移、跨入视口的连线及 600 条可见绘制命令。
+
+`MiteCanvasScreen.forQuestLine` 接收布局、完成任务 ID 集合和视图变换，复用标题、装饰页签与内容背景。下一片可把章节数据和完成快照交给该入口，用同一屏幕投影实现命中检测、拖拽和缩放。
+
+无头栅格走屏幕绘制路径。默认主题下，未完成节点中心 `(37,69)` 为 `FF686868`，已完成节点中心 `(77,89)` 和 `(117,69)` 为 `FF779AC5`。正交折点 `(64,69)` 和 `(104,89)` 为 `FF3C3C3C`，`(65,80)` 为内容底色 `FF1A1A1A`。同一节点在 pan `(7,-2)` 下从 `(32,61,24,12)` 缩为 `(29,58,12,6)`，两个矩形内全为 `FF686868`。视口外节点的整个 `[66,90) × [26,38)` 区域保持预填的 `FF1A1A1A`。平移时，标题栏 `(25,34)` 保持 `FF282828`，面板右内边距 `(141,108)` 保持 `E0101010`，面板外 `(148,108)` 为 `00000000`。
+
+```sh
+./gradlew --offline test --rerun-tasks --console=plain --tests '*QuestLinePanelRasterTest'
+./gradlew --offline test --rerun-tasks --console=plain \
+  --tests '*QuestLineLayoutTest.ordersColumnsByLongestPrerequisitePathAndRowsByUuid' \
+  --tests '*QuestLinePanelRasterTest.nodeCentersReflectCompletionInTopologicalColumns'
+./gradlew --offline test --rerun-tasks --console=plain \
+  --tests '*QuestLinePanelRasterTest.connectionStaysAttachedToSinglePixelNodesAtHalfZoom'
+```
+
+| 临时改动 | XML 四元组 | 失败用例与断言 |
+|---|---|---|
+| 删掉 `CanvasRect.clip` 的四边相交 | 6 / 3 / 0 / 0 | `keepsOffscreenNodePixelsAtTheContentBackground` 的 `(66,26)` 期望 `FF1A1A1A`，实得 `FF779AC5`。 `clipsPannedGraphAtTheTopAndLeftOfTheContent` 的 `(25,34)` 期望 `FF282828`，实得 `FF686868`。 `clipsPannedGraphAtTheBottomAndRightOfTheContent` 的 `(141,108)` 期望 `E0101010`，实得 `FF779AC5` |
+| 用 UUID 遍历序号代替 `columns.get(id)` | 2 / 2 / 0 / 0 | `ordersColumnsByLongestPrerequisitePathAndRowsByUuid` 的根节点期望 `(26,36,24,12)`，实得 `(146,36,24,12)`。 `nodeCentersReflectCompletionInTopologicalColumns` 的 `(37,69)` 期望 `FF686868`，实得 `FF779AC5` |
+| 新增半倍缩放断言时，线条上边沿仍从节点中线开始 | 1 / 1 / 0 / 0 | `connectionStaysAttachedToSinglePixelNodesAtHalfZoom` 的 `(1,0)` 期望 `FF3C3C3C`，实得 `FF1A1A1A` |
+
+裁剪变异在新增单像素连线用例前运行。两次临时变异均核对源码和 XML 后恢复。半倍缩放用例通过把连线条带对齐到节点中线修复。
+
+最终运行 `./gradlew --offline test --rerun-tasks --console=plain`。431 份 XML 汇总 **4250 / 0 / 0 / 0**，其中新增布局 6 项、无头栅格 7 项、主题注册 2 项。
+
+Claude 烟测返回 `403 Insufficient account balance`，两个已配置 Gemini 模型返回 `404 model_not_found`，Antigravity 返回 `403 PERMISSION_DENIED`。指定渠道的异源审核待补。Qwen `qwen3.8-flash` 对布局和裁剪的只读补审质疑逆后序和极端坐标取整，生产 diff 的整批补审输出截断。使用独立可达性算法穷举 65536 个四节点有向图（含自环），节点矩形和 WARN 次数均与实现一致。另以五个极端坐标用例验证正面积交集先于整数转换，超出视口的几何丢弃。

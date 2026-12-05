@@ -1,0 +1,67 @@
+package com.github.postyizhan.betterquesting.client.gui;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+
+/** Screen-space fills for a quest line. Every command is clipped to the content viewport. */
+public final class QuestLineCanvasModel {
+    private final List<CanvasRectCommand> commands;
+
+    private QuestLineCanvasModel(List<CanvasRectCommand> commands) {
+        this.commands = List.copyOf(commands);
+    }
+
+    public static QuestLineCanvasModel of(
+        QuestLineLayout layout, CanvasRect viewport, double zoom, double panX, double panY, Set<UUID> completed
+    ) {
+        Objects.requireNonNull(completed, "completed");
+        Map<UUID, QuestLineLayout.ScreenRect> nodes = layout.project(viewport, zoom, panX, panY);
+        BQTheme theme = layout.theme();
+        List<CanvasRectCommand> commands = new ArrayList<>();
+        double stroke = Math.max(1.0, zoom); // One content unit, with one draw unit as the visible minimum.
+        nodes.forEach((id, node) -> {
+            for (UUID requirement : layout.requirementsOf(id)) {
+                addConnection(commands, viewport, nodes.get(requirement), node, stroke, theme.borderColor());
+            }
+        });
+        nodes.forEach((id, node) -> addFill(commands, viewport, node.x(), node.y(), node.right(), node.bottom(),
+            completed.contains(id) ? theme.accentColor() : theme.disabledColor()));
+        return new QuestLineCanvasModel(commands);
+    }
+
+    public List<CanvasRectCommand> commands() {
+        return commands;
+    }
+
+    private static void addConnection(
+        List<CanvasRectCommand> commands, CanvasRect viewport,
+        QuestLineLayout.ScreenRect from, QuestLineLayout.ScreenRect to, double stroke, int color
+    ) {
+        double startY = from.centerY() - stroke / 2;
+        double endY = to.centerY() - stroke / 2;
+        // The vertical leg runs just outside the destination box. For a same-column edge
+        // (including a cycle) it runs along the right side of the column.
+        double right = from.x() == to.x() ? to.right() + stroke : to.x();
+        double bendX = right - stroke;
+        addFill(commands, viewport, from.right(), startY, right, startY + stroke, color);
+        if (endY < startY) {
+            addFill(commands, viewport, bendX, endY, right, startY, color);
+        } else {
+            addFill(commands, viewport, bendX, startY + stroke, right, endY + stroke, color);
+        }
+    }
+
+    private static void addFill(
+        List<CanvasRectCommand> commands, CanvasRect viewport,
+        double left, double top, double right, double bottom, int color
+    ) {
+        CanvasRect rectangle = CanvasRect.clip(viewport, left, top, right, bottom);
+        if (rectangle != null) {
+            commands.add(new CanvasRectCommand(rectangle, color));
+        }
+    }
+}

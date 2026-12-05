@@ -14,6 +14,10 @@ public record BQTheme(
     int padding,
     int borderWidth,
     int titleHeight,
+    int nodeWidth,
+    int nodeHeight,
+    int columnGap,
+    int rowGap,
     ResourceKey nineSliceTexture
 ) {
     /** Emergency copy of the packaged default, used if the resource itself cannot be read. */
@@ -22,10 +26,25 @@ public record BQTheme(
         0xFF282828, QuestListCanvasModel.TITLE_COLOR, 0xFF1A1A1A, 0xFF779AC5, 0xFF686868,
         QuestListCanvasModel.PADDING, CanvasPanelChrome.BORDER_THICKNESS, 16, null);
 
+    /** Creates a theme with the default quest-line dimensions. */
+    public BQTheme(
+        int panelBackground, int borderColor, int titleBackground, int titleText,
+        int contentBackground, int accentColor, int disabledColor, int padding,
+        int borderWidth, int titleHeight, ResourceKey nineSliceTexture
+    ) {
+        this(panelBackground, borderColor, titleBackground, titleText, contentBackground, accentColor,
+            disabledColor, padding, borderWidth, titleHeight, 24, 12, 16, 8, nineSliceTexture);
+    }
+
     public BQTheme {
         checkDimension("padding", padding, 0);
         checkDimension("borderWidth", borderWidth, 1);
         checkDimension("titleHeight", titleHeight, 1);
+        // Two unscaled units still cover one pixel at the minimum quest-line zoom.
+        checkDimension("nodeWidth", nodeWidth, 2);
+        checkDimension("nodeHeight", nodeHeight, 2);
+        checkDimension("columnGap", columnGap, 2);
+        checkDimension("rowGap", rowGap, 0);
     }
 
     private static void checkDimension(String name, int value, int minimum) {

@@ -210,24 +210,9 @@ public final class PanelRenderProjection {
                 CanvasPoint bottomRight = transform.contentToScreen(
                     (double) rectangle.x() + rectangle.width(),
                     (double) rectangle.y() + rectangle.height());
-                double clipRight = (double) clip.x() + clip.width();
-                double clipBottom = (double) clip.y() + clip.height();
-                // Confine each edge to the clip first, then round. Selection works to 1e9 while a
-                // draw coordinate is bounded by CanvasRect, so an edge far outside the clip would
-                // otherwise take the whole fill with it; the renderer scissors to this same clip, so
-                // the confined fill covers exactly the pixels the unconfined one would.
-                int left = drawCoordinate(confined(topLeft.x(), clip.x(), clipRight));
-                int top = drawCoordinate(confined(topLeft.y(), clip.y(), clipBottom));
-                int right = drawCoordinate(confined(bottomRight.x(), clip.x(), clipRight));
-                int bottom = drawCoordinate(confined(bottomRight.y(), clip.y(), clipBottom));
-                if (right <= left || bottom <= top) {
-                    // Sub-draw-unit after confining and rounding: the draw seam is promised positive
-                    // extents, and a zero-area fill is invisible anyway, so publish nothing for it.
-                    return null;
-                }
-                return new CanvasRectCommand(
-                    new CanvasRect(left, top, right - left, bottom - top),
-                    rectangleCommand.color());
+                CanvasRect clipped = CanvasRect.clip(clip, topLeft.x(), topLeft.y(),
+                    bottomRight.x(), bottomRight.y());
+                return clipped == null ? null : new CanvasRectCommand(clipped, rectangleCommand.color());
             }
             if (command instanceof CanvasNineSliceCommand image) {
                 // Keep the image edges in place so clipping can't change the slice positions or UVs.
@@ -267,11 +252,8 @@ public final class PanelRenderProjection {
     /**
      * Rounds a transformed coordinate onto the integer draw grid, rejecting unbounded results.
      *
-     * <p>Both guards are unreachable defence in depth rather than live filters:
-     * {@link CanvasScrollTransform} only ever returns finite coordinates, and every value handed
-     * here is either an edge already confined to the clip or a text anchor selection placed inside
-     * it, so it lies within a {@link CanvasRect}'s own bound. They stay so that a future change
-     * which breaks either property drops one command loudly instead of publishing nonsense.</p>
+     * <p>Nine-slice edges keep their original positions to preserve UVs. An edge outside the
+     * {@link CanvasRect} range drops that command.</p>
      */
     private static int drawCoordinate(double value) {
         if (!Double.isFinite(value)) {
@@ -284,15 +266,6 @@ public final class PanelRenderProjection {
         return (int) rounded;
     }
 
-    /**
-     * Confines one translated edge to the clip so a bounded draw command can carry it.
-     *
-     * <p>A non-finite input propagates rather than being silently pinned to an edge, so
-     * {@link #drawCoordinate} stays the single place that rejects it.</p>
-     */
-    private static double confined(double value, double minimum, double maximum) {
-        return Math.max(minimum, Math.min(maximum, value));
-    }
     /** Returns the screen-space clip, or empty for the projection that draws nothing. */
     public Optional<CanvasRect> clip() {
         return Optional.ofNullable(clip);

@@ -11,7 +11,7 @@ import java.util.Optional;
  * rectangles and anchor containment for text. This adapter dispatches the selected geometry
  * and breaks a missing nine-slice texture into solid border strips.</p>
  *
- * <p>There are two entry points, and they deliberately differ in <em>who</em> selected the commands.</p>
+ * <p>Each entry point uses the command selection appropriate to its model.</p>
  * <ul>
  * <li>The raw-model entry ({@link #draw(CanvasModel)} and {@link #draw(CanvasModel, CanvasRect)})
  * is handed a model in the caller's own coordinate space; selection is this class's job and the
@@ -22,6 +22,7 @@ import java.util.Optional;
  * verbatim and must <em>not</em> be re-selected here: a re-selection would run strict half-open
  * anchor containment on resolved coordinates and drop a text anchor that rounding moved up to half
  * a unit onto the clip's half-open edge, a tolerance the projection publishes on purpose.</li>
+ * <li>The quest-line entry dispatches rectangle fills that were clipped during projection.</li>
  * </ul>
  * <p>Command order is always the source's own order.</p>
  *
@@ -99,6 +100,11 @@ public final class CanvasRenderAdapter implements CanvasAdapterListener {
         return dispatch(model.commands());
     }
 
+    /** Draws quest-line commands already confined to the content viewport. */
+    public int drawQuestLine(QuestLineCanvasModel model) {
+        return dispatch(model.commands());
+    }
+
     /**
      * Dispatches the commands the composition keeps for {@code clip}, in order, inside one balanced
      * clip scope. A clip that is null or has no positive area draws nothing.
@@ -168,7 +174,7 @@ public final class CanvasRenderAdapter implements CanvasAdapterListener {
         }
     }
 
-    private int dispatch(List<CanvasCommand> commands) {
+    private int dispatch(List<? extends CanvasCommand> commands) {
         int dispatched = 0;
         for (CanvasCommand command : commands) {
             if (issue(command)) {

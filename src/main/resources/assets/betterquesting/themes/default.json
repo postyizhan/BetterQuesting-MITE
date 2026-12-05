@@ -9,5 +9,9 @@
   "padding": 6,
   "borderWidth": 1,
   "titleHeight": 16,
+  "nodeWidth": 24,
+  "nodeHeight": 12,
+  "columnGap": 16,
+  "rowGap": 8,
   "nineSliceTexture": null
 }

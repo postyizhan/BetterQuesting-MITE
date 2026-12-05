@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
+import com.github.postyizhan.betterquesting.client.gui.CanvasAdapterListener;
 import com.github.postyizhan.betterquesting.client.gui.CanvasDrawTarget;
 import com.github.postyizhan.betterquesting.client.gui.CanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.CanvasPanelChrome;
@@ -7,20 +8,24 @@ import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRenderAdapter;
 import com.github.postyizhan.betterquesting.client.gui.GuiScreenCanvasAdapter;
 import com.github.postyizhan.betterquesting.client.gui.PanelInteractionController;
+import com.github.postyizhan.betterquesting.client.gui.QuestLineCanvasModel;
+import com.github.postyizhan.betterquesting.client.gui.QuestLineLayout;
 import com.github.postyizhan.betterquesting.client.gui.QuestListCanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.QuestListKeyInput;
 import com.github.postyizhan.betterquesting.client.gui.QuestListPanelLayout;
 import com.github.postyizhan.betterquesting.client.gui.QuestListQueryState;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import org.lwjgl.input.Mouse;
 
 /**
- * Production MITE bridge for a controller-driven canvas screen.
+ * Production MITE bridge for quest canvas screens.
  *
- * <p>The platform target is created once per screen and is handed to a renderer that reads the
- * controller's published projection from the inherited draw callback. The superclass remains the
- * owner of lifecycle ordering and input fallback.</p>
+ * <p>The platform target is created once per screen. The inherited draw callback paints the
+ * controller's published list projection or the prepared quest-line fills. The superclass owns
+ * lifecycle ordering and input fallback.</p>
  */
 public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
     /**
@@ -107,6 +112,34 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
             panelLayout.chrome(), panelLayout, null);
     }
 
+    /** Creates a read-only quest-line screen with the current theme and supplied view transform. */
+    public static MiteCanvasScreen forQuestLine(
+        CanvasRect panelBounds, QuestLineLayout layout, Set<UUID> completed, double zoom, double panX, double panY
+    ) {
+        return forQuestLine(panelBounds, layout, completed, zoom, panX, panY, new MiteCanvasDrawTarget());
+    }
+
+    static MiteCanvasScreen forQuestLine(
+        CanvasRect panelBounds, QuestLineLayout layout, Set<UUID> completed, double zoom, double panX, double panY,
+        CanvasDrawTarget target
+    ) {
+        QuestListPanelLayout panel = QuestListPanelLayout.of(panelBounds, layout.theme());
+        QuestLineCanvasModel model = QuestLineCanvasModel.of(layout, panel.contentBounds(), zoom, panX, panY, completed);
+        return new MiteCanvasScreen(panel, model, new CanvasRenderAdapter(target));
+    }
+
+    private MiteCanvasScreen(QuestListPanelLayout panel, QuestLineCanvasModel model, CanvasRenderAdapter renderer) {
+        super(CanvasModel.empty(), new CanvasAdapterListener() {
+            @Override
+            public void onDraw(CanvasModel ignored, int mouseX, int mouseY, float partialTicks) {
+                renderer.drawQuestLine(model);
+            }
+        });
+        this.renderer = renderer;
+        this.chrome = panel.chrome();
+        this.panelLayout = panel;
+    }
+
     private MiteCanvasScreen(
         CanvasModel model,
         PanelInteractionController controller,
@@ -170,7 +203,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         super.keyTyped(character, keyCode);
     }
 
-    /** Paints the fixed panel before the superclass draws the clipped, scrollable list. */
+    /** Paints the fixed panel before the superclass draws the content. */
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
         renderer.draw(chrome);

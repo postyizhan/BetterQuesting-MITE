@@ -18,6 +18,22 @@ public record CanvasRect(int x, int y, int width, int height) {
         }
     }
 
+    /** Clips transformed edges before rounding to the bounded draw grid. */
+    static CanvasRect clip(CanvasRect viewport, double left, double top, double right, double bottom) {
+        left = Math.max(left, viewport.x());
+        top = Math.max(top, viewport.y());
+        right = Math.min(right, viewport.x() + viewport.width());
+        bottom = Math.min(bottom, viewport.y() + viewport.height());
+        if (!(right > left && bottom > top)) {
+            return null;
+        }
+        int x = (int) Math.round(left);
+        int y = (int) Math.round(top);
+        int width = (int) Math.round(right) - x;
+        int height = (int) Math.round(bottom) - y;
+        return width > 0 && height > 0 ? new CanvasRect(x, y, width, height) : null;
+    }
+
     static void validateCoordinate(int coordinate, String name) {
         if (coordinate < -MAX_COORDINATE || coordinate > MAX_COORDINATE) {
             throw new IllegalArgumentException(name + " outside canvas bounds: " + coordinate);

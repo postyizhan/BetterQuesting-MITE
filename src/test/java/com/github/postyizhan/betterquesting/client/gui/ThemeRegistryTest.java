@@ -34,6 +34,23 @@ class ThemeRegistryTest {
     }
 
     @Test
+    void readsOptionalQuestLineDimensionsIndividually() throws IOException {
+        String custom = packagedDefault()
+            .replace("\"nodeWidth\": 24", "\"nodeWidth\": 30")
+            .replace("  \"nodeHeight\": 12,\n", "")
+            .replace("\"columnGap\": 16", "\"columnGap\": 7")
+            .replace("\"rowGap\": 8", "\"rowGap\": 3");
+        List<String> warnings = new ArrayList<>();
+        BQTheme theme = new ThemeRegistry(key -> bytes(custom), warnings::add).resolve("custom");
+
+        assertEquals(30, theme.nodeWidth());
+        assertEquals(12, theme.nodeHeight());
+        assertEquals(7, theme.columnGap());
+        assertEquals(3, theme.rowGap());
+        assertTrue(warnings.isEmpty());
+    }
+
+    @Test
     void missingThemeLoadsPackDefaultAndWarnsOnce() throws IOException {
         List<ResourceKey> paths = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
@@ -61,6 +78,7 @@ class ThemeRegistryTest {
         "\"borderWidth\": 0",
         "\"borderWidth\": \"1\"",
         "\"borderWidth\": 1, \"borderWidth\": 2",
+        "\"borderWidth\": 1, \"nodeHeight\": 12",
         "\"borderWidth\": 1, \"nineSliceTexture\": \"../panel.png\""
     })
     void malformedThemeFallsBackWithOneWarning(String invalid) throws IOException {
