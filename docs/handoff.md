@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+`Loot Chest` 在干净的 `6e6c327` 上从 **4075 / 0 / 0 / 0** 增至 **4089 / 0 / 0 / 0**。方块、原生窗口、持久发放和取证记录见 §12.138。
+
 `party_sync` 本批实测 **4064 / 0 / 0 / 0**，接线与运行时证据见 §12.136；`setting_sync` 从干净副本的 4049 / 0 / 0 / 0 增至 **4060 / 0 / 0 / 0**，证据见 §12.137。`feat/claim-wiring` 的基线见 §12.135。`fix/name-sync-mutation` 的基线见 §12.134。
 
 本节数字由 2026-12-02 在 **Linux aarch64 载体**（`carrier`，仓库已从 Mac 迁到 `~/code/BetterQuesting-MITE`）实测，每条都给了复现命令。**接手后第一件事是重跑这些命令核对**，不要假设它们仍然成立。
@@ -3846,3 +3848,29 @@ FishModLoader 3.4.2 上通过 RIC 双向注册 `betterquesting:setting_sync`。�
 | 跳过写入拒绝分支 | `SettingSyncServerWiringTest.authenticatedWritesReceiveAnExplicitRefusalAndOneLogPerWindow` | 3 测试，1 失败，首个窗口预期一条日志 `[0]`，实得 `[]` |
 
 图形客户端验证待补。Claude CLI 两次烟测均返回 `403 Insufficient account balance`，异源审核待通路恢复。
+
+### 12.138 Loot Chest 方块、原生容器与持久发放
+
+上游 `ItemLootChest` 的加权分支在右键时选组、抽取并发放，随后发送展示报文。本片提供可放置的箱子和每个放置实例的持久结果。参考 [ItemLootChest.java](../BetterQuesting-master/src/main/java/bq_standard/items/ItemLootChest.java#L117) 与 [LootSaveLoad.java](../BetterQuesting-master/src/main/java/bq_standard/handlers/LootSaveLoad.java#L28)。
+
+- `BetterQuestingRegistry` 注册方块及其 TileEntity，放置物品由 RIC 创建。区块 NBT 保存放置实例的 UUID，拆除即消耗该实例，历史记录随世界保留。
+- 当前服务端从世界根的 `QuestLoot.json` 只读加载 `groups:9`。已有的结构验证和原件保全先执行，再用 `LootRegistry` 加载被保全的快照。首次开箱使用服务端 RNG 加权选组和抽取条目。组缺失、列表损坏或选中物品无法解析时存下空结果并记录原因。
+- 首次有效领取把 `LootClaimFrame` 和领取者一起写入 `betterquesting/LootChests/<箱子 UUID>.json`，完成原子文件替换后调用 MITE 的背包入库或掉落。重开可预览原结果，每个服务端身份至多获发一次。发放中途失败时保留已经写入的领取记录。
+- 原生窗口复用 `ServerPlayer.displayGUIChest` 和 `ContainerChest`。箱子区域使用只读 `ISidedInventory`，同步标题及最多 54 槽的物品类型、数量和损伤值。奖励的 NBT 留在实际发放栈上。方块实体存档、完整抽取记录与领取者清单留在服务端。注册、tick 和窗口字节码见 [platform-probes.md](platform-probes.md#2026-12-05-loot-chest-原生容器)。
+
+| 证据 | 实测 |
+|---|---|
+| 全量 JUnit XML | `./gradlew --offline clean test --rerun-tasks --console=plain`，干净基线 407 份 XML 为 **4075 / 0 / 0 / 0**。最终 410 份 XML 为 **4089 / 0 / 0 / 0**，新增发放 8 项、容器与方块实体 3 项、组加载 3 项。 |
+| 专服首次开箱 | 实际放置方块、创建 TileEntity 并调用右键入口。真实 `ServerPlayer` 获发 2 个苹果，`Packet100OpenWindow` 的 window ID 与服务端容器一致，`Packet104WindowItems` 的展示栈数量为 2 且无奖励 NBT。普通点击与 shift-click 均无法移动展示栈。包由探针的内存连接捕获。 |
+| 专服重启 | 把配置数量改成 7 后重启，区块载入同一箱子 UUID。原玩家获发 0，另一玩家获发原抽取的 2，展示仍为 2。 |
+| 缺失与损坏 | 缺失 `QuestLoot.json` 时落下空结果并记录缺组警告。用错误类型的 `rewards` 重启时记录具体错误，新放置的箱子打开为空，已有箱子保留快照。 |
+
+变异逐项运行 `./gradlew --offline test --rerun-tasks --console=plain --tests '<类名和用例>'`。三次 XML 四元组均为 **1 / 1 / 0 / 0**。每次核对变异行和 XML 后按字节恢复源码，再执行上表的全量测试。
+
+| 临时变异 | 失败用例 | 断言证据 |
+|---|---|---|
+| 跳过领取者检查 | `LootChestServiceTest.recordsEachClaimBeforePayingAndRejectsDuplicatesAcrossReloads` | 期望发放 1 次，实得 2 次 |
+| 对已有记录再次走抽取分支 | `LootChestServiceTest.reopensTheOriginalRollWithoutDrawingAgain` | 重开已保存的箱子时再次调用 RNG |
+| 允许拿取展示槽 | `LootChestInventoryTest.displaySlotRejectsPickupAndPlacement` | 期望 `canTakeStack` 为 `false`，实得 `true` |
+
+图形客户端点击验证待补。异源审核通道故障，Claude CLI 两次烟测返回 `403 Insufficient account balance`，两个已配置的 Gemini 路由均返回模型不存在。

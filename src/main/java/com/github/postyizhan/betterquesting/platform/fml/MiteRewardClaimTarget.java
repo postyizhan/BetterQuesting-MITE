@@ -49,7 +49,7 @@ final class MiteRewardClaimTarget implements RewardClaimTarget {
         return true;
     }
 
-    private static Item findItem(String itemId) {
+    static Item findItem(String itemId) {
         if (itemId == null) return null;
         if (itemId.startsWith("mite:")) {
             try {

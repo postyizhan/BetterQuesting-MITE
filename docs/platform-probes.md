@@ -171,6 +171,33 @@ MITE 的 `ChatAllowedCharacters.allowedCharacters` 是 `String`，内容来自�
 2. 为 BQ 自有 S2C open 消息携带 window id 与受限 GUI type；客户端 handler 创建对应 `GuiContainer`，并将同一 window id 写入 container。
 3. 在落地前以真实客户端连接验证 slot click、关闭和错误 window id；该选择属于阶段 8 内容设计，本轮不实现。
 
+### 2026-12-05 Loot Chest 原生容器
+
+以当前构建的 Loom named intermediate jar 和依赖缓存中的 FishModLoader 3.4.2、RustedIronCore 1.5.0 取证。
+
+```sh
+mite_jar="$(find ~/.gradle/caches/fml-loom/minecraftMaven -path '*/minecraft-merged-empty-intermediate/*' -name '*.jar' | sort | tail -1)"
+fml_jar="$(find ~/.gradle/caches/modules-2/files-2.1 -name 'FishModLoader-3.4.2.jar' | head -1)"
+ric_jar="$(find ~/.gradle/caches/modules-2/files-2.1 -name 'RustedIronCore-1.5.0.jar' | head -1)"
+javap -p -c -classpath "$mite_jar" net.minecraft.Block net.minecraft.BlockContainer net.minecraft.ITileEntityProvider \
+    net.minecraft.TileEntity net.minecraft.Chunk net.minecraft.World
+javap -p -c -classpath "$mite_jar" net.minecraft.ISidedInventory net.minecraft.ServerPlayer \
+    net.minecraft.Packet100OpenWindow net.minecraft.ContainerChest net.minecraft.Container net.minecraft.Slot
+javap -p -c -v -classpath "$fml_jar" net.xiaoyu233.fml.reload.event.TileEntityRegisterEvent \
+    net.xiaoyu233.fml.reload.transform.registry.TileEntityRegistryMixin net.xiaoyu233.fml.reload.utils.IdUtil
+javap -p -c -classpath "$ric_jar" huix.glacier.api.entrypoint.IGameRegistry huix.glacier.api.registry.MinecraftRegistry
+```
+
+| 所需能力 | 字节码证据 |
+|---|---|
+| 方块与放置物品 | `IGameRegistry.onGameRegistry()`、`IdUtil.getNextBlockID()`、`MinecraftRegistry.registerBlock(Block,String,String)`。RIC 的实现同时创建 `ItemBlock`。右键入口为 `Block.onBlockActivated(World,int,int,int,EntityPlayer,EnumFace,float,float,float)`。 |
+| TileEntity 注册与保存 | `BlockContainer` 实现 `ITileEntityProvider.createNewTileEntity(World)`。FML 在 `TileEntity.<clinit>` 末尾发送 `TileEntityRegisterEvent`，其公开 `register(Class,String)` 接到原版 NBT 映射。原版 `readFromNBT` / `writeToNBT` 保存注册名和坐标。区块在缺少实例时用方块工厂创建 TileEntity。 |
+| TileEntity tick | `World.updateEntities()` 在有效且所在区块已加载时调用 `TileEntity.updateEntity()`。Loot Chest 由右键驱动，可使用 TileEntity 的默认 tick。 |
+| 原生箱子窗口 | `ServerPlayer.displayGUIChest(int,int,int,IInventory)` 按顺序发出类型 0 的 `Packet100OpenWindow`、创建 `ContainerChest`、设置相同的 window ID 并注册同步监听。类型 0 的客户端分支用标题和槽数创建 `InventoryBasic`，再调用 `displayGUIChest`。窗口标题的线格式上限为 32 个 Java char。 |
+| 展示槽隔离 | `ContainerChest.transferStackInSlot` 调用 `Container.mergeItemStack`，其中对已有堆叠的合并早于 `Slot.isItemValid` 检查。Loot Chest 只为自己的展示库存替换槽位的存取判定，并禁用该窗口的 shift-click 转移。方块实体沿用返回 null 的 `getDescriptionPacket()`。 |
+
+三类所需入口都存在。Loot Chest 使用原生箱子的窗口和槽位同步，定制逻辑限于展示槽的读写权限。
+
 ## ResourceLocation 不可用作逻辑 ID（blocker，已由字节码确认）
 
 MITE 的 `net.minecraft.ResourceLocation` 不是纯值对象：它的构造器会把实例登记进一个静态待校验队列，随后由集成服务器 tick 周期性校验该资源文件是否真实存在，缺失时在客户端 HUD 上持续渲染红字错误。上游 BetterQuesting 把 `ResourceLocation` 当作纯逻辑标识（属性 key、factory ID、注册表 key），直接照搬会让每一个逻辑 ID 都变成一条虚假的资源缺失报错。

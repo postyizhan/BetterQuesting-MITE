@@ -1,7 +1,10 @@
 package com.github.postyizhan.betterquesting.storage;
 
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocuments;
 import com.github.postyizhan.betterquesting.core.storage.json.MalformedJsonDocumentException;
+import com.github.postyizhan.betterquesting.core.storage.json.NbtJsonCodec;
+import com.github.postyizhan.betterquesting.standard.loot.LootRegistry;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.io.File;
@@ -27,8 +30,11 @@ import java.time.format.DateTimeFormatter;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import net.minecraft.NBTBase;
+import net.minecraft.NBTTagCompound;
+import net.minecraft.NBTTagList;
 
-/** Bounded, structural-only handling for the world-root QuestLoot.json. */
+/** Bounded, read-only handling for the world-root QuestLoot.json. */
 public final class QuestLootPersistence {
     public static final String PATH = "QuestLoot.json";
     public static final long MAX_DOCUMENT_BYTES = 8L * 1024L * 1024L;
@@ -41,6 +47,7 @@ public final class QuestLootPersistence {
     private final Path worldRoot;
     private final ArtifactWriter artifactWriter;
     private AnalysisResult completed;
+    private JsonObject readableDocument;
 
     public QuestLootPersistence(Path worldRoot) {
         this(worldRoot, new NioArtifactWriter(Clock.systemUTC(), new NioDurability(),
@@ -91,8 +98,7 @@ public final class QuestLootPersistence {
             }
             String value = version.getAsString();
             if (CURRENT_FORMAT.equals(value)) {
-                return blocked(source,
-                    "current mitePortFormat recognized; LootRegistry semantics are deferred to stage 7");
+                return recognize(source, documentRoot, "current mitePortFormat recognized");
             }
             if (isCanonicalPositiveInteger(value)) {
                 return blocked(source, "unsupported future mitePortFormat: " + value);
@@ -110,8 +116,56 @@ public final class QuestLootPersistence {
         if (groups == null || !groups.isJsonObject()) {
             return quarantine(source, "expected groups:9 object at document root");
         }
-        return blocked(source,
-            "legacy QuestLoot envelope recognized; LootRegistry semantics are deferred to stage 7");
+        return recognize(source, documentRoot, "legacy QuestLoot envelope recognized");
+    }
+
+    /** Loads the recognized snapshot for server-side draws. QuestLoot.json stays read-only. */
+    public synchronized Optional<LootRegistry> loadGroups() throws IOException {
+        analyze();
+        if (readableDocument == null) return Optional.empty();
+
+        JsonElement groups = readableDocument.get("groups:9");
+        if (groups == null || !groups.isJsonObject()
+            || hasTypeConflict(readableDocument, "groups", "groups:9")) {
+            throw new MalformedJsonDocumentException("expected one groups:9 object in QuestLoot.json");
+        }
+        String[] problem = {null};
+        NbtJsonCodec codec = new NbtJsonCodec(message -> problem[0] = message);
+        NBTTagCompound root = new NBTTagCompound();
+        root.setTag("groups", codec.toNbt(groups, (byte) 9, true));
+        if (problem[0] != null) {
+            throw new MalformedJsonDocumentException("invalid QuestLoot.json group NBT. " + problem[0]);
+        }
+        NBTTagList entries = requireList(root, "groups");
+        for (NBTBase element : NbtCompat.elements(entries)) {
+            for (NBTBase entry : NbtCompat.elements(requireList((NBTTagCompound) element, "rewards"))) {
+                requireList((NBTTagCompound) entry, "items");
+            }
+        }
+        LootRegistry registry = new LootRegistry();
+        registry.readFromNBT(root, false);
+        return Optional.of(registry);
+    }
+
+    private AnalysisResult recognize(CapturedSource source, JsonObject document, String detail)
+        throws IOException {
+        AnalysisResult result = blocked(source, detail);
+        readableDocument = document;
+        return result;
+    }
+
+    private static NBTTagList requireList(NBTTagCompound parent, String key)
+        throws MalformedJsonDocumentException {
+        if (NbtCompat.getTagId(parent, key) != 9) {
+            throw new MalformedJsonDocumentException("QuestLoot.json is missing the " + key + " list");
+        }
+        NBTTagList list = NbtCompat.getListOrEmpty(parent, key);
+        for (int index = 0; index < list.tagCount(); index++) {
+            if (NbtCompat.getCompoundAt(list, index) == null) {
+                throw new MalformedJsonDocumentException("QuestLoot.json " + key + " must contain compounds");
+            }
+        }
+        return list;
     }
 
     private RootSnapshot canonicalRoot() throws IOException {
