@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+提交站批次从干净副本的 **4075 / 0 / 0 / 0** 增至 **4088 / 0 / 0 / 0**，离线全量重跑并汇总 409 份 JUnit XML。见 §12.138。
+
 `party_sync` 本批实测 **4064 / 0 / 0 / 0**，接线与运行时证据见 §12.136；`setting_sync` 从干净副本的 4049 / 0 / 0 / 0 增至 **4060 / 0 / 0 / 0**，证据见 §12.137。`feat/claim-wiring` 的基线见 §12.135。`fix/name-sync-mutation` 的基线见 §12.134。
 
 本节数字由 2026-12-02 在 **Linux aarch64 载体**（`carrier`，仓库已从 Mac 迁到 `~/code/BetterQuesting-MITE`）实测，每条都给了复现命令。**接手后第一件事是重跑这些命令核对**，不要假设它们仍然成立。
@@ -3846,3 +3848,29 @@ FishModLoader 3.4.2 上通过 RIC 双向注册 `betterquesting:setting_sync`。�
 | 跳过写入拒绝分支 | `SettingSyncServerWiringTest.authenticatedWritesReceiveAnExplicitRefusalAndOneLogPerWindow` | 3 测试，1 失败，首个窗口预期一条日志 `[0]`，实得 `[]` |
 
 图形客户端验证待补。Claude CLI 两次烟测均返回 `403 Insufficient account balance`，异源审核待通路恢复。
+
+### 12.138 提交站方块、TileEntity 与容器
+
+用 Fish 的 `TileEntityRegisterEvent` 注册存档 ID `submit_station`。用 RIC 的 `IGameRegistry` 注册方块和方块物品，MITE ID 由 `IdUtil` 分配，实际注册名为 `tile.betterquesting.submit_station`。TileEntity 用原生 `ItemStack` 供容器和漏斗操作，保存时将当前物品写入 `SubmitStationState` 的 `input`、`output`，与 owner UUID、quest ID 和 task index 一起写入区块 NBT。完成重置只清绑定。无法解码的旧槽位 compound 原样保留，直到槽位被替换。
+
+服务端每十 tick 取当前任务定义，按 `SubmitStationPump` 提交或退回物品，完成时清除绑定。已打开的窗口使用原版槽位、光标和属性同步。漏斗沿用 `SubmitStationState` 的双槽枚举、空输入槽的任务匹配和输出槽的取出规则。上游参考位置为 `blocks/TileSubmitStation.java:248`、`:353`、`:387`、`:436`、`blocks/BlockSubmitStation.java:40` 及 `core/BetterQuesting.java:104`，均在 `BetterQuesting-master/src/main/java/betterquesting/` 下。
+
+右键使用两字节 S2C `betterquesting:oss` 启动对应客户端容器。窗口 ID 来自 MITE 原版计数器。客户端做槽位布局上的点击预测，任务匹配、库存和光标以服务端为准。有效点击按原版事务运行，服务端对可能有预测差异的成功事务同步库存及光标。MITE 调用链及 Access Widener 目标见 [平台探针](platform-probes.md#container-gui-与提交站)。
+
+真机保存最初重现 `QuestProgressPersistence` 拒绝非空任务进度。现在原生 Retrieval 计数以 `miteTaskProgressFormat:8` 版本 `1` 写入玩家进度文件。加载核对当前任务的索引、factory ID 和路径 UUID。版本适用的快照省略空任务记录，已迁移旧档使用原有 manifest 刷新流程。旧的 completion-only 格式和旧单文件迁移仍按原校验接收。
+
+三轮反转分别使用 `./gradlew --offline test --rerun-tasks --console=plain --tests '<过滤条件>'`。核实源码与失败 XML 后逐项恢复。
+
+| 临时变异 | XML 四元组 | 唯一失败用例 |
+|---|---|---|
+| 移除退回分支向输出槽写入 | 7 / 1 / 0 / 0 | `TileSubmitStationTest.rejectedStackWaitsForAnEmptyOutputThenMovesWithoutChangingProgress`，输出为 `null` |
+| 移除输出槽的 NBT 写入 | 1 / 1 / 0 / 0 | `TileSubmitStationTest.reloadRestoresBothLiveStacksAndStationBinding`，恢复的输出槽为 `null` |
+| 移除 Retrieval 计数的路径 UUID 校验 | 1 / 1 / 0 / 0 | `QuestProgressPersistenceTest.foreignCounterInNativePlayerFileIsRejectedBeforeApplication`，错误归属的写入未抛 `IOException` |
+
+Linux aarch64 / Java 17 隔离专服用原版漏斗投入两颗钻石并完成任务，从另一个提交站的输出槽取走两根木棍、保留其输入槽的三颗钻石。拆站掉出两个槽的物品并保留标签。`save-all`、`stop` 后用同一存档重启，复读绑定的 owner、quest、task，三件带标签的输入、两件输出，以及计数为 `2` 的已完成任务。首次运行日志中的检查标记为 `HOPPER_TICK_DROP_OK`，同存档重启的标记为 `REOPEN_OK`。
+
+专服运行探针向原版 `onPlayerRightClickChecked` 提供实际方块的命中结果，无头 TCP 客户端先收到 `betterquesting:oss`，随后收到同一窗口 ID 的 38 槽初始快照。专服原版点击和关闭 handler 验证越界槽和旧窗口 ID 被挡、输出只取出一次、光标持有四件物品、输出槽和未绑定输入槽拒绝写入，关闭后重新打开分配新 ID。日志分别使用 `OPEN_OK` 和 `WINDOW_CHECKS_OK` 标记。无头 TCP 证据覆盖开窗和初始库存，后续事务在专服包处理器内执行。
+
+回归覆盖增加 7 项 TileEntity、2 项窗口帧及 4 项 Retrieval 进度持久化测试。`./gradlew --offline clean test --rerun-tasks --console=plain` 的最终 XML 为 **4088 / 0 / 0 / 0**。
+
+玩家在游戏内选择绑定目标、`station_edit` 的生产接线、流体和图形客户端实机验证待后续。Claude CLI 两次只读烟测均返回 `403 Insufficient account balance`，异源审核未能执行。

@@ -1,0 +1,5 @@
+betterquesting.title.submit_station=Submit Station
+betterquesting.submit_station.input=Input
+betterquesting.submit_station.output=Output
+betterquesting.submit_station.unbound=No task assigned
+tile.betterquesting.submit_station.name=Object Submission Station (OSS)

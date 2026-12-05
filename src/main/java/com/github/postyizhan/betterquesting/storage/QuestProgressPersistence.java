@@ -11,10 +11,13 @@ import com.github.postyizhan.betterquesting.core.storage.json.NbtJsonCodec;
 import com.github.postyizhan.betterquesting.core.storage.json.OversizedJsonDocumentException;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskRetrieval;
+import com.github.postyizhan.betterquesting.standard.tasks.base.TaskBase;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -31,6 +34,8 @@ public final class QuestProgressPersistence {
     public static final String LEGACY_PATH = "QuestProgress.json";
     public static final String DIRECTORY = "QuestProgress";
     public static final long MAX_DOCUMENT_BYTES = 8L * 1024L * 1024L;
+    private static final String TASK_PROGRESS_FORMAT = "miteTaskProgressFormat";
+    private static final String RETRIEVAL_PROGRESS_VERSION = "1";
 
     private final QuestDatabase quests;
     private final JsonDocumentStore store;
@@ -155,12 +160,51 @@ public final class QuestProgressPersistence {
     public synchronized NBTTagCompound snapshotPlayer(UUID uuid) {
         Objects.requireNonNull(uuid, "uuid");
         NBTTagCompound root = new NBTTagCompound();
-        root.setTag("questProgress", quests.writeProgressToNBT(new NBTTagList(), List.of(uuid)));
+        NBTTagList records = quests.writeProgressToNBT(new NBTTagList(), List.of(uuid));
+        if (quests.values().stream().anyMatch(quest -> quest != null && quest.getTasks().getEntries().stream()
+                .anyMatch(entry -> entry.getValue() instanceof TaskRetrieval))) {
+            records = withoutEmptyTaskRecords(records);
+            if (NbtCompat.elements(records).stream().anyMatch(record ->
+                    NbtCompat.getListOrEmpty((NBTTagCompound) record, "tasks").tagCount() > 0)) {
+                root.setString(TASK_PROGRESS_FORMAT, RETRIEVAL_PROGRESS_VERSION);
+            }
+        }
+        root.setTag("questProgress", records);
         ValidationResult validation = validatePlayerRoot(root, uuid);
         if (validation.status() != ValidationStatus.ACCEPTED) {
             throw new IllegalStateException("Refusing unsafe player progress snapshot: " + validation.issue());
         }
         return root;
+    }
+
+    private static NBTTagList withoutEmptyTaskRecords(NBTTagList records) {
+        NBTTagList result = new NBTTagList();
+        for (int i = 0; i < records.tagCount(); i++) {
+            NBTTagCompound quest = NbtCompat.getCompoundAt(records, i);
+            NBTTagList tasks = NbtCompat.getListOrEmpty(quest, "tasks");
+            NBTTagList populated = new NBTTagList();
+            for (int j = 0; j < tasks.tagCount(); j++) {
+                NBTTagCompound task = NbtCompat.getCompoundAt(tasks, j);
+                if (!isEmptyTaskRecord(task)) populated.appendTag(task);
+            }
+            quest.setTag("tasks", populated);
+            if (populated.tagCount() > 0 || NbtCompat.getListOrEmpty(quest, "completed").tagCount() > 0) {
+                result.appendTag(quest);
+            }
+        }
+        return result;
+    }
+
+    private static boolean isEmptyTaskRecord(NBTTagCompound task) {
+        List<String> keys = NbtCompat.sortedKeys(task);
+        if (keys.equals(List.of("index", "orig_prog", "taskID"))) {
+            return NbtCompat.getTagId(task, "orig_prog") == 10 && task.getCompoundTag("orig_prog").hasNoTags();
+        }
+        return (keys.equals(List.of("completeUsers", "index", "taskID"))
+            || keys.equals(List.of("completeUsers", "index", "taskID", "userProgress")))
+            && NbtCompat.getTagId(task, "completeUsers") == 9 && task.getTagList("completeUsers").tagCount() == 0
+            && (!task.hasKey("userProgress") || (NbtCompat.getTagId(task, "userProgress") == 9
+                && task.getTagList("userProgress").tagCount() == 0));
     }
 
     public synchronized void savePlayer(UUID uuid, NBTTagCompound root) throws IOException {
@@ -317,9 +361,18 @@ public final class QuestProgressPersistence {
     private ValidationResult validatePlayerRoot(NBTTagCompound root, UUID uuid) {
         ValidationResult rootValidation = validateProgressRoot(root);
         if (rootValidation.status() != ValidationStatus.ACCEPTED) return rootValidation;
+        boolean nativeTasks = root.hasKey(TASK_PROGRESS_FORMAT);
+        if (nativeTasks) {
+            if (NbtCompat.getTagId(root, TASK_PROGRESS_FORMAT) != 8) {
+                return ValidationResult.invalid(TASK_PROGRESS_FORMAT + " must be a string");
+            }
+            if (!RETRIEVAL_PROGRESS_VERSION.equals(root.getString(TASK_PROGRESS_FORMAT))) {
+                return ValidationResult.blocked("unsupported " + TASK_PROGRESS_FORMAT + ": " + root.getString(TASK_PROGRESS_FORMAT));
+            }
+        }
         UserScan users = scanUsers(root);
         if (!users.issues().isEmpty()) return ValidationResult.invalid(users.issues().get(0));
-        for (UUID found : users.completionUsers()) {
+        for (UUID found : nativeTasks ? users.users() : users.completionUsers()) {
             if (!uuid.equals(found)) {
                 return ValidationResult.invalid("content UUID " + found + " does not match path UUID " + uuid);
             }
@@ -329,12 +382,72 @@ public final class QuestProgressPersistence {
                 return ValidationResult.blocked(quest.location() + " has unknown quest ID " + quest.id());
             }
         }
+        if (nativeTasks) return validateNativeTaskProgress(root, uuid);
         if (users.nonEmptyTaskProgress()) {
             return ValidationResult.blocked("non-empty task progress is unsupported by completion-only persistence");
         }
         if (!users.emptyCompletionRecords().isEmpty()) {
             return ValidationResult.blocked(users.emptyCompletionRecords().get(0)
                 + " has no completion record for the path player");
+        }
+        return ValidationResult.accepted();
+    }
+
+    private ValidationResult validateNativeTaskProgress(NBTTagCompound root, UUID uuid) {
+        Set<UUID> questIds = new HashSet<>();
+        for (var record : NbtCompat.elements(root.getTagList("questProgress"))) {
+            // scanUsers already validated quest records, their IDs, and each completeUsers UUID.
+            NBTTagCompound tag = (NBTTagCompound) record;
+            UUID id = scanQuestId(tag, "questProgress").id();
+            if (!questIds.add(id)) return ValidationResult.invalid("duplicate quest progress for " + id);
+            IQuest quest = quests.get(id);
+            NBTTagList tasks = NbtCompat.getListOrEmpty(tag, "tasks");
+            if (tasks.tagCount() == 0 && NbtCompat.getListOrEmpty(tag, "completed").tagCount() == 0) {
+                return ValidationResult.blocked("empty progress record for " + id);
+            }
+            Set<Integer> indices = new HashSet<>();
+            for (var entry : NbtCompat.elements(tasks)) {
+                NBTTagCompound taskTag = (NBTTagCompound) entry;
+                if (NbtCompat.getTagId(taskTag, "index") != 3 || NbtCompat.getTagId(taskTag, "taskID") != 8) {
+                    return ValidationResult.invalid("task progress requires a task ID and index for " + id);
+                }
+                int index = taskTag.getInteger("index");
+                if (index < 0 || !indices.add(index)) return ValidationResult.invalid("invalid or repeated task index " + index);
+                var task = quest.getTasks().getValue(index);
+                if (!(task instanceof TaskBase) || !task.getFactoryID().toString().equals(taskTag.getString("taskID"))) {
+                    return ValidationResult.blocked("unsupported task progress for " + id + " at " + index);
+                }
+                ValidationResult validation = validateTaskRecord(taskTag, task instanceof TaskRetrieval, uuid);
+                if (validation.status() != ValidationStatus.ACCEPTED) return validation;
+            }
+        }
+        return ValidationResult.accepted();
+    }
+
+    private static ValidationResult validateTaskRecord(NBTTagCompound tag, boolean retrieval, UUID uuid) {
+        List<String> keys = NbtCompat.sortedKeys(tag);
+        boolean hasCounters = keys.equals(List.of("completeUsers", "index", "taskID", "userProgress"));
+        if (!hasCounters && !keys.equals(List.of("completeUsers", "index", "taskID"))) {
+            return ValidationResult.blocked("unsupported task progress fields");
+        }
+        if (NbtCompat.getTagId(tag, "completeUsers") != 9 || (hasCounters && NbtCompat.getTagId(tag, "userProgress") != 9)) {
+            return ValidationResult.invalid("task progress users must be lists");
+        }
+        NBTTagList completed = tag.getTagList("completeUsers");
+        NBTTagList progress = NbtCompat.getListOrEmpty(tag, "userProgress");
+        if (completed.tagCount() > 1 || progress.tagCount() > 1) {
+            return ValidationResult.invalid("per-player task progress has multiple user entries");
+        }
+        if (progress.tagCount() == 0) return ValidationResult.accepted();
+        if (!retrieval) return ValidationResult.blocked("task counters are unsupported for " + tag.getString("taskID"));
+        NBTTagCompound counter = NbtCompat.getCompoundAt(progress, 0);
+        if (counter == null || !NbtCompat.sortedKeys(counter).equals(List.of("data", "uuid"))
+            || NbtCompat.getTagId(counter, "uuid") != 8 || NbtCompat.getTagId(counter, "data") != 11
+            || !uuid.toString().equals(counter.getString("uuid"))) {
+            return ValidationResult.invalid("Retrieval counters must be an int array for the path UUID " + uuid);
+        }
+        for (int count : counter.getIntArray("data")) {
+            if (count < 0) return ValidationResult.invalid("negative Retrieval counter for " + uuid);
         }
         return ValidationResult.accepted();
     }

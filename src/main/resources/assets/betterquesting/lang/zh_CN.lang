@@ -1,0 +1,5 @@
+betterquesting.title.submit_station=提交站
+betterquesting.submit_station.input=输入
+betterquesting.submit_station.output=输出
+betterquesting.submit_station.unbound=尚未绑定任务
+tile.betterquesting.submit_station.name=物品提交站

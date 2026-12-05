@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.IntPredicate;
+import java.util.function.Predicate;
 import net.minecraft.NBTBase;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
@@ -17,12 +19,8 @@ import net.minecraft.NBTTagList;
  * Retrieval task configuration plus the pure value rules upstream applies in
  * {@code detect}, {@code submitItem} and {@code retrieveItems}.
  *
- * <p>The inventory scan and the item submission handler are not wired up yet: this class only
- * persists the editor-facing settings, the per-player per-spec item counts and the value-only
- * checks (spec matching, completion check, which counter a submitted item belongs to). Resolving
- * {@link ItemTypeSpec#itemId} against the item registry, the ore dictionary lookup, deciding
- * whether the target item is damageable and granting completion all need live game objects and are
- * out of scope.
+ * <p>Callers resolve item registry IDs and provide stack metadata. The task owns matching,
+ * per-player counters and completion.
  */
 public class TaskRetrieval extends TaskProgressableBase<int[]> {
 
@@ -277,6 +275,11 @@ public class TaskRetrieval extends TaskProgressableBase<int[]> {
      * or an empty spec list returns {@code -1}.
      */
     public int firstUnfilledMatchingIndex(String itemId, int itemMeta, boolean damageable, boolean oreDictMatch, NBTTagCompound tags, int[] progress) {
+        return firstUnfilledMatchingIndex(progress,
+            index -> matchesRequired(index, itemId, itemMeta, damageable, oreDictMatch, tags));
+    }
+
+    private int firstUnfilledMatchingIndex(int[] progress, IntPredicate matches) {
         if (progress == null || progress.length != requiredItems.size()) {
             return -1;
         }
@@ -284,7 +287,7 @@ public class TaskRetrieval extends TaskProgressableBase<int[]> {
             if (progress[i] >= requiredItems.get(i).amount) {
                 continue;
             }
-            if (matchesRequired(i, itemId, itemMeta, damageable, oreDictMatch, tags)) {
+            if (matches.test(i)) {
                 return i;
             }
         }
@@ -335,11 +338,16 @@ public class TaskRetrieval extends TaskProgressableBase<int[]> {
      */
     public int applyItem(UUID player, String itemId, int itemMeta, boolean itemDamageable,
                          boolean itemOreDictMatch, NBTTagCompound itemTags, int available) {
+        return applyItem(player, available,
+            index -> matchesRequired(index, itemId, itemMeta, itemDamageable, itemOreDictMatch, itemTags));
+    }
+
+    private int applyItem(UUID player, int available, IntPredicate matches) {
         if (player == null || available <= 0 || isComplete(player)) {
             return 0;
         }
         int[] progress = getUsersProgress(player);
-        int left = feedOpenSpecs(progress, itemId, itemMeta, itemDamageable, itemOreDictMatch, itemTags, available);
+        int left = feedOpenSpecs(progress, matches, available);
         int taken = available - left;
         if (taken > 0) {
             setUserProgress(player, progress);
@@ -382,6 +390,26 @@ public class TaskRetrieval extends TaskProgressableBase<int[]> {
             return 0;
         }
         return applyItem(player, itemId, itemMeta, itemDamageable, itemOreDictMatch, itemTags, available);
+    }
+
+    /** Tests the configured IDs against the same live item, including registry aliases. */
+    public boolean canAcceptItem(UUID player, Predicate<String> resolvesToItem, int meta,
+                                 boolean damageable, NBTTagCompound tags) {
+        return consume && player != null && !isComplete(player)
+            && firstUnfilledMatchingIndex(getUsersProgress(player),
+                index -> matchesResolvedItem(index, resolvesToItem, meta, damageable, tags)) >= 0;
+    }
+
+    public int submitItem(UUID player, Predicate<String> resolvesToItem, int meta, boolean damageable,
+                          NBTTagCompound tags, int available) {
+        if (!consume) return 0;
+        return applyItem(player, available, index -> matchesResolvedItem(index, resolvesToItem, meta, damageable, tags));
+    }
+
+    private boolean matchesResolvedItem(int index, Predicate<String> resolvesToItem, int meta,
+                                        boolean damageable, NBTTagCompound tags) {
+        String id = requiredItems.get(index).itemId;
+        return id != null && resolvesToItem.test(id) && matchesRequired(index, id, meta, damageable, false, tags);
     }
 
     /**
@@ -454,13 +482,13 @@ public class TaskRetrieval extends TaskProgressableBase<int[]> {
      *
      * @return the part of {@code budget} that no counter took
      */
-    private int feedOpenSpecs(int[] progress, String itemId, int itemMeta, boolean damageable, boolean oreDictMatch, NBTTagCompound tags, int budget) {
+    private int feedOpenSpecs(int[] progress, IntPredicate matches, int budget) {
         int left = budget;
         for (int i = 0; i < requiredItems.size() && left > 0; i++) {
             if (progress[i] >= requiredItems.get(i).amount) {
                 continue;
             }
-            if (!matchesRequired(i, itemId, itemMeta, damageable, oreDictMatch, tags)) {
+            if (!matches.test(i)) {
                 continue;
             }
             int take = Math.min(requiredItems.get(i).amount - progress[i], left);

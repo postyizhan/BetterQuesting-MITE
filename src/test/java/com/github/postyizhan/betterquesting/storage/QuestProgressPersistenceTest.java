@@ -11,8 +11,12 @@ import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.UuidConverter;
 import com.github.postyizhan.betterquesting.core.storage.DirectoryWorldStorage;
+import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskRetrieval;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -355,7 +359,7 @@ class QuestProgressPersistenceTest {
     }
 
     @Test
-    void generatedSnapshotAndSaveRefuseAnyTaskProgress() throws IOException {
+    void generatedSnapshotAndSaveRefuseOpaqueTaskProgress() throws IOException {
         quests.get(QUEST).setComplete(ALICE, 1L);
         persistence.savePlayer(ALICE);
         byte[] original = Files.readAllBytes(playerPath(ALICE));
@@ -364,6 +368,87 @@ class QuestProgressPersistenceTest {
         assertThrows(IllegalStateException.class, () -> persistence.snapshotPlayer(ALICE));
         assertThrows(IOException.class, () -> persistence.savePlayer(ALICE));
         assertArrayEquals(original, Files.readAllBytes(playerPath(ALICE)));
+    }
+
+    @Test
+    void nativeRetrievalProgressRoundTripsForEachOwnerWithoutEmptyTaskRecords() throws IOException {
+        TaskRetrieval task = retrievalTask();
+        quests.get(QUEST).getTasks().add(1, new TaskPlaceholder());
+        assertEquals(2, task.submitItem(ALICE, "minecraft:diamond", 0, false, false, null, 2));
+        assertEquals(4, task.submitItem(BOB, "minecraft:diamond", 0, false, false, null, 4));
+        NBTTagCompound partial = persistence.snapshotPlayer(ALICE);
+        assertEquals("1", partial.getString("miteTaskProgressFormat"));
+        var record = NbtCompat.getCompoundAt(partial.getTagList("questProgress"), 0);
+        assertEquals(0, record.getTagList("completed").tagCount());
+        assertEquals(1, record.getTagList("tasks").tagCount());
+        persistence.savePlayer(ALICE);
+        persistence.savePlayer(BOB);
+
+        assertEquals(QuestProgressPersistence.LoadStatus.LOADED, persistence.load().status());
+        assertArrayEquals(new int[] {2}, task.getUsersProgress(ALICE));
+        assertArrayEquals(new int[] {4}, task.getUsersProgress(BOB));
+        assertFalse(task.isComplete(ALICE));
+        assertTrue(task.isComplete(BOB));
+    }
+
+    @Test
+    void foreignCounterInNativePlayerFileIsRejectedBeforeApplication() throws IOException {
+        TaskRetrieval task = retrievalTask();
+        task.submitItem(ALICE, "minecraft:diamond", 0, false, false, null, 2);
+        persistence.savePlayer(ALICE);
+        byte[] original = Files.readAllBytes(playerPath(ALICE));
+        NBTTagCompound altered = persistence.snapshotPlayer(ALICE);
+        var quest = NbtCompat.getCompoundAt(altered.getTagList("questProgress"), 0);
+        var savedTask = NbtCompat.getCompoundAt(quest.getTagList("tasks"), 0);
+        NbtCompat.getCompoundAt(savedTask.getTagList("userProgress"), 0).setString("uuid", BOB.toString());
+        assertThrows(IOException.class, () -> persistence.savePlayer(ALICE, altered));
+        assertArrayEquals(original, Files.readAllBytes(playerPath(ALICE)));
+
+        new JsonDocumentStore(new DirectoryWorldStorage(dataDirectory))
+            .save(QuestProgressPersistence.pathFor(ALICE), altered, true);
+        assertEquals(QuestProgressPersistence.LoadStatus.QUARANTINED, persistence.load().status());
+        assertArrayEquals(new int[] {0}, task.getUsersProgress(ALICE));
+        assertArrayEquals(new int[] {0}, task.getUsersProgress(BOB));
+    }
+
+    @Test
+    void nativeRetrievalProgressBlocksAChangedTaskTypeWithoutRewritingTheFile() throws IOException {
+        TaskRetrieval task = retrievalTask();
+        task.submitItem(ALICE, "minecraft:diamond", 0, false, false, null, 2);
+        persistence.savePlayer(ALICE);
+        byte[] original = Files.readAllBytes(playerPath(ALICE));
+
+        QuestDatabase replacement = new QuestDatabase();
+        replacement.createNew(QUEST).getTasks().add(0, new TaskCheckbox());
+        var reloaded = new QuestProgressPersistence(replacement, new DirectoryWorldStorage(dataDirectory));
+        assertEquals(QuestProgressPersistence.LoadStatus.BLOCKED, reloaded.load().status());
+        assertArrayEquals(original, Files.readAllBytes(playerPath(ALICE)));
+    }
+
+    @Test
+    void migratedWorldCanSaveAndReloadNativeRetrievalCounters() throws IOException {
+        TaskRetrieval task = retrievalTask();
+        Path legacy = dataDirectory.resolve(QuestProgressPersistence.LEGACY_PATH);
+        String original = completionOnlyLegacyDocument();
+        Files.writeString(legacy, original);
+        assertEquals(QuestProgressPersistence.LoadStatus.LOADED, persistence.load().status());
+        task.submitItem(ALICE, "minecraft:diamond", 0, false, false, null, 2);
+        persistence.savePlayer(ALICE);
+
+        assertEquals(QuestProgressPersistence.LoadStatus.LOADED, persistence.load().status());
+        assertArrayEquals(new int[] {2}, task.getUsersProgress(ALICE));
+        assertEquals(original, Files.readString(legacy));
+    }
+
+    private TaskRetrieval retrievalTask() {
+        TaskRetrieval task = new TaskRetrieval();
+        ItemTypeSpec item = new ItemTypeSpec();
+        item.itemId = "minecraft:diamond";
+        item.amount = 4;
+        task.consume = true;
+        task.requiredItems.add(item);
+        quests.get(QUEST).getTasks().add(0, task);
+        return task;
     }
 
     @ParameterizedTest
