@@ -15,6 +15,10 @@ public interface QuestLineSource {
 
     Optional<Line> load();
 
+    default Optional<QuestDetail> detail(UUID id) {
+        return Optional.empty();
+    }
+
     static QuestLineSource forConnection(boolean integratedHost, QuestLineSource snapshot, QuestLineSource database) {
         return integratedHost ? database : snapshot;
     }

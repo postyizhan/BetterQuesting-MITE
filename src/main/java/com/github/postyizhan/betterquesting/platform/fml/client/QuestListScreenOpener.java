@@ -5,7 +5,9 @@ import com.github.postyizhan.betterquesting.client.gui.CanvasDrawTarget;
 import com.github.postyizhan.betterquesting.client.gui.CanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.DatabaseQuestLineSource;
+import com.github.postyizhan.betterquesting.client.gui.ItemSlotRenderer;
 import com.github.postyizhan.betterquesting.client.gui.PanelInteractionController;
+import com.github.postyizhan.betterquesting.client.gui.QuestClaimSession;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineSource;
 import com.github.postyizhan.betterquesting.client.gui.QuestListPanelLayout;
 import com.github.postyizhan.betterquesting.client.gui.QuestListQueryState;
@@ -18,11 +20,13 @@ import com.github.postyizhan.betterquesting.core.identity.DeterministicPlayerIde
 import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
+import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import net.minecraft.GuiScreen;
 import net.minecraft.I18n;
@@ -30,7 +34,7 @@ import net.minecraft.Minecraft;
 import net.minecraft.NetClientHandler;
 import net.minecraft.ScaledResolution;
 
-/** Opens the read-only quest book on the client main thread. */
+/** Opens the quest book on the client main thread. */
 public final class QuestListScreenOpener {
     private static final DeterministicPlayerIdentityService IDENTITIES = new DeterministicPlayerIdentityService();
     /** Supplies the quest snapshot the screen would show. */
@@ -160,16 +164,18 @@ public final class QuestListScreenOpener {
         NetClientHandler handler = client.getNetHandler();
         boolean connected = client.theWorld != null && handler != null;
         boolean integratedHost = connected && client.isIntegratedServerRunning();
+        UUID viewer = viewerId(client);
         SnapshotSource remoteQuests = ClientQuestState.INSTANCE::current;
         QuestLineSource snapshot = new SnapshotQuestLineSource(remoteQuests::current, ClientChapterState.INSTANCE::current,
-            () -> QuestSyncClientWiring.currentCompletion(handler, viewerId(client)));
-        QuestLineSource database = () -> new DatabaseQuestLineSource(
-            QuestDatabase.INSTANCE, QuestLineDatabase.INSTANCE, viewerId(client)).load();
+            () -> QuestSyncClientWiring.currentCompletion(handler, viewer),
+            id -> QuestSyncClientWiring.currentDetail(handler, id));
+        QuestLineSource database = new DatabaseQuestLineSource(QuestDatabase.INSTANCE, QuestLineDatabase.INSTANCE, viewer);
         QuestLineSource line = connected ? QuestLineSource.forConnection(integratedHost, snapshot, database) : Optional::empty;
         SnapshotSource quests = !connected ? Optional::empty
             : integratedHost ? QuestListScreenOpener::captureHostList : remoteQuests;
         return new QuestBook(
             () -> scaledBounds(client), themes, themeId, new MiteCanvasDrawTarget(), I18n::getString, line, quests,
+            RewardClaimClientWiring.current(handler), MiteCanvasResources::itemAppearance,
             client::displayGuiScreen
         ).open(QuestListPanelLayout.QUEST_LINES_TAB);
     }
@@ -187,8 +193,14 @@ public final class QuestListScreenOpener {
 
     record QuestBook(
         BoundsSource bounds, ThemeRegistry themes, String themeId, CanvasDrawTarget target,
-        UnaryOperator<String> translate, QuestLineSource line, SnapshotSource quests, ScreenSink sink
+        UnaryOperator<String> translate, QuestLineSource line, SnapshotSource quests,
+        QuestClaimSession claims, Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance, ScreenSink sink
     ) {
+        QuestBook(BoundsSource bounds, ThemeRegistry themes, String themeId, CanvasDrawTarget target,
+                  UnaryOperator<String> translate, QuestLineSource line, SnapshotSource quests, ScreenSink sink) {
+            this(bounds, themes, themeId, target, translate, line, quests, null, MiteCanvasResources::itemAppearance, sink);
+        }
+
         boolean open(String tab) {
             CanvasRect panelBounds = bounds.current();
             if (panelBounds == null || panelBounds.width() == 0 || panelBounds.height() == 0) {
@@ -203,7 +215,7 @@ public final class QuestListScreenOpener {
                 }
             };
             MiteCanvasScreen screen = showLine
-                ? MiteCanvasScreen.forQuestLine(panelBounds, line, theme, target, translate, action)
+                ? MiteCanvasScreen.forQuestLine(panelBounds, line, theme, target, translate, action, claims, itemAppearance)
                 : listScreen(panelBounds, theme, action);
             sink.open(screen);
             return true;

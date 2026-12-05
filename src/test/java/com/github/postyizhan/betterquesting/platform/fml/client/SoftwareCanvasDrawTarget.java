@@ -20,13 +20,19 @@ final class SoftwareCanvasDrawTarget implements CanvasDrawTarget {
     private final List<CanvasTextCommand> textCommands = new ArrayList<>();
     private final Map<ResourceKey, Integer> itemIconColors;
     private final List<ResourceKey> attemptedItemIcons = new ArrayList<>();
+    private final int glyphHeight;
 
     SoftwareCanvasDrawTarget(int width, int height) {
         this(width, height, Map.of());
     }
 
     SoftwareCanvasDrawTarget(int width, int height, Map<ResourceKey, Integer> itemIconColors) {
+        this(width, height, itemIconColors, 1);
+    }
+
+    SoftwareCanvasDrawTarget(int width, int height, Map<ResourceKey, Integer> itemIconColors, int glyphHeight) {
         this.width = width;
+        this.glyphHeight = glyphHeight;
         this.itemIconColors = Map.copyOf(itemIconColors);
         pixels = new int[width * height];
         clips.push(new CanvasRect(0, 0, width, height));
@@ -104,9 +110,14 @@ final class SoftwareCanvasDrawTarget implements CanvasDrawTarget {
     }
 
     @Override
+    public int textHeight() {
+        return glyphHeight;
+    }
+
+    @Override
     public void drawText(int x, int y, String text, int argb) {
         textCommands.add(new CanvasTextCommand(x, y, text, argb));
-        fillRectangle(x, y, text.codePointCount(0, text.length()), 1, argb);
+        fillRectangle(x, y, textWidth(text), glyphHeight, argb);
     }
 
     private static int over(int source, int dest) {

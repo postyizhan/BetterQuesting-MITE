@@ -10,7 +10,8 @@ import java.util.UUID;
  *
  * <p>Frames have a fixed length: a 7-byte header (magic 4 + version 1 + type 1 + direction 1)
  * followed by a 16-byte UUID and a 4-byte {@code choiceIndex} for requests or a 1-byte status for
- * results. Decoding accepts <em>only</em> that exact length; shorter and longer inputs fail.</p>
+ * results. The read-only check types carry a 4-byte request ID and, for replies, a 1-byte
+ * state. Each decoder accepts only the exact length for its type.</p>
  *
  * <p>Direction is bound at the <em>method</em> level: {@link #decodeRequest} accepts only
  * client-to-server request frames and {@link #decodeResult} only server-to-client result frames. The
@@ -29,6 +30,8 @@ public final class RewardClaimCodec {
 
     private static final int TYPE_REQUEST = 0;
     private static final int TYPE_RESULT = 1;
+    private static final int TYPE_CHECK = 2;
+    private static final int TYPE_CHECK_RESULT = 3;
     private static final int DIRECTION_CLIENT_TO_SERVER = 0;
     private static final int DIRECTION_SERVER_TO_CLIENT = 1;
 
@@ -39,6 +42,8 @@ public final class RewardClaimCodec {
 
     public static final int MAX_ENCODED_REQUEST_BYTES = HEADER_BYTES + UUID_BYTES + CHOICE_INDEX_BYTES;
     public static final int MAX_ENCODED_RESULT_BYTES = HEADER_BYTES + UUID_BYTES + STATUS_BYTES;
+    static final int CHECK_BYTES = HEADER_BYTES + UUID_BYTES + Integer.BYTES;
+    static final int CHECK_RESULT_BYTES = CHECK_BYTES + STATUS_BYTES;
 
     private RewardClaimCodec() {
     }
@@ -104,6 +109,48 @@ public final class RewardClaimCodec {
         } catch (BufferUnderflowException | IllegalArgumentException invalid) {
             return Optional.empty();
         }
+    }
+
+    public static byte[] encodeCheck(RewardClaimCheck request) {
+        return encodeCheckFrame(request, ByteBuffer.allocate(CHECK_BYTES), TYPE_CHECK, DIRECTION_CLIENT_TO_SERVER).array();
+    }
+
+    public static Optional<RewardClaimCheck> decodeCheck(byte[] encoded) {
+        if (encoded == null || encoded.length != CHECK_BYTES) {
+            return Optional.empty();
+        }
+        ByteBuffer input = ByteBuffer.wrap(encoded);
+        return readHeader(input, TYPE_CHECK, DIRECTION_CLIENT_TO_SERVER)
+            ? Optional.of(readCheck(input)) : Optional.empty();
+    }
+
+    public static byte[] encodeCheckResult(RewardClaimCheck.Result result) {
+        return encodeCheckFrame(result.request(), ByteBuffer.allocate(CHECK_RESULT_BYTES),
+            TYPE_CHECK_RESULT, DIRECTION_SERVER_TO_CLIENT).put((byte) result.state().ordinal()).array();
+    }
+
+    public static Optional<RewardClaimCheck.Result> decodeCheckResult(byte[] encoded) {
+        if (encoded == null || encoded.length != CHECK_RESULT_BYTES) {
+            return Optional.empty();
+        }
+        ByteBuffer input = ByteBuffer.wrap(encoded);
+        if (!readHeader(input, TYPE_CHECK_RESULT, DIRECTION_SERVER_TO_CLIENT)) {
+            return Optional.empty();
+        }
+        RewardClaimCheck request = readCheck(input);
+        int code = Byte.toUnsignedInt(input.get());
+        var states = RewardClaimCheck.State.values();
+        return code < states.length ? Optional.of(new RewardClaimCheck.Result(request, states[code])) : Optional.empty();
+    }
+
+    private static ByteBuffer encodeCheckFrame(RewardClaimCheck request, ByteBuffer output, int type, int direction) {
+        putHeader(output, type, direction);
+        putQuestId(output, request.questId());
+        return output.putInt(request.requestId());
+    }
+
+    private static RewardClaimCheck readCheck(ByteBuffer input) {
+        return new RewardClaimCheck(readQuestId(input), input.getInt());
     }
 
     private static void putHeader(ByteBuffer encoded, int type, int direction) {

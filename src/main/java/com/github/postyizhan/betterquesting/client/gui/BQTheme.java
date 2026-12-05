@@ -23,14 +23,17 @@ public record BQTheme(
     int controlPressed,
     int slotSize,
     int slotGap,
+    int selectionColor,
     ResourceKey nineSliceTexture
 ) {
     public static final int SLOT_INSET = 2;
+    public static final int DETAIL_SIDE_MIN_WIDTH = 280;
     private static final int DEFAULT_SLOT_SIZE = 20;
     private static final int DEFAULT_SLOT_GAP = 4;
     private static final int DEFAULT_CONTROL_NORMAL = 0xFF404040;
     private static final int DEFAULT_CONTROL_HOVER = 0xFF536982;
     private static final int DEFAULT_CONTROL_PRESSED = 0xFF354D6B;
+    private static final int DEFAULT_SELECTION_COLOR = 0xFFE6B865;
 
     /** Emergency copy of the packaged default, used if the resource itself cannot be read. */
     public static final BQTheme DEFAULT = new BQTheme(
@@ -69,6 +72,18 @@ public record BQTheme(
         this(panelBackground, borderColor, titleBackground, titleText, contentBackground, accentColor,
             disabledColor, padding, borderWidth, titleHeight, nodeWidth, nodeHeight, columnGap, rowGap,
             controlNormal, controlHover, controlPressed, DEFAULT_SLOT_SIZE, DEFAULT_SLOT_GAP, nineSliceTexture);
+    }
+
+    /** Creates a theme with the default outline colour for the selected quest. */
+    public BQTheme(
+        int panelBackground, int borderColor, int titleBackground, int titleText,
+        int contentBackground, int accentColor, int disabledColor, int padding, int borderWidth, int titleHeight,
+        int nodeWidth, int nodeHeight, int columnGap, int rowGap, int controlNormal, int controlHover, int controlPressed,
+        int slotSize, int slotGap, ResourceKey nineSliceTexture
+    ) {
+        this(panelBackground, borderColor, titleBackground, titleText, contentBackground, accentColor, disabledColor,
+            padding, borderWidth, titleHeight, nodeWidth, nodeHeight, columnGap, rowGap, controlNormal, controlHover,
+            controlPressed, slotSize, slotGap, DEFAULT_SELECTION_COLOR, nineSliceTexture);
     }
 
     public BQTheme {

@@ -93,6 +93,7 @@ public final class ThemeRegistry {
             colorOrDefault(fields, "controlPressed", BQTheme.DEFAULT.controlPressed()),
             dimensionOrDefault(fields, "slotSize", BQTheme.DEFAULT.slotSize()),
             dimensionOrDefault(fields, "slotGap", BQTheme.DEFAULT.slotGap()),
+            colorOrDefault(fields, "selectionColor", BQTheme.DEFAULT.selectionColor()),
             texture(fields.get("nineSliceTexture")));
     }
 
@@ -107,7 +108,7 @@ public final class ThemeRegistry {
                     "columnGap", "rowGap", "slotSize", "slotGap" -> expected = JsonToken.NUMBER;
                 case "panelBackground", "borderColor", "titleBackground", "titleText",
                     "contentBackground", "accentColor", "disabledColor", "controlNormal", "controlHover",
-                    "controlPressed", "nineSliceTexture" -> expected = JsonToken.STRING;
+                    "controlPressed", "selectionColor", "nineSliceTexture" -> expected = JsonToken.STRING;
                 default -> {
                     json.skipValue();
                     continue;

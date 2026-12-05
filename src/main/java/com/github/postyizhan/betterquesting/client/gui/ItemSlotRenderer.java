@@ -29,11 +29,16 @@ public final class ItemSlotRenderer {
     }
 
     public void draw(List<ItemSlotView> slots, ItemSlotView pickupSource, int mouseX, int mouseY) {
+        draw(slots, pickupSource, mouseX, mouseY, false);
+    }
+
+    public void draw(List<ItemSlotView> slots, ItemSlotView pickupSource, int mouseX, int mouseY, boolean claimed) {
         ItemSlotView.Stack hovered = null;
+        int normalColor = claimed ? theme.accentColor() : theme.controlNormal();
         for (ItemSlotView slot : slots) {
             CanvasRect bounds = slot.bounds();
-            boolean hit = bounds.contains(mouseX, mouseY);
-            fill(bounds, slot.interactive() && hit ? theme.controlHover() : theme.controlNormal());
+            boolean hit = bounds.contains(mouseX, mouseY) && viewport.contains(mouseX, mouseY);
+            fill(bounds, slot.interactive() && hit ? theme.controlHover() : normalColor);
             if (slot.stack() != null) {
                 drawStack(bounds, slot.stack());
                 if (hit) {

@@ -8,14 +8,20 @@ public sealed class BqButton permits BqTab {
     private final CanvasRect bounds;
     private final String labelKey;
     private final boolean enabled;
+    private final Integer disabledColor;
     private boolean hovered;
     private boolean pressed;
 
     public BqButton(String id, CanvasRect bounds, String labelKey, boolean enabled) {
+        this(id, bounds, labelKey, enabled, null);
+    }
+
+    BqButton(String id, CanvasRect bounds, String labelKey, boolean enabled, Integer disabledColor) {
         this.id = Objects.requireNonNull(id, "id");
         this.bounds = Objects.requireNonNull(bounds, "bounds");
         this.labelKey = Objects.requireNonNull(labelKey, "labelKey");
         this.enabled = enabled;
+        this.disabledColor = disabledColor;
     }
 
     public final String id() {
@@ -72,7 +78,7 @@ public sealed class BqButton permits BqTab {
 
     private int backgroundColor(BQTheme theme) {
         if (!enabled) {
-            return theme.disabledColor();
+            return disabledColor == null ? theme.disabledColor() : disabledColor;
         }
         if (pressed) {
             return theme.controlPressed();

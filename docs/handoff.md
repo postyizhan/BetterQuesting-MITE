@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+GUI 任务详情与领奖从干净副本 `8a04d8a` 的 **4294 / 0 / 0 / 0** 增至 **4310 / 0 / 0 / 0**，离线全量重跑汇总 437 份 JUnit XML。栅格、状态和三次变异见 §12.151。
+
 GUI 物品槽、图标与拖拽从干净副本 `78b1bf1` 的 **4274 / 0 / 0 / 0** 增至 **4294 / 0 / 0 / 0**，离线全量重跑汇总 436 份 JUnit XML。默认资源包验证、栅格断言和三次变异见 §12.150。
 
 GUI 任务线数据接入从干净副本 `8efac8a` 的 **4264 / 0 / 0 / 0** 增至 **4274 / 0 / 0 / 0**，离线干净重跑汇总 433 份 JUnit XML。数据来源、栅格及两次变异见 §12.149。
@@ -4206,3 +4208,31 @@ Claude 两次烟测返回 `403 Insufficient account balance`，两个已配置�
 Claude 两次烟测返回 `403 Insufficient account balance`，两个已配置的 Gemini 路由返回 `model_not_found`，Antigravity 返回 `403 PERMISSION_DENIED`。指定渠道审核待补。Qwen `qwen3.8-flash` 定向补审覆盖拖拽、提示框及图标。复核确认底部提示框按可见像素裁剪，取消后恢复同一栈快照。渲染复审确认缺失名称回退、两个目录的映射、GL 保存的属性和资源域解析。失败纹理由当前绘制目标记录，重开物品槽页面会重试。
 
 图形客户端的 GL 画面和不同 GUI scale 下的视觉验收待补。下一片可将槽接入只读任务详情的需求物品和奖励预览。
+
+### 12.151 阶段 5 第 6 片任务详情与奖励领取
+
+按 B 打开任务线后，主键单击节点可选中任务，再点同一节点取消选中。默认完成填色为 `FF779AC5`，选中描边为主题的 `selectionColor`，默认 `FFE6B865`。内容宽度达到 280 个缩放单位时详情位于右侧，其余尺寸位于下方。标题和底部按钮固定，正文用绘制目标的字宽度量自动换行。滚轮在正文区滚动描述、目标和奖励，文本及只读奖励槽限制在正文裁剪区。远程详情读取现有 `quest_sync` 已应用的任务定义，内置服从任务库读取。同一选中任务的定义尚未到达时显示详情暂不可用，随后随定义出现而更新。
+
+`RewardClaimClientWiring` 为每条连接持有一份 `QuestClaimSession`。选中有奖励的任务时，`betterquesting:claim` 的只读查询用请求 ID 配对回包，并从已握手的服务端玩家身份读取进度、持久领取标记和完成状态。查询有独立限流，领取仍由原发放服务处理。客户端收到 `CLAIMED` 或 `ALREADY_CLAIMED` 后标记已领，按钮与奖励槽同步换色。其它领取结果、发送失败、等待 10 秒超时和断线各自显示 lang 文案。领取超时后点击查询状态，读到未领取才可重新发领取请求。重连创建新会话并从服务端重新查询。
+
+| 无头检查 | ARGB 与状态断言 |
+|---|---|
+| 底部按钮 | `(201,195)` 在未选中、选中且可领、领完时分别为 `FF3C3C3C`、`FF404040`、`FF779AC5`。未完成时为 `FF686868`。 |
+| 节点命中与详情文字 | 点击节点后详情文字命令增加，首行是 `First quest`，随后有描述、目标、奖励和数量。节点边缘 `(26,63)` 变为 `FFE6B865`，内部 `(26,64)` 保持完成填色。再次点击恢复未选中。 |
+| 领取回包 | 等待时槽底 `(201,117)` 为 `FF404040`。`CLAIMED` 和 `ALREADY_CLAIMED` 后槽底为 `FF779AC5`，物品图标仍在。回包前的重复点击和领完后的点击都只留下第一次请求。 |
+| 文字换行与裁剪 | 英文长段落和连续中文均换行。长标题在 `(358,57)` 画出末列，`(359,57)` 是内容底色。正文滚动 1 个单位时，切过的字形在 `(201,67)` 可见，`(201,66)` 保持标题底色。向下滚可看到目标和奖励。 |
+| 连接与服务端状态 | 新连接可用服务端的未领取状态覆盖上一连接的已领取显示。查询 ID 或任务 ID 不匹配的回包丢弃。重载存储后，只有持久标记的任务也能读到已领，查询期间进度保持原值。 |
+
+三次变异都用 `./gradlew --offline test --rerun-tasks --console=plain --tests '*QuestDetailPanelRasterTest'`。核对临时源码与失败 XML 后逐字节恢复。
+
+| 临时变异 | XML 四元组 | 失败证据 |
+|---|---|---|
+| 放行已领取按钮 | 12 / 3 / 0 / 0 | `completedClaimButtonDoesNotSendAgain` 和 `alreadyClaimedReplyAlsoSettlesSlots` 的发送次数从 1 变成 2。`claimedReplyRepaintsTheButtonAndRewardSlot` 的已领按钮像素从 `FF779AC5` 变成 `FF404040`。 |
+| `ALREADY_CLAIMED` 不标为已领 | 12 / 2 / 0 / 0 | `alreadyClaimedReplyAlsoSettlesSlots` 和 `newerStatusStillOverridesALateClaimReply` 的槽底从 `FF779AC5` 变成 `FF404040`。 |
+| 去除正文裁剪 | 12 / 1 / 0 / 0 | `longDescriptionWrapsAndScrollsInsideItsClip` 在 `(201,66)` 得到白色 `FFFFFFFF`，预期标题底色 `FF282828`。 |
+
+恢复后执行 `./gradlew --offline clean test --rerun-tasks --console=plain`。最终四元组为 **4310 / 0 / 0 / 0**，共 437 份 XML，其中详情栅格组为 **12 / 0 / 0 / 0**。
+
+Claude 烟测两次返回 `403 Insufficient account balance`。两个 Gemini 路由返回 `model_not_found`，Antigravity 返回 `PERMISSION_DENIED`。指定渠道审核待补。GLM 5.4 定向补审确认了领取与查询分流、持久状态读取和回包配对，并建议将两种请求长度分别纳入传输边界，已采纳。界面复审核对了按钮命中和发送入口的双重门槛，以及内置服任务库与远程副本的隔离。缺少详情时，界面显示本地化文案并在客户端 tick 重试读取。栅格组覆盖了定义迟到后更新已选节点的详情。
+
+下一片可接章节选择、画布平移与缩放，再用真实客户端验证任务线与详情在不同 GUI scale 下的画面。

@@ -70,6 +70,24 @@ public record QuestListPanelLayout(
             QuestListCanvasModel.line(message), theme.titleText()).build();
     }
 
+    public record QuestLinePanes(CanvasRect graph, CanvasRect detail) {}
+
+    /** Keeps the graph and the quest detail in separate hit and clip regions. */
+    public QuestLinePanes questLinePanes() {
+        CanvasRect content = contentBounds;
+        boolean side = content.width() >= BQTheme.DETAIL_SIDE_MIN_WIDTH;
+        int span = side ? content.width() : content.height();
+        int gap = Math.min(theme.padding(), span / 8);
+        int graphSize = (span - gap + 1) / 2;
+        int detailSize = span - gap - graphSize;
+        if (side) {
+            return new QuestLinePanes(new CanvasRect(content.x(), content.y(), graphSize, content.height()),
+                new CanvasRect(content.x() + graphSize + gap, content.y(), detailSize, content.height()));
+        }
+        return new QuestLinePanes(new CanvasRect(content.x(), content.y(), content.width(), graphSize),
+            new CanvasRect(content.x(), content.y() + graphSize + gap, content.width(), detailSize));
+    }
+
     /** Creates a screen-local tab row. The bookmarks page is unavailable in this slice. */
     public BqControls createControls(String selectedTab) {
         int width = tabsBounds.width();

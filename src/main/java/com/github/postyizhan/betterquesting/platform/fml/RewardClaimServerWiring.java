@@ -4,11 +4,13 @@ import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.network.claim.ClaimAttemptLimiter;
 import com.github.postyizhan.betterquesting.network.claim.QuestDatabaseClaimLookup;
+import com.github.postyizhan.betterquesting.network.claim.RewardClaimCheck;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimCodec;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimService;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimStatus;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimTransportPackets;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import java.io.IOException;
 import java.util.Optional;
 import java.util.UUID;
 import moddedmite.rustedironcore.network.Network;
@@ -20,6 +22,7 @@ import net.minecraft.server.MinecraftServer;
 /** Runs the RIC claim callback on the server tick thread for the sender's live connection. */
 final class RewardClaimServerWiring {
     private static ClaimAttemptLimiter attempts = newLimiter();
+    private static ClaimAttemptLimiter checks = newCheckLimiter();
 
     private RewardClaimServerWiring() {}
 
@@ -31,10 +34,15 @@ final class RewardClaimServerWiring {
 
     static void resetAttempts() {
         attempts = newLimiter();
+        checks = newCheckLimiter();
     }
 
     private static ClaimAttemptLimiter newLimiter() {
         return new ClaimAttemptLimiter(4096, 20, 8);
+    }
+
+    private static ClaimAttemptLimiter newCheckLimiter() {
+        return new ClaimAttemptLimiter(4096, 5, 8);
     }
 
     private static void receive(EntityPlayer sender, byte[] frame) {
@@ -53,13 +61,41 @@ final class RewardClaimServerWiring {
 
         QuestProgressLifecycle progress = CommonBootstrap.writableQuestProgress(server);
         QuestDatabase database = progress == null ? null : QuestDatabase.INSTANCE;
+        long tick = Integer.toUnsignedLong(server.getTickCounter());
+        var statusRequest = RewardClaimCodec.decodeCheck(frame).orElse(null);
+        if (statusRequest != null) {
+            var state = check(database, progress, checks, identity.id(), statusRequest.questId(), tick);
+            var result = new RewardClaimCheck.Result(statusRequest, state);
+            Network.sendToClient(player, RewardClaimTransportPackets.checkResult(result));
+            return;
+        }
         // Ghosts and dead players get a refusal for an otherwise valid frame.
         RewardClaimTarget target = player.isGhost() || !player.isEntityAlive()
             ? new RewardClaimTarget() {}
             : new MiteRewardClaimTarget(player, identity.id(), database);
-        handle(frame, identity.id(), target, database, progress, attempts,
-            Integer.toUnsignedLong(server.getTickCounter()))
+        handle(frame, identity.id(), target, database, progress, attempts, tick)
             .ifPresent(result -> Network.sendToClient(player, RewardClaimTransportPackets.result(result)));
+    }
+
+    static RewardClaimCheck.State check(QuestDatabase database, QuestProgressLifecycle progress,
+                                        ClaimAttemptLimiter limiter, UUID player, UUID questId, long tick) {
+        if (database == null || progress == null || !limiter.allow(player, questId, tick)) {
+            return RewardClaimCheck.State.UNAVAILABLE;
+        }
+        var quest = new QuestDatabaseClaimLookup(database).find(questId);
+        if (quest == null || quest.getRewards().size() == 0) {
+            return RewardClaimCheck.State.UNAVAILABLE;
+        }
+        try {
+            if (quest.hasClaimed(player) || progress.claimPersistence().exists(player, questId)) {
+                return RewardClaimCheck.State.CLAIMED;
+            }
+        } catch (IOException failure) {
+            BetterQuestingMod.LOGGER.warn("BetterQuesting could not read claim status player={} quest={}",
+                player, questId, failure);
+            return RewardClaimCheck.State.UNAVAILABLE;
+        }
+        return quest.isComplete(player) ? RewardClaimCheck.State.UNCLAIMED : RewardClaimCheck.State.INCOMPLETE;
     }
 
     static Optional<byte[]> handle(byte[] frame, UUID senderId, RewardClaimTarget target,

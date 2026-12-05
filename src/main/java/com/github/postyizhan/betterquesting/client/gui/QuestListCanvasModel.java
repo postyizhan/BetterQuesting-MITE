@@ -230,6 +230,10 @@ public final class QuestListCanvasModel {
 
     /** Flattens one snapshot field into a single bounded, non-empty drawable line. */
     static String line(String value) {
+        return line(value, MAX_LINE_LENGTH);
+    }
+
+    static String line(String value, int maxLength) {
         if (value == null) {
             return BLANK_FIELD;
         }
@@ -239,14 +243,14 @@ public final class QuestListCanvasModel {
             flattened.append(Character.isISOControl(current) ? ' ' : current);
         }
         String stripped = flattened.toString().strip();
-        return stripped.isEmpty() ? BLANK_FIELD : truncated(stripped);
+        return stripped.isEmpty() ? BLANK_FIELD : truncated(stripped, maxLength);
     }
 
-    private static String truncated(String value) {
-        if (value.length() <= MAX_LINE_LENGTH) {
+    private static String truncated(String value, int maxLength) {
+        if (value.length() <= maxLength) {
             return value;
         }
-        int end = MAX_LINE_LENGTH - ELLIPSIS.length();
+        int end = maxLength - ELLIPSIS.length();
         if (Character.isHighSurrogate(value.charAt(end - 1))) {
             end--;
         }

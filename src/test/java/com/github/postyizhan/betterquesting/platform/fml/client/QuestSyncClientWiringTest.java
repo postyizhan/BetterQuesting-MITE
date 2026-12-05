@@ -14,6 +14,11 @@ import com.github.postyizhan.betterquesting.network.questsync.QuestSyncRequest;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncResponder;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncTransportPackets;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.standard.rewards.RewardItem;
+import com.github.postyizhan.betterquesting.standard.rewards.StandardRewardFactories;
+import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
+import com.github.postyizhan.betterquesting.standard.tasks.StandardTaskFactories;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -296,6 +301,42 @@ class QuestSyncClientWiringTest {
         assertTrue(wiring.completedQuestIds(first, VIEWER).isEmpty());
         assertTrue(wiring.completedQuestIds(second, VIEWER).isEmpty());
         assertTrue(clientDb.isEmpty());
+    }
+
+    @Test
+    void detailsReadTheAppliedDefinitionForTheCurrentConnection() {
+        StandardTaskFactories.register();
+        StandardRewardFactories.register();
+        var wiring = new QuestSyncClientWiring(new QuestDatabase(), () -> false, System::nanoTime, ignored -> {});
+        Object handler = new Object();
+        UUID id = new UUID(0, 55);
+        QuestDatabase server = new QuestDatabase();
+        var quest = server.createNew(id);
+        quest.setProperty(NativeProps.NAME, "Remote title");
+        quest.setProperty(NativeProps.DESC, "Remote description");
+        quest.getTasks().add(0, new TaskCheckbox());
+        var item = new ItemTypeSpec();
+        item.itemId = "minecraft:diamond";
+        item.amount = 3;
+        var reward = new RewardItem();
+        reward.items.add(item);
+        quest.getRewards().add(0, reward);
+        wiring.loginConnection(handler);
+        assertTrue(wiring.questDetail(handler, id).isEmpty());
+
+        for (QuestingFragment fragment : fragmentsOf(server, true)) {
+            wiring.receive(handler, fragment);
+        }
+        var detail = wiring.questDetail(handler, id).orElseThrow();
+        assertEquals("Remote title", detail.title());
+        assertEquals("Remote description", detail.description());
+        assertEquals(List.of("bq_standard.task.checkbox"), detail.objectives());
+        var stack = detail.rewards().get(0).items().get(0);
+        assertEquals("minecraft:diamond", stack.item().itemId);
+        assertEquals(3, stack.count());
+
+        wiring.loginConnection(new Object());
+        assertTrue(wiring.questDetail(handler, id).isEmpty());
     }
 
     /** 单任务回包只有一片，直接取出。 */

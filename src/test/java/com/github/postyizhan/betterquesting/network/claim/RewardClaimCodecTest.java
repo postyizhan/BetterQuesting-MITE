@@ -125,6 +125,30 @@ class RewardClaimCodecTest {
     }
 
     @Test
+    void readOnlyChecksAreBoundToTheirOwnTypeDirectionAndLength() {
+        var request = new RewardClaimCheck(QUEST_ID, -17);
+        byte[] check = RewardClaimCodec.encodeCheck(request);
+        assertEquals(27, check.length);
+        assertEquals(request, RewardClaimCodec.decodeCheck(check).orElseThrow());
+        assertTrue(RewardClaimCodec.decodeRequest(RewardClaimCodec.encodeCheck(
+            new RewardClaimCheck(QUEST_ID, 42))).isEmpty());
+        assertTrue(RewardClaimCodec.decodeCheck(request()).isEmpty());
+        assertTrue(RewardClaimCodec.decodeCheck(withByte(check, DIRECTION_OFFSET, 1)).isEmpty());
+        assertTrue(RewardClaimCodec.decodeCheck(extended(check)).isEmpty());
+        for (var state : RewardClaimCheck.State.values()) {
+            var result = new RewardClaimCheck.Result(request, state);
+            byte[] frame = RewardClaimCodec.encodeCheckResult(result);
+            assertEquals(28, frame.length);
+            assertEquals(result, RewardClaimCodec.decodeCheckResult(frame).orElseThrow());
+            assertTrue(RewardClaimCodec.decodeResult(frame).isEmpty());
+            assertTrue(RewardClaimCodec.decodeCheckResult(withByte(frame, DIRECTION_OFFSET, 0)).isEmpty());
+            assertTrue(RewardClaimCodec.decodeCheckResult(withByte(frame, 27, 4)).isEmpty());
+            assertTrue(RewardClaimCodec.decodeCheckResult(extended(frame)).isEmpty());
+            assertTrue(RewardClaimCodec.decodeCheckResult(truncated(frame)).isEmpty());
+        }
+    }
+
+    @Test
     void statusWireCodesAreFixed() {
         assertEquals(0, RewardClaimStatus.CLAIMED.wireCode());
         assertEquals(1, RewardClaimStatus.ALREADY_CLAIMED.wireCode());

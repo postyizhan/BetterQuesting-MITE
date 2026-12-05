@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** Combines login definitions and chapters with completion from the current remote session. */
@@ -15,14 +16,28 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
     private final Supplier<Optional<LoginQuestSnapshot>> quests;
     private final Supplier<Optional<LoginChapterSnapshot>> chapters;
     private final Supplier<Set<UUID>> completed;
+    private final Function<UUID, Optional<QuestDetail>> details;
 
     public SnapshotQuestLineSource(
         Supplier<Optional<LoginQuestSnapshot>> quests, Supplier<Optional<LoginChapterSnapshot>> chapters,
         Supplier<Set<UUID>> completed
     ) {
+        this(quests, chapters, completed, id -> Optional.empty());
+    }
+
+    public SnapshotQuestLineSource(
+        Supplier<Optional<LoginQuestSnapshot>> quests, Supplier<Optional<LoginChapterSnapshot>> chapters,
+        Supplier<Set<UUID>> completed, Function<UUID, Optional<QuestDetail>> details
+    ) {
         this.quests = quests;
         this.chapters = chapters;
         this.completed = completed;
+        this.details = details;
+    }
+
+    @Override
+    public Optional<QuestDetail> detail(UUID id) {
+        return details.apply(id);
     }
 
     @Override

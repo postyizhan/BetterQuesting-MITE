@@ -5,6 +5,7 @@
   "titleText": "#FFFFFFFF",
   "contentBackground": "#FF1A1A1A",
   "accentColor": "#FF779AC5",
+  "selectionColor": "#FFE6B865",
   "disabledColor": "#FF686868",
   "controlNormal": "#FF404040",
   "controlHover": "#FF536982",

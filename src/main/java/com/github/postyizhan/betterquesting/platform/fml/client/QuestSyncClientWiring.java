@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.client.gui.QuestDetail;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncClientSession;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncPayload;
@@ -10,6 +11,7 @@ import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import fi.dy.masa.malilib.event.TickHandler;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -190,6 +192,15 @@ public final class QuestSyncClientWiring {
 
     static Set<UUID> currentCompletion(NetClientHandler handler, UUID viewer) {
         return PRODUCTION.completedQuestIds(handler, viewer);
+    }
+
+    static Optional<QuestDetail> currentDetail(NetClientHandler handler, UUID quest) {
+        return PRODUCTION.questDetail(handler, quest);
+    }
+
+    Optional<QuestDetail> questDetail(Object handler, UUID quest) {
+        return handler != null && handler == connection && session != null
+            ? Optional.ofNullable(database.get(quest)).map(QuestDetail::capture) : Optional.empty();
     }
 
     Set<UUID> completedQuestIds(Object handler, UUID viewer) {

@@ -18,8 +18,12 @@ public final class QuestLineCanvasModel {
     public static QuestLineCanvasModel of(
         QuestLineLayout layout, CanvasRect viewport, double zoom, double panX, double panY, Set<UUID> completed
     ) {
+        return of(layout, viewport, zoom, layout.project(viewport, zoom, panX, panY), completed);
+    }
+
+    static QuestLineCanvasModel of(QuestLineLayout layout, CanvasRect viewport, double zoom,
+                                  Map<UUID, QuestLineLayout.ScreenRect> nodes, Set<UUID> completed) {
         Objects.requireNonNull(completed, "completed");
-        Map<UUID, QuestLineLayout.ScreenRect> nodes = layout.project(viewport, zoom, panX, panY);
         BQTheme theme = layout.theme();
         List<CanvasRectCommand> commands = new ArrayList<>();
         double stroke = Math.max(1.0, zoom); // One content unit, with one draw unit as the visible minimum.
@@ -31,6 +35,20 @@ public final class QuestLineCanvasModel {
         nodes.forEach((id, node) -> addFill(commands, viewport, node.x(), node.y(), node.right(), node.bottom(),
             completed.contains(id) ? theme.accentColor() : theme.disabledColor()));
         return new QuestLineCanvasModel(commands);
+    }
+
+    static CanvasModel selectionOutline(QuestLineLayout.ScreenRect node, CanvasRect viewport, BQTheme theme) {
+        List<CanvasRectCommand> outline = new ArrayList<>(4);
+        int color = theme.selectionColor();
+        double left = node.x();
+        double top = node.y();
+        double right = node.right();
+        double bottom = node.bottom();
+        addFill(outline, viewport, left, top, right, top + 1, color);
+        addFill(outline, viewport, left, bottom - 1, right, bottom, color);
+        addFill(outline, viewport, left, top + 1, left + 1, bottom - 1, color);
+        addFill(outline, viewport, right - 1, top + 1, right, bottom - 1, color);
+        return CanvasModel.of(outline);
     }
 
     public List<CanvasRectCommand> commands() {

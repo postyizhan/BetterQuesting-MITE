@@ -10,6 +10,7 @@ import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
 import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.core.storage.DirectoryWorldStorage;
 import com.github.postyizhan.betterquesting.network.claim.ClaimAttemptLimiter;
+import com.github.postyizhan.betterquesting.network.claim.RewardClaimCheck.State;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimCodec;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimRequest;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimResult;
@@ -221,6 +222,41 @@ class RewardClaimServerWiringTest {
             assertEquals(List.of(), target.grants);
             assertFalse(exists(world, OWNER, QUEST));
         }
+    }
+
+    @Test
+    void statusCheckReadsDurableClaimsWithoutChangingProgressOrSpendingClaimAttempts() throws IOException {
+        var storage = new DirectoryWorldStorage(directory);
+        var world = world(storage);
+        world.progress.claimPersistence().record(OWNER, QUEST);
+        var reloaded = world(storage);
+        var checks = new ClaimAttemptLimiter(20, 5, 8);
+
+        assertFalse(reloaded.quest.hasClaimed(OWNER));
+        assertEquals(State.CLAIMED, RewardClaimServerWiring.check(reloaded.quests, reloaded.progress,
+            checks, OWNER, QUEST, 1));
+        assertEquals(State.UNAVAILABLE, RewardClaimServerWiring.check(reloaded.quests, reloaded.progress,
+            checks, OWNER, QUEST, 2));
+        assertFalse(reloaded.quest.hasClaimed(OWNER));
+        assertTrue(reloaded.progress.dirtyPlayersSnapshot().isEmpty());
+        assertEquals(State.INCOMPLETE, RewardClaimServerWiring.check(reloaded.quests, reloaded.progress,
+            checks, OTHER_PLAYER, QUEST, 1));
+        assertFalse(exists(reloaded, OTHER_PLAYER, QUEST));
+
+        reloaded.quest.setComplete(OTHER_PLAYER, 3);
+        assertEquals(State.UNCLAIMED, RewardClaimServerWiring.check(reloaded.quests, reloaded.progress,
+            checks, OTHER_PLAYER, QUEST, 6));
+        assertFalse(exists(reloaded, OTHER_PLAYER, QUEST));
+        assertEquals(RewardClaimStatus.CLAIMED, send(reloaded, REQUEST, OTHER_PLAYER, new Target(OTHER_PLAYER), 6));
+    }
+
+    @Test
+    void statusCheckAlsoUsesAlreadyClaimedProgressFromOlderSaves() throws IOException {
+        var world = world(new DirectoryWorldStorage(directory));
+        world.quest.setClaimed(OWNER, 1);
+        assertFalse(exists(world, OWNER, QUEST));
+        assertEquals(State.CLAIMED, RewardClaimServerWiring.check(world.quests, world.progress,
+            new ClaimAttemptLimiter(20, 5, 8), OWNER, QUEST, 2));
     }
 
     private static World world(DirectoryWorldStorage storage) throws IOException {

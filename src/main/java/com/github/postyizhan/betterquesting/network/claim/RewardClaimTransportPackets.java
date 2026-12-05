@@ -23,18 +23,40 @@ public final class RewardClaimTransportPackets {
 
     public static void registerServer(BiConsumer<EntityPlayer, byte[]> receive) {
         PacketReader.registerServerPacketReader(CHANNEL, buffer -> {
-            byte[] frame = read(buffer, RewardClaimCodec.MAX_ENCODED_REQUEST_BYTES);
-            return frame == null ? REJECTED : new ClaimPacket(frame, player -> receive.accept(player, frame));
+            int max = Math.max(RewardClaimCodec.MAX_ENCODED_REQUEST_BYTES, RewardClaimCodec.CHECK_BYTES);
+            byte[] frame = read(buffer, max);
+            if (frame == null || (frame.length != RewardClaimCodec.MAX_ENCODED_REQUEST_BYTES
+                && frame.length != RewardClaimCodec.CHECK_BYTES)) {
+                return REJECTED;
+            }
+            return new ClaimPacket(frame, player -> receive.accept(player, frame));
         });
     }
 
     public static void registerClient(Consumer<RewardClaimResult> receive) {
+        registerClient((player, result) -> receive.accept(result), (player, check) -> {});
+    }
+
+    public static void registerClient(
+        BiConsumer<EntityPlayer, RewardClaimResult> receive, BiConsumer<EntityPlayer, RewardClaimCheck.Result> receiveCheck
+    ) {
         PacketReader.registerClientPacketReader(CHANNEL, buffer -> {
-            byte[] frame = read(buffer, RewardClaimCodec.MAX_ENCODED_RESULT_BYTES);
+            int max = Math.max(RewardClaimCodec.MAX_ENCODED_RESULT_BYTES, RewardClaimCodec.CHECK_RESULT_BYTES);
+            byte[] frame = read(buffer, max);
             return RewardClaimCodec.decodeResult(frame)
-                .<Packet>map(result -> new ClaimPacket(frame, player -> receive.accept(result)))
-                .orElse(REJECTED);
+                .<Packet>map(result -> new ClaimPacket(frame, player -> receive.accept(player, result)))
+                .orElseGet(() -> RewardClaimCodec.decodeCheckResult(frame)
+                    .<Packet>map(result -> new ClaimPacket(frame, player -> receiveCheck.accept(player, result)))
+                    .orElse(REJECTED));
         });
+    }
+
+    public static Packet check(RewardClaimCheck check) {
+        return new ClaimPacket(RewardClaimCodec.encodeCheck(check), null);
+    }
+
+    public static Packet checkResult(RewardClaimCheck.Result result) {
+        return new ClaimPacket(RewardClaimCodec.encodeCheckResult(result), null);
     }
 
     public static Packet request(RewardClaimRequest request) {
@@ -49,12 +71,12 @@ public final class RewardClaimTransportPackets {
         return new ClaimPacket(frame.clone(), null);
     }
 
-    private static byte[] read(PacketByteBuf buffer, int length) {
+    private static byte[] read(PacketByteBuf buffer, int maximum) {
         DataInputStream input = buffer == null ? null : buffer.getInputStream();
         if (input == null) return null;
         try {
-            byte[] frame = input.readNBytes(length + 1);
-            return frame.length == length ? frame : null;
+            byte[] frame = input.readNBytes(maximum + 1);
+            return frame.length <= maximum ? frame : null;
         } catch (IOException invalid) {
             return null;
         }
