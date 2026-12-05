@@ -71,6 +71,12 @@ public final class NameSyncClientWiring {
 
     private static final int EXPIRE_INTERVAL_TICKS = 20;
 
+    /**
+     * 登录请求的会话工厂：只接受全量回包。生产与测试共用，避免测试自行注入严格工厂而
+     * 掩盖生产工厂退回宽松模式。
+     */
+    static final SessionFactory DEFAULT_SESSION_FACTORY = NameSyncClientSession::forFullReply;
+
     private static final NameSyncClientWiring PRODUCTION = new NameSyncClientWiring(
         NameCache::new,
         () -> {
@@ -79,7 +85,7 @@ public final class NameSyncClientWiring {
         },
         System::nanoTime,
         Network::sendToServer,
-        NameSyncClientSession::new,
+        DEFAULT_SESSION_FACTORY,
         NameSyncDebug::info);
 
     /** 只注册一次 tick handler；重复调用不抛异常（ManyLib 侧不保证幂等）。 */
@@ -102,7 +108,7 @@ public final class NameSyncClientWiring {
         LongSupplier nanoClock,
         Sender sender
     ) {
-        this(cacheFactory, integratedServer, nanoClock, sender, NameSyncClientSession::new);
+        this(cacheFactory, integratedServer, nanoClock, sender, DEFAULT_SESSION_FACTORY);
     }
 
     NameSyncClientWiring(
@@ -234,13 +240,23 @@ public final class NameSyncClientWiring {
         try {
             NameSyncClientSession.Outcome outcome = current.accept(fragment);
             if (outcome == NameSyncClientSession.Outcome.APPLIED) {
-                // 成功路径默认静默（需求：失败才 warn）；只有 -Dbq.debug.namesync=1 时才输出
                 INameCache cache = sessionCache;
-                debugLog.log("applied; the session name cache now holds "
-                    + (cache == null ? 0 : cache.size()) + " names");
+                // 先释放接收会话：应用已经成功，成功日志的任何异常都不能把已同步的缓存丢掉
+                releaseAppliedSession();
+                // 成功路径默认静默（需求：失败才 warn）；只有 -Dbq.debug.namesync=1 时才输出
+                try {
+                    debugLog.log("applied; the session name cache now holds "
+                        + (cache == null ? 0 : cache.size()) + " names");
+                } catch (RuntimeException | Error ignored) {
+                    // 观测钩子失败不影响已应用的结果
+                }
             } else if (outcome == NameSyncClientSession.Outcome.REJECTED) {
                 BetterQuestingMod.LOGGER.warn(
                     "BetterQuesting rejected a name-sync fragment; the name cache is unchanged");
+                if (current.isExpired()) {
+                    // 截止时到达的分片会在这里被拒：立即释放，不等下一轮 20 tick 检查
+                    closeSession();
+                }
             }
         } catch (RuntimeException | Error failure) {
             // 应用可能已清缓存或部分写入：关掉会话，避免后续分片落在半应用状态上继续写
@@ -250,8 +266,8 @@ public final class NameSyncClientWiring {
     }
 
     /**
-     * 每 {@value #EXPIRE_INTERVAL_TICKS} 个 tick 清理一次空闲超时的传输。
-     * {@code nanoTime} 只用于与登录同步接线保持同一回调签名；超时判定读的是会话自己的时钟。
+     * 每 {@value #EXPIRE_INTERVAL_TICKS} 个 tick 检查一次请求截止时间与空闲超时。
+     * 请求在截止时间内没拿到完整回包（包括一片都没收到）就释放会话。
      */
     void tick(long nanoTime) {
         NameSyncClientSession current = session;
@@ -264,9 +280,37 @@ public final class NameSyncClientWiring {
         }
         ticksSinceExpire = 0;
         try {
+            if (current.isExpired()) {
+                // 先释放会话再记录：日志回调若抛异常，清理不会被跳过
+                closeSession();
+                debugLog.log("request deadline passed without a complete reply; session dropped");
+                return;
+            }
             current.expireIdle();
+            if (current.isExpired()) {
+                // 同一轮维护内跨过截止时间：expireIdle 的采样可能已到期，这里立即释放，
+                // 不等下一轮 20 tick 的检查
+                closeSession();
+                debugLog.log("request deadline passed during maintenance; session dropped");
+            }
         } catch (RuntimeException | Error failure) {
             logFailure("expire idle name-sync fragments", failure);
+        }
+    }
+
+    /**
+     * 应用完整回包后只释放接收会话：已同步的会话缓存留给当前连接读取，
+     * 直到断开或重连（{@link #closeSession()}）才丢弃。
+     */
+    private void releaseAppliedSession() {
+        NameSyncClientSession current = session;
+        session = null;
+        if (current != null) {
+            try {
+                current.close();
+            } catch (RuntimeException | Error failure) {
+                logFailure("close an applied client name-sync session", failure);
+            }
         }
     }
 
@@ -294,6 +338,11 @@ public final class NameSyncClientWiring {
     /** 当前连接的会话缓存；没有会话时为 null。仅测试与调试日志使用。 */
     INameCache currentCache() {
         return sessionCache;
+    }
+
+    /** 当前接收会话；应用完成、断开或超时后为 null。仅测试使用。 */
+    NameSyncClientSession currentSession() {
+        return session;
     }
 
     private static void logFailure(String operation, Throwable failure) {

@@ -130,6 +130,7 @@ class NameSyncClientWiringTest {
         wiring.closeSession();
         wiring.closeSession();
 
+        assertNull(wiring.currentSession(), "关闭会话必须释放接收会话");
         assertNull(wiring.currentCache(), "断开后必须释放会话缓存引用");
         // 已关闭的会话把一切分片收敛成 REJECTED（NameSyncClientSession.accept 的既有语义）
         assertEquals(NameSyncClientSession.Outcome.REJECTED, live.accept(first),
@@ -142,22 +143,33 @@ class NameSyncClientWiringTest {
         assertEquals(0, sessionCache.size(), "被释放的会话缓存不得再被写入");
     }
 
-    /** 5. sender 抛异常：不逃出 login，也不留下无人请求的会话或缓存。 */
+    /** 5. sender 抛异常：不逃出 login，也不留下无人请求的会话或缓存；迟到回包不写任何缓存。 */
     @Test
     void senderFailureDoesNotEscapeLoginAndLeavesNoSession() {
+        List<NameCache> created = new ArrayList<>();
         NameSyncClientWiring wiring = new NameSyncClientWiring(
-            NameCache::new, () -> false, System::nanoTime, packet -> {
+            () -> {
+                NameCache cache = new NameCache();
+                created.add(cache);
+                return cache;
+            },
+            () -> false, System::nanoTime, packet -> {
                 throw new IllegalStateException("send failed");
             });
 
         assertDoesNotThrow(wiring::login);
 
+        assertNull(wiring.currentSession());
         assertNull(wiring.currentCache());
         // 若会话仍存在，这份 merge=false 的回包会先清库
         NameCache serverCache = new NameCache();
         serverCache.updateName(new UUID(12L, 1200L), "ServerOnly", false);
         wiring.receive(null, fragmentsOf(serverCache, NameSyncRequest.everything()).get(0));
+        assertNull(wiring.currentSession());
         assertNull(wiring.currentCache());
+        for (NameCache cache : created) {
+            assertEquals(0, cache.size(), "发送失败后迟到回包不得写入任何会话缓存");
+        }
     }
 
     /** 6. receive 在应用阶段抛异常：被吞掉并关会话，不逃进包处理；后续分片不得再写缓存。 */
@@ -229,6 +241,7 @@ class NameSyncClientWiringTest {
         assertDoesNotThrow(() -> wiring.receive(null, second));
         assertEquals(1, reads.get(), "apply 失败后只应尝试应用一次");
         assertEquals(0, delegate.size(), "apply 失败后会话必须关闭，后续分片不得再写缓存");
+        assertNull(wiring.currentSession());
         assertNull(wiring.currentCache());
     }
 
@@ -254,6 +267,159 @@ class NameSyncClientWiringTest {
         assertTrue(logs.get(1).contains("received fragment"), logs.get(1));
         assertTrue(logs.get(2).contains("applied"), logs.get(2));
         assertTrue(logs.get(2).contains("holds 2"), logs.get(2));
+    }
+
+    /** 7. 应用完整回包后只释放接收会话；缓存保留在本连接，迟到的第二条回包不得改写它。 */
+    @Test
+    void appliedReplyReleasesReceiverButKeepsSessionCache() {
+        NameCache serverCache = new NameCache();
+        serverCache.updateName(new UUID(11L, 1100L), "Alpha", false);
+        NameSyncClientWiring wiring = new NameSyncClientWiring(
+            NameCache::new, () -> false, System::nanoTime, packet -> { });
+
+        wiring.login();
+        INameCache sessionCache = wiring.currentCache();
+        for (QuestingFragment fragment : fragmentsOf(serverCache, NameSyncRequest.everything())) {
+            wiring.receive(null, fragment);
+        }
+
+        assertNull(wiring.currentSession(), "应用成功后必须释放接收会话");
+        assertEquals(sessionCache, wiring.currentCache(), "已同步的缓存保留到断开/重连");
+        assertEquals(1, sessionCache.size());
+
+        NameCache second = new NameCache();
+        second.updateName(new UUID(12L, 1200L), "Bravo", false);
+        assertDoesNotThrow(() -> wiring.receive(
+            null, fragmentsOf(second, NameSyncRequest.everything()).get(0)));
+        assertEquals(1, sessionCache.size(), "第二条回包不得改写缓存");
+        assertEquals("Alpha", sessionCache.getName(new UUID(11L, 1100L)));
+        assertNull(sessionCache.getUUID("Bravo"));
+    }
+
+    /** 8. 请求在截止时间内没收到任何分片：tick 释放会话与缓存引用。 */
+    @Test
+    void tickReleasesSessionAfterRequestDeadline() {
+        long[] clock = {1_000L};
+        NameSyncClientWiring wiring = new NameSyncClientWiring(
+            NameCache::new, () -> false, () -> clock[0], packet -> { });
+
+        wiring.login();
+        assertNotNull(wiring.currentSession());
+        assertNotNull(wiring.currentCache());
+        clock[0] += NameSyncClientSession.REQUEST_TIMEOUT_NANOS;
+        for (int tick = 0; tick < 20; tick++) {
+            wiring.tick(clock[0]);
+        }
+
+        assertNull(wiring.currentSession(), "超过请求截止时间必须释放会话");
+        assertNull(wiring.currentCache(), "超时未同步的缓存一并丢弃");
+        // 迟到的分片落在空会话上：不抛、不建缓存
+        NameCache serverCache = new NameCache();
+        serverCache.updateName(new UUID(12L, 1200L), "Late", false);
+        assertDoesNotThrow(() -> wiring.receive(
+            null, fragmentsOf(serverCache, NameSyncRequest.everything()).get(0)));
+        assertNull(wiring.currentCache());
+    }
+
+    /**
+     * 9. 登录只发过全量请求：merge=true 的增量回包即使合法也不能结束接收，
+     *    缓存保持为空；随后到达的全量回包才被应用。
+     */
+    @Test
+    void incrementalReplyIsRejectedWhileWaitingForTheFullReply() {
+        NameCache serverCache = new NameCache();
+        UUID idA = new UUID(11L, 1100L);
+        serverCache.updateName(idA, "Alpha", false);
+        NameSyncClientWiring wiring = new NameSyncClientWiring(
+            NameCache::new, () -> false, System::nanoTime, packet -> { });
+
+        wiring.login();
+        INameCache sessionCache = wiring.currentCache();
+        for (QuestingFragment fragment : fragmentsOf(serverCache, NameSyncRequest.byIds(List.of(idA)))) {
+            wiring.receive(null, fragment);
+        }
+
+        assertEquals(0, sessionCache.size(), "增量回包不是这次请求的答案");
+        assertNotNull(wiring.currentSession(), "拒绝增量回包后仍应等待全量回包");
+
+        for (QuestingFragment fragment : fragmentsOf(serverCache, NameSyncRequest.everything())) {
+            wiring.receive(null, fragment);
+        }
+        assertEquals(1, sessionCache.size());
+        assertEquals("Alpha", sessionCache.getName(idA));
+        assertNull(wiring.currentSession());
+    }
+
+    /**
+     * 10. 成功日志抛异常：应用结果与已同步缓存必须保留，不得落入应用失败分支。
+     */
+    @Test
+    void successLogFailureDoesNotDiscardTheAppliedCache() {
+        NameCache serverCache = new NameCache();
+        serverCache.updateName(new UUID(11L, 1100L), "Alpha", false);
+        NameSyncClientWiring wiring = new NameSyncClientWiring(
+            NameCache::new, () -> false, System::nanoTime, packet -> { },
+            NameSyncClientWiring.DEFAULT_SESSION_FACTORY,
+            message -> {
+                if (message.contains("applied")) {
+                    throw new IllegalStateException("logger failed");
+                }
+            });
+
+        wiring.login();
+        for (QuestingFragment fragment : fragmentsOf(serverCache, NameSyncRequest.everything())) {
+            assertDoesNotThrow(() -> wiring.receive(null, fragment));
+        }
+
+        INameCache cache = wiring.currentCache();
+        assertNotNull(cache, "成功日志失败不得丢弃已同步的缓存");
+        assertEquals(1, cache.size());
+        assertEquals("Alpha", cache.getName(new UUID(11L, 1100L)));
+        assertNull(wiring.currentSession());
+    }
+
+    /**
+     * 8b. 同一轮维护内跨过截止时间：isExpired 在截止前取样、expireIdle 在截止时取样，
+     *     本轮就必须释放会话，不等下一轮 20 tick 检查。
+     */
+    @Test
+    void tickReleasesSessionWhenTheDeadlineIsCrossedDuringMaintenance() {
+        long start = 1_000L;
+        long deadline = start + NameSyncClientSession.REQUEST_TIMEOUT_NANOS;
+        int[] calls = {0};
+        NameSyncClientWiring wiring = new NameSyncClientWiring(
+            NameCache::new, () -> false,
+            () -> {
+                calls[0]++;
+                // 第 1 次是构造会话；第 2/3 次（isExpired / expireIdle）在截止前；之后在截止时
+                return calls[0] <= 3 ? start : deadline;
+            },
+            packet -> { });
+
+        wiring.login();
+        for (int tick = 0; tick < 20; tick++) {
+            wiring.tick(0L);
+        }
+
+        assertNull(wiring.currentSession(), "同一轮维护内跨过截止时间必须立即释放会话");
+        assertNull(wiring.currentCache());
+    }
+
+    /** 11. 截止时到达首片：accept 拒绝后接线立即释放会话，不等 tick。 */
+    @Test
+    void rejectedFragmentAtTheDeadlineReleasesTheSessionImmediately() {
+        long[] clock = {1_000L};
+        NameSyncClientWiring wiring = new NameSyncClientWiring(
+            NameCache::new, () -> false, () -> clock[0], packet -> { });
+        NameCache serverCache = new NameCache();
+        serverCache.updateName(new UUID(11L, 1100L), "Alpha", false);
+
+        wiring.login();
+        clock[0] += NameSyncClientSession.REQUEST_TIMEOUT_NANOS;
+        wiring.receive(null, fragmentsOf(serverCache, NameSyncRequest.everything()).get(0));
+
+        assertNull(wiring.currentSession(), "截止时的分片被拒后必须立即释放会话");
+        assertNull(wiring.currentCache());
     }
 
     /** 600 条 60 字符名称的条目：回包被切成多片。 */

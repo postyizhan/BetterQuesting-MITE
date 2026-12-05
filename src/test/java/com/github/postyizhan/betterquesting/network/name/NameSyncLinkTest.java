@@ -298,21 +298,137 @@ class NameSyncLinkTest {
         assertEquals("", clientCache.getName(ID_A));
     }
 
-    /** 9. 时钟倒退：assembler 抛 IllegalArgumentException，被 accept 收敛成 REJECTED。 */
+    /** 8d. 应用成功后第二条完整回包被拒绝：会话只认本次请求的一条回包。 */
+    @Test
+    void secondFullReplyAfterApplyIsRejected() {
+        serverCache.updateName(ID_A, "Alpha", false);
+        assertEquals(1, send(NameSyncRequest.everything()));
+        deliverAllToClient();
+        assertEquals(1, clientCache.size());
+
+        serverCache.updateName(ID_B, "Bravo", false);
+        int before = sentPackets.size();
+        assertEquals(1, send(NameSyncRequest.everything()));
+        assertTrue(session.isCompleted(), "应用成功后必须标记 completed");
+        assertEquals(0, session.expireIdle(), "已完成会话没有可清理的传输");
+        for (int index = before; index < sentPackets.size(); index++) {
+            assertEquals(NameSyncClientSession.Outcome.REJECTED,
+                deliverToClient(sentPackets.get(index)));
+        }
+        assertEquals(1, clientCache.size(), "第二条回包不得改写缓存");
+        assertEquals("Alpha", clientCache.getName(ID_A));
+        assertNull(clientCache.getUUID("Bravo"));
+    }
+
+    /** 8e. 请求截止时间：一片都没收到时过期，之后的分片一律拒绝。 */
+    @Test
+    void requestDeadlineRejectsLateFragment() {
+        long[] clock = {1_000L};
+        NameSyncClientSession expiring =
+            new NameSyncClientSession(clientCache, () -> clock[0], 100L);
+        serverCache.updateName(ID_A, "Alpha", false);
+        assertEquals(1, send(NameSyncRequest.everything()));
+        QuestingFragment fragment =
+            NameSyncTransportPackets.extractFragment(sentPackets.get(0)).orElseThrow();
+
+        clock[0] += 100L;
+        assertTrue(expiring.isExpired(), "超过截止时间必须报告过期");
+        assertEquals(NameSyncClientSession.Outcome.REJECTED, expiring.accept(fragment));
+        assertEquals(0, clientCache.size());
+        assertEquals(0, expiring.expireIdle());
+    }
+
+    /** 8f. 只收全量回包的严格会话：先到 merge=true 增量回包被拒，随后全量回包才应用。 */
+    @Test
+    void strictFullReplySessionIgnoresIncrementalReply() {
+        NameSyncClientSession strict = NameSyncClientSession.forFullReply(
+            clientCache, System::nanoTime);
+        serverCache.updateName(ID_A, "Alpha", false);
+        serverCache.updateName(ID_B, "Bravo", false);
+
+        int beforeIncremental = sentPackets.size();
+        assertEquals(1, send(NameSyncRequest.byIds(List.of(ID_A))));
+        for (int index = beforeIncremental; index < sentPackets.size(); index++) {
+            QuestingFragment fragment =
+                NameSyncTransportPackets.extractFragment(sentPackets.get(index)).orElseThrow();
+            assertEquals(NameSyncClientSession.Outcome.REJECTED, strict.accept(fragment));
+        }
+        assertEquals(0, clientCache.size(), "增量回包不是全量请求的答案");
+        assertFalse(strict.isCompleted());
+
+        int beforeFull = sentPackets.size();
+        assertEquals(1, send(NameSyncRequest.everything()));
+        for (int index = beforeFull; index < sentPackets.size(); index++) {
+            QuestingFragment fragment =
+                NameSyncTransportPackets.extractFragment(sentPackets.get(index)).orElseThrow();
+            assertEquals(NameSyncClientSession.Outcome.APPLIED, strict.accept(fragment));
+        }
+        assertEquals(2, clientCache.size());
+        assertTrue(strict.isCompleted());
+    }
+
+    /** 8g. 已收一片后恰好到达截止时间：expireIdle 自己判过期并返回 0，不按空闲超时清理。 */
+     @Test
+     void expireIdleAtTheDeadlineClosesInsteadOfReportingAnIdleTransfer() {
+         long[] clock = {1_000L};
+         NameSyncClientSession expiring =
+             new NameSyncClientSession(clientCache, () -> clock[0], 100L);
+         List<Packet> packets = fragmentingReply();
+         QuestingFragment first =
+             NameSyncTransportPackets.extractFragment(packets.get(0)).orElseThrow();
+         assertEquals(NameSyncClientSession.Outcome.PENDING, expiring.accept(first));
+
+         clock[0] += 100L;
+         assertEquals(0, expiring.expireIdle(), "到达截止时间应关闭而非报告空闲传输");
+         assertTrue(expiring.isExpired());
+         assertEquals(0, clientCache.size());
+     }
+
+     /** 9. 多片回包的时钟倒退：已收前两片后回拨时钟，末片被 assembler 判为时间倒退而拒绝；
+     *    恢复时钟后重送末片可以完成。证明会话把相对时钟交给 assembler，且倒退不会污染状态。
+     */
     @Test
     void sessionRejectsNonMonotonicClock() {
         long[] clock = {1_000L};
         NameSyncClientSession clocked = new NameSyncClientSession(clientCache, () -> clock[0]);
-        serverCache.updateName(ID_A, "Alpha", false);
+        List<Packet> packets = fragmentingReply();
+        QuestingFragment first = NameSyncTransportPackets.extractFragment(packets.get(0)).orElseThrow();
+        QuestingFragment second = NameSyncTransportPackets.extractFragment(packets.get(1)).orElseThrow();
+        QuestingFragment third = NameSyncTransportPackets.extractFragment(packets.get(2)).orElseThrow();
 
-        assertEquals(1, send(NameSyncRequest.everything()));
-        QuestingFragment fragment = NameSyncTransportPackets.extractFragment(sentPackets.get(0)).orElseThrow();
-        assertEquals(NameSyncClientSession.Outcome.APPLIED, clocked.accept(fragment));
+        assertEquals(NameSyncClientSession.Outcome.PENDING, clocked.accept(first));
+        assertEquals(NameSyncClientSession.Outcome.PENDING, clocked.accept(second));
 
         clock[0] = 0L;
-        // 同一分片再喂一次：assembler 在比对重复之前先走 maintainAt，时间回退即抛
-        assertEquals(NameSyncClientSession.Outcome.REJECTED, clocked.accept(fragment));
-        assertEquals(1, clientCache.size());
+        assertEquals(NameSyncClientSession.Outcome.REJECTED, clocked.accept(third),
+            "时钟倒退必须让 assembler 拒绝分片");
+
+        clock[0] = 1_000L;
+        assertEquals(NameSyncClientSession.Outcome.APPLIED, clocked.accept(third),
+            "恢复时钟后重送末片应当完成并应用");
+        assertEquals(FRAGMENTING_ENTRIES, clientCache.size());
+    }
+
+    /** 9b. 纳秒时钟跨 Long.MAX_VALUE 回绕：相对时钟仍单调，三片回包正常完成。 */
+    @Test
+    void relativeClockSurvivesNanoTimeWraparound() {
+        long start = Long.MAX_VALUE - 50L;
+        long[] clock = {start};
+        NameSyncClientSession wrapping = new NameSyncClientSession(
+            clientCache, () -> clock[0], 100L);
+        List<Packet> packets = fragmentingReply();
+        QuestingFragment first = NameSyncTransportPackets.extractFragment(packets.get(0)).orElseThrow();
+        QuestingFragment second = NameSyncTransportPackets.extractFragment(packets.get(1)).orElseThrow();
+        QuestingFragment third = NameSyncTransportPackets.extractFragment(packets.get(2)).orElseThrow();
+
+        assertEquals(NameSyncClientSession.Outcome.PENDING, wrapping.accept(first));
+        clock[0] = start + 60L;
+        assertFalse(wrapping.isExpired());
+        assertEquals(NameSyncClientSession.Outcome.PENDING, wrapping.accept(second));
+        clock[0] = start + 90L;
+        assertEquals(NameSyncClientSession.Outcome.APPLIED, wrapping.accept(third));
+        assertEquals(FRAGMENTING_ENTRIES, clientCache.size());
+        assertTrue(wrapping.isCompleted());
     }
 
     /** 10. null 分片 → REJECTED；close 之后的 accept 同样被守住。 */
