@@ -1,0 +1,31 @@
+package com.github.postyizhan.betterquesting.client.gui;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+/** Provides a detached view of the quest line for the current player. */
+@FunctionalInterface
+public interface QuestLineSource {
+    String ALL_QUESTS_TITLE = "betterquesting.gui.quest_line.all";
+
+    Optional<Line> load();
+
+    static QuestLineSource forConnection(boolean integratedHost, QuestLineSource snapshot, QuestLineSource database) {
+        return integratedHost ? database : snapshot;
+    }
+
+    record Line(String name, Map<UUID, List<UUID>> requirements, Set<UUID> completed) {
+        public Line {
+            Objects.requireNonNull(name, "name");
+            requirements = requirements.entrySet().stream().collect(Collectors.toUnmodifiableMap(
+                Map.Entry::getKey, entry -> List.copyOf(entry.getValue())));
+            var ids = requirements.keySet();
+            completed = completed.stream().filter(ids::contains).collect(Collectors.toUnmodifiableSet());
+        }
+    }
+}

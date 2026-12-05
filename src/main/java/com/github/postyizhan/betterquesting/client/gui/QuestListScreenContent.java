@@ -39,12 +39,18 @@ public record QuestListScreenContent(PanelInteractionState state) {
     public static QuestListScreenContent forPanel(
         LoginQuestSnapshot snapshot, QuestListPanelLayout panel, BQTheme theme
     ) {
+        return forPanel(snapshot, panel, theme, QuestListCanvasModel.EMPTY_LABEL);
+    }
+
+    public static QuestListScreenContent forPanel(
+        LoginQuestSnapshot snapshot, QuestListPanelLayout panel, BQTheme theme, String emptyLabel
+    ) {
         CanvasRect bounds = panel.contentBounds();
         if (bounds.width() == 0 || bounds.height() == 0) {
             return build(panel.panelBounds(), CanvasModel.empty(), 0);
         }
         int padding = theme.padding();
-        return build(bounds, QuestListCanvasModel.body(snapshot, padding),
+        return build(bounds, QuestListCanvasModel.body(snapshot, padding, emptyLabel),
             QuestListCanvasModel.bodyHeight(snapshot, padding));
     }
 

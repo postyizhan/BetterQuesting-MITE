@@ -4,8 +4,13 @@ import com.github.postyizhan.betterquesting.network.BoundedNbtWireCodec;
 import com.github.postyizhan.betterquesting.network.fragment.BoundedFragmentAssembler;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
@@ -35,6 +40,8 @@ public final class QuestSyncClientSession {
     private final LongSupplier nanoClock;
     private final BoundedFragmentAssembler assembler;
     private final Consumer<QuestSyncPayload> onAssembled;
+    private final Map<UUID, Boolean> viewerCompletion = new HashMap<>();
+    private boolean hasAppliedProgress;
 
     /**
      * 便捷构造器：时钟用 {@link System#nanoTime}。
@@ -135,8 +142,41 @@ public final class QuestSyncClientSession {
         }
         // 应用阶段不在这里吞异常：QuestSyncApplier.apply 可能已经 clear() 或写入了部分元素，
         // 此时返回 REJECTED 会谎称「任务库不变」。让异常向上传播，由 transport 层记录并隔离。
+        boolean hadProgress = hasAppliedProgress;
+        hasAppliedProgress = false;
         QuestSyncApplier.apply(payload, database, integratedServer.getAsBoolean());
+        if (!payload.merge()) {
+            viewerCompletion.clear();
+        }
+        boolean containsProgress = false;
+        for (QuestSyncEntry entry : payload.entries()) {
+            if (entry.hasProgress() && database.containsKey(entry.questId())) {
+                containsProgress = true;
+                Boolean completed = entry.viewerCompleted();
+                if (completed != null) {
+                    viewerCompletion.put(entry.questId(), completed);
+                } else {
+                    viewerCompletion.remove(entry.questId());
+                }
+            }
+        }
+        hasAppliedProgress = containsProgress || (payload.merge() && hadProgress);
         return Outcome.APPLIED;
+    }
+
+    /** Returns a detached completion set for the viewer of this connection's applied progress. */
+    public Set<UUID> completedQuestIds(UUID viewer) {
+        if (!hasAppliedProgress || viewer == null) {
+            return Set.of();
+        }
+        Set<UUID> completed = new HashSet<>();
+        database.forEach((id, quest) -> {
+            Boolean synced = viewerCompletion.get(id);
+            if (synced != null ? synced : quest.isComplete(viewer)) {
+                completed.add(id);
+            }
+        });
+        return Set.copyOf(completed);
     }
 
     /**
@@ -153,6 +193,8 @@ public final class QuestSyncClientSession {
      */
     public void close() {
         assembler.close();
+        viewerCompletion.clear();
+        hasAppliedProgress = false;
     }
 
     /** {@link #accept} 的处理结果。 */

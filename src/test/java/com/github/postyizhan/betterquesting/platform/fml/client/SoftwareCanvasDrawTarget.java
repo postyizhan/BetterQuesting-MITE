@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.platform.fml.client;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.client.gui.CanvasDrawTarget;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
+import com.github.postyizhan.betterquesting.client.gui.CanvasTextCommand;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -14,6 +15,7 @@ final class SoftwareCanvasDrawTarget implements CanvasDrawTarget {
     private final int[] pixels;
     private final Deque<CanvasRect> clips = new ArrayDeque<>();
     private final List<ResourceKey> attemptedTextures = new ArrayList<>();
+    private final List<CanvasTextCommand> textCommands = new ArrayList<>();
 
     SoftwareCanvasDrawTarget(int width, int height) {
         this.width = width;
@@ -27,6 +29,10 @@ final class SoftwareCanvasDrawTarget implements CanvasDrawTarget {
 
     List<ResourceKey> attemptedTextures() {
         return List.copyOf(attemptedTextures);
+    }
+
+    List<CanvasTextCommand> textCommands() {
+        return List.copyOf(textCommands);
     }
 
     @Override
@@ -68,6 +74,7 @@ final class SoftwareCanvasDrawTarget implements CanvasDrawTarget {
 
     @Override
     public void drawText(int x, int y, String text, int argb) {
+        textCommands.add(new CanvasTextCommand(x, y, text, argb));
         fillRectangle(x, y, text.codePointCount(0, text.length()), 1, argb);
     }
 

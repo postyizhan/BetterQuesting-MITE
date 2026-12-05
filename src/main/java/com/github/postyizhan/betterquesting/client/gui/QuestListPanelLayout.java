@@ -16,6 +16,10 @@ public record QuestListPanelLayout(
     private static final int TAB_HEIGHT = QuestListCanvasModel.LINE_HEIGHT;
 
     public static QuestListPanelLayout of(CanvasRect panel, BQTheme theme) {
+        return of(panel, theme, QuestListCanvasModel.DEFAULT_TITLE);
+    }
+
+    public static QuestListPanelLayout of(CanvasRect panel, BQTheme theme, String titleText) {
         Objects.requireNonNull(panel, "panel");
         Objects.requireNonNull(theme, "theme");
 
@@ -44,9 +48,18 @@ public record QuestListPanelLayout(
         if (width > padding && titleHeight > 0) {
             int textTop = y + Math.max(0, (titleHeight - QuestListCanvasModel.LINE_HEIGHT) / 2);
             title = CanvasModel.builder().addText(x + padding, textTop,
-                QuestListCanvasModel.DEFAULT_TITLE, theme.titleText()).build();
+                QuestListCanvasModel.line(titleText), theme.titleText()).build();
         }
         return new QuestListPanelLayout(panel, chrome.build(), titleBounds, title, tabsBounds, contentBounds, theme);
+    }
+
+    public CanvasModel contentMessage(String message) {
+        int padding = theme.padding();
+        if (contentBounds.width() <= padding || contentBounds.height() <= padding) {
+            return CanvasModel.empty();
+        }
+        return CanvasModel.builder().addText(contentBounds.x() + padding, contentBounds.y() + padding,
+            QuestListCanvasModel.line(message), theme.titleText()).build();
     }
 
     /** Creates a screen-local tab row. The bookmarks page is unavailable in this slice. */

@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.network.questsync;
 
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import net.minecraft.NBTTagCompound;
 
 import java.util.Objects;
@@ -27,6 +28,7 @@ import java.util.UUID;
  * {@code PartySyncEntry} 一致，不应依赖 {@code equals}/{@code hashCode}。</p>
  */
 public record QuestSyncEntry(UUID questId, NBTTagCompound config, NBTTagCompound progress) {
+    static final String VIEWER_COMPLETED = "miteViewerCompleted";
 
     /**
      * 紧凑构造器：拒绝 null 的 {@code questId}，并对非 null 的 compound 做深拷贝。
@@ -70,5 +72,11 @@ public record QuestSyncEntry(UUID questId, NBTTagCompound config, NBTTagCompound
      */
     public boolean hasProgress() {
         return progress != null;
+    }
+
+    /** Older servers only send the viewer's individual progress records. */
+    Boolean viewerCompleted() {
+        return hasProgress() && NbtCompat.getTagId(progress, VIEWER_COMPLETED) == 1
+            ? progress.getBoolean(VIEWER_COMPLETED) : null;
     }
 }

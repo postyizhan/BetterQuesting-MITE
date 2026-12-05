@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+GUI 任务线数据接入从干净副本 `8efac8a` 的 **4264 / 0 / 0 / 0** 增至 **4274 / 0 / 0 / 0**，离线干净重跑汇总 433 份 JUnit XML。数据来源、栅格及两次变异见 §12.149。
+
 GUI 页签、按钮与鼠标命中从干净副本的 **4250 / 0 / 0 / 0** 增至 **4264 / 0 / 0 / 0**，离线干净重跑汇总 433 份 JUnit XML。接线、栅格和两次变异见 §12.148。
 
 GUI 任务线布局与滚动裁剪从干净副本的 **4235 / 0 / 0 / 0** 增至 **4250 / 0 / 0 / 0**，离线全量重跑汇总 431 份 JUnit XML。绘制入口、栅格和变异证据见 §12.147。
@@ -4142,3 +4144,31 @@ Claude 烟测返回 `403 Insufficient account balance`，两个已配置 Gemini 
 Claude 烟测两次返回 `403 Insufficient account balance`，两个已配置 Gemini 路由返回 `model_not_found`，Antigravity 返回 `403 PERMISSION_DENIED`。指定渠道审核待补。Qwen `qwen3.8-flash` 对生产补丁的补审提出 Y 轴换算和重初始化后的选中态疑点。`GuiScreen` 字节码确认 Y 轴换算与平台公式一致，同一屏幕实例重调 `initGui` 的栅格断言确认选中态保留。Qwen 的后续定向复核确认了这两条路径。
 
 下一片可将滚轮缩放与拖拽平移接到任务线视口，按下时根据控件命中决定手势归属。图形客户端可验证多档 GUI scale 下的实际点击与文案裁剪。
+
+### 12.149 阶段 5 第 4 片任务线真实数据
+
+按 B 打开任务书时默认显示任务线。“任务”页签打开同一数据来源的文本列表，点击“任务线”可返回画布。`QuestLineSource` 交付不可变的章节名、任务依赖和完成 ID。`SnapshotQuestLineSource` 读取当前登录会话的 `LoginQuestSnapshot` 和 `LoginChapterSnapshot`，并从同一连接的 `quest_sync` 会话取得完成 ID。`DatabaseQuestLineSource` 按持久化的锁顺序读取内置服房主的 `QuestDatabase` 和 `QuestLineDatabase`，用项目的玩家身份 UUID 读取完成状态。两种来源都选第一个至少包含一个有效任务的章节，缺少有效章节时用本地化的“全部任务”显示任务图。
+
+远程连接的来源固定为会话快照，快照尚未到达时显示空态。内置服房主直接读库，落实 §12.114 中记录的 GUI 待办。`quest_sync` 的远程副本与内置服权威库使用独立实例。服务端在既有的进度 compound 中提供可选的 `miteViewerCompleted`，使全局任务在由其他玩家完成后也能正确着色。进度记录仍按观看者范围发送。旧回包缺少标记时读取已同步的个人记录。
+
+用 Loom 重映射中间 jar 的 `javap -p -s -c` 核对了 `Minecraft.getNetHandler()` 对 `thePlayer.sendQueue` 的读取、`isIntegratedServerRunning()`、`EntityPlayer.getEntityName()` 和 `I18n.getString()`。`Locale.translateKeyPrivate()` 在没有语言条目时返回原文字串，章节名可使用语言键或存档中的文字。RustedIronCore 1.5.0 的 `NetClientHandlerMixin.handleCustomPayload` 将 `Minecraft.thePlayer` 交给 `Packet.apply`。GUI 用当前 `sendQueue` 匹配已应用进度的会话。
+
+| 无头检查 | 断言 |
+|---|---|
+| 快照与内置服数据库的三任务夹具 A→B→C | A、B、C 的方块左上角依次是 `(25,63)`、`(65,63)`、`(105,63)`，各为 `24×12`。内容区有 576 个未完成色像素 `FF686868` 和 288 个完成色像素 `FF779AC5`，只有 B 使用完成色。连线采样 `(57,69)` 与 `(97,69)` 均为 `FF3C3C3C`。标题文字命令取自对应章节。 |
+| 远程缺少快照、房主空库 | 内容区节点像素为零，`(25,63)` 处只有一条本地化空态文字命令。英文为 `No quests are available.`，中文为 `当前没有可显示的任务。`。逐像素检查文案以外均为 `FF1A1A1A`。 |
+| 来源抛出 `IllegalStateException` | 屏幕成功构建并绘制 `无法读取任务数据。`，内容区节点像素为零。JUnit XML 收到一行 `WARN: Could not load quest book data (IllegalStateException)`。 |
+| 章节缺省、标签切换 | 有任务而缺少章节时标题为 `全部任务`。点“任务”看到任务文本，返回“任务线”恢复三列和 B 的完成色。 |
+
+两次变异使用 `./gradlew --offline test --rerun-tasks --console=plain --tests '*QuestLinePanelRasterTest'`。正常对照组是 **14 / 0 / 0 / 0**。核对变异源码和失败 XML 后恢复，两个源码文件都与变异前逐字节一致。
+
+| 临时变异 | JUnit XML（tests / failures / errors / skipped） | 失败用例及观察 |
+|---|---|---|
+| 远程也选数据库 | 14 / 2 / 0 / 0 | `remoteSnapshotSuppliesTheTitleAndThreeDependencyColumns` 预期 `Remote route`，`missingRemoteSnapshotShowsLocalizedEmptyTextEvenWithALocalDatabase` 预期 `Quest Lines`，两者均实得 `Host route`。 |
+| 移除 `source.load()` 的异常捕获 | 14 / 1 / 0 / 0 | `sourceFailureReturnsALocalizedErrorScreen` 收到 `Unexpected exception thrown: java.lang.IllegalStateException: broken source`。 |
+
+恢复后执行 `./gradlew --offline clean test --rerun-tasks --console=plain`。433 份 XML 汇总 **4274 / 0 / 0 / 0**，较基线增加 7 个栅格用例、2 个任务同步用例和 1 个连接隔离用例。同步测试覆盖全局完成、旧回包的个人进度回退、重连后的迟到回包。
+
+Claude 两次烟测返回 `403 Insufficient account balance`，两个已配置的 Gemini 路由返回 `model_not_found`，Antigravity 返回 `403 PERMISSION_DENIED`。指定的 Claude/Gemini 审核待补。Qwen `qwen3.8-flash` 的定向只读补审给出 `APPROVE WITH CAUTION`。复核确认快照发布、进度应用和打开任务书都在客户端主线程，缺章节时显示全部任务符合本片的选择规则。身份来自 `resolveUsername`，空身份会在调用 `isComplete` 前短路。
+
+当前任务线在打开时取数据。下一片可接章节选择、平移与缩放，再验证 LAN 房主和远程客户端的实际画面及 GUI scale。

@@ -4,24 +4,35 @@ import com.github.postyizhan.betterquesting.client.gui.BQTheme;
 import com.github.postyizhan.betterquesting.client.gui.CanvasDrawTarget;
 import com.github.postyizhan.betterquesting.client.gui.CanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
+import com.github.postyizhan.betterquesting.client.gui.DatabaseQuestLineSource;
 import com.github.postyizhan.betterquesting.client.gui.PanelInteractionController;
+import com.github.postyizhan.betterquesting.client.gui.QuestLineSource;
 import com.github.postyizhan.betterquesting.client.gui.QuestListPanelLayout;
 import com.github.postyizhan.betterquesting.client.gui.QuestListQueryState;
 import com.github.postyizhan.betterquesting.client.gui.QuestListScreenContent;
+import com.github.postyizhan.betterquesting.client.gui.SnapshotQuestLineSource;
 import com.github.postyizhan.betterquesting.client.gui.ThemeRegistry;
+import com.github.postyizhan.betterquesting.client.state.ClientChapterState;
 import com.github.postyizhan.betterquesting.client.state.ClientQuestState;
+import com.github.postyizhan.betterquesting.core.identity.DeterministicPlayerIdentityService;
 import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
+import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import net.minecraft.GuiScreen;
 import net.minecraft.I18n;
 import net.minecraft.Minecraft;
+import net.minecraft.NetClientHandler;
 import net.minecraft.ScaledResolution;
 
-/** Opens the read-only quest list on the client main thread. */
+/** Opens the read-only quest book on the client main thread. */
 public final class QuestListScreenOpener {
+    private static final DeterministicPlayerIdentityService IDENTITIES = new DeterministicPlayerIdentityService();
     /** Supplies the quest snapshot the screen would show. */
     @FunctionalInterface
     public interface SnapshotSource {
@@ -129,7 +140,7 @@ public final class QuestListScreenOpener {
     }
 
     /**
-     * Production entry point: opens the quest list from the live client state.
+     * Production entry point: opens the quest line from the live client state.
      *
      * <p>Must be called on the client main thread.</p>
      *
@@ -139,35 +150,80 @@ public final class QuestListScreenOpener {
         return openQuestList(ThemeRegistry.DEFAULT_ID);
     }
 
-    /** Opens the quest list with the given theme ID from the active resource packs. */
+    /** Opens the quest book with the given theme ID from the active resource packs. */
     public static boolean openQuestList(String themeId) {
         Minecraft client = Minecraft.getMinecraft();
         if (client == null) {
             return false;
         }
         ThemeRegistry themes = new ThemeRegistry(key -> MiteCanvasResources.open(client.getResourceManager(), key));
-        return themed(
-            ClientQuestState.INSTANCE::current,
-            () -> scaledBounds(client),
-            themes, themeId, new MiteCanvasDrawTarget(), I18n::getString,
+        NetClientHandler handler = client.getNetHandler();
+        boolean connected = client.theWorld != null && handler != null;
+        boolean integratedHost = connected && client.isIntegratedServerRunning();
+        SnapshotSource remoteQuests = ClientQuestState.INSTANCE::current;
+        QuestLineSource snapshot = new SnapshotQuestLineSource(remoteQuests::current, ClientChapterState.INSTANCE::current,
+            () -> QuestSyncClientWiring.currentCompletion(handler, viewerId(client)));
+        QuestLineSource database = () -> new DatabaseQuestLineSource(
+            QuestDatabase.INSTANCE, QuestLineDatabase.INSTANCE, viewerId(client)).load();
+        QuestLineSource line = connected ? QuestLineSource.forConnection(integratedHost, snapshot, database) : Optional::empty;
+        SnapshotSource quests = !connected ? Optional::empty
+            : integratedHost ? QuestListScreenOpener::captureHostList : remoteQuests;
+        return new QuestBook(
+            () -> scaledBounds(client), themes, themeId, new MiteCanvasDrawTarget(), I18n::getString, line, quests,
             client::displayGuiScreen
-        ).open();
+        ).open(QuestListPanelLayout.QUEST_LINES_TAB);
     }
 
-    static QuestListScreenOpener themed(
-        SnapshotSource snapshots, BoundsSource bounds, ThemeRegistry themes, String themeId,
-        CanvasDrawTarget target, UnaryOperator<String> translate, ScreenSink sink
+    private static UUID viewerId(Minecraft client) {
+        String name = client.thePlayer == null ? null : client.thePlayer.getEntityName();
+        return name == null ? null : IDENTITIES.resolveUsername(name).identity().map(identity -> identity.id()).orElse(null);
+    }
+
+    private static Optional<LoginQuestSnapshot> captureHostList() {
+        synchronized (QuestDatabase.INSTANCE) {
+            return Optional.of(LoginQuestSnapshot.capture(QuestDatabase.INSTANCE));
+        }
+    }
+
+    record QuestBook(
+        BoundsSource bounds, ThemeRegistry themes, String themeId, CanvasDrawTarget target,
+        UnaryOperator<String> translate, QuestLineSource line, SnapshotSource quests, ScreenSink sink
     ) {
-        return new QuestListScreenOpener(snapshots, bounds, (snapshot, panelBounds) -> {
+        boolean open(String tab) {
+            CanvasRect panelBounds = bounds.current();
             if (panelBounds == null || panelBounds.width() == 0 || panelBounds.height() == 0) {
-                return null;
+                return false;
             }
             BQTheme theme = themes.resolve(themeId);
-            QuestListPanelLayout layout = QuestListPanelLayout.of(panelBounds, theme);
-            QuestListScreenContent content = QuestListScreenContent.forPanel(snapshot, layout, theme);
+            boolean showLine = QuestListPanelLayout.QUEST_LINES_TAB.equals(tab);
+            String otherTab = showLine ? QuestListPanelLayout.QUESTS_TAB : QuestListPanelLayout.QUEST_LINES_TAB;
+            Consumer<String> action = id -> {
+                if (otherTab.equals(id)) {
+                    open(otherTab);
+                }
+            };
+            MiteCanvasScreen screen = showLine
+                ? MiteCanvasScreen.forQuestLine(panelBounds, line, theme, target, translate, action)
+                : listScreen(panelBounds, theme, action);
+            sink.open(screen);
+            return true;
+        }
+
+        private MiteCanvasScreen listScreen(CanvasRect panelBounds, BQTheme theme, Consumer<String> action) {
+            String tab = QuestListPanelLayout.QUESTS_TAB;
+            QuestListPanelLayout layout = QuestListPanelLayout.of(panelBounds, theme,
+                translate.apply("betterquesting.gui.tab.quests"));
+            LoginQuestSnapshot snapshot;
+            try {
+                snapshot = quests.current().orElse(null);
+            } catch (RuntimeException failure) {
+                return MiteCanvasScreen.forLoadError(layout, tab, target, translate, action, failure);
+            }
+            QuestListScreenContent content = QuestListScreenContent.forPanel(
+                snapshot, layout, theme, translate.apply(MiteCanvasScreen.QUEST_LINE_EMPTY));
             return new MiteCanvasScreen(content.canvas(),
-                new PanelInteractionController(content.state()), layout, target, translate);
-        }, sink);
+                new PanelInteractionController(content.state()), layout, target, layout.createControls(tab), translate, action);
+        }
     }
 
     private static BiFunction<LoginQuestSnapshot, CanvasRect, GuiScreen> withQuery(ScreenFactory screens) {

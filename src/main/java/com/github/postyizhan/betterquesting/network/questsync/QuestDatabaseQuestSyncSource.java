@@ -134,6 +134,10 @@ public final class QuestDatabaseQuestSyncSource implements QuestSyncSource {
                 NBTTagCompound progressTag = progress
                     ? quest.writeProgressToNBT(new NBTTagCompound(), viewerOnly)
                     : null;
+                if (progressTag != null) {
+                    // Global completion can be true with no record for this viewer.
+                    progressTag.setBoolean(QuestSyncEntry.VIEWER_COMPLETED, quest.isComplete(viewerId));
+                }
                 entries.add(new QuestSyncEntry(questId, configTag, progressTag));
             }
         } catch (RuntimeException serializationFailure) {

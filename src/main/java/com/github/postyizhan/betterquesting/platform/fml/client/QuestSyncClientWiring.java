@@ -10,11 +10,14 @@ import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import fi.dy.masa.malilib.event.TickHandler;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import moddedmite.rustedironcore.network.Network;
 import moddedmite.rustedironcore.network.Packet;
+import net.minecraft.EntityClientPlayerMP;
 import net.minecraft.EntityPlayer;
 import net.minecraft.Minecraft;
 import net.minecraft.NetClientHandler;
@@ -62,7 +65,7 @@ public final class QuestSyncClientWiring {
     private static final int EXPIRE_INTERVAL_TICKS = 20;
 
     private static final QuestSyncClientWiring PRODUCTION = new QuestSyncClientWiring(
-        QuestDatabase.INSTANCE,
+        new QuestDatabase(),
         () -> {
             Minecraft minecraft = Minecraft.getMinecraft();
             return minecraft != null && minecraft.isIntegratedServerRunning();
@@ -96,6 +99,7 @@ public final class QuestSyncClientWiring {
     private final SessionFactory sessionFactory;
     private final DebugLog debugLog;
     private QuestSyncClientSession session;
+    private Object connection;
     private int ticksSinceExpire;
 
     QuestSyncClientWiring(
@@ -158,13 +162,10 @@ public final class QuestSyncClientWiring {
         }
     }
 
-    /**
-     * 连接建立（含单人）时调用。{@code handler} 只用于签名对称，本接线不按连接绑定：
-     * 客户端同一时刻只有一条连接，重复调用按「重连」处理，先关掉旧会话。
-     */
+    /** Opens the quest-sync session for this connection. */
     public static void onLogin(NetClientHandler handler) {
         try {
-            PRODUCTION.login();
+            PRODUCTION.loginConnection(handler);
         } catch (RuntimeException | Error failure) {
             logFailure("start a client quest-sync session", failure);
         }
@@ -173,20 +174,40 @@ public final class QuestSyncClientWiring {
     /** 断开连接时调用；幂等且 null 安全。 */
     public static void onTerminal(NetClientHandler handler) {
         try {
-            PRODUCTION.closeSession();
+            if (PRODUCTION.connection == handler) {
+                PRODUCTION.closeSession();
+            }
         } catch (RuntimeException | Error failure) {
             logFailure("close a client quest-sync session", failure);
         }
     }
 
     private static void receiveFromRic(EntityPlayer player, QuestingFragment fragment) {
-        PRODUCTION.receive(player, fragment);
+        if (player instanceof EntityClientPlayerMP clientPlayer) {
+            PRODUCTION.receive(clientPlayer.sendQueue, fragment);
+        }
+    }
+
+    static Set<UUID> currentCompletion(NetClientHandler handler, UUID viewer) {
+        return PRODUCTION.completedQuestIds(handler, viewer);
+    }
+
+    Set<UUID> completedQuestIds(Object handler, UUID viewer) {
+        return handler != null && handler == connection && session != null
+            ? session.completedQuestIds(viewer) : Set.of();
     }
 
     void login() {
+        loginConnection(null);
+    }
+
+    void loginConnection(Object handler) {
         closeSession();
         if (integratedServer.integratedServerRunning()) {
             return;
+        }
+        if (handler != null) {
+            database.clear();
         }
         QuestSyncClientSession created = sessionFactory.create(
             database,
@@ -204,6 +225,7 @@ public final class QuestSyncClientWiring {
                     + "no quest sync will happen on this connection");
             return;
         }
+        connection = handler;
         session = created;
         try {
             sender.send(packet);
@@ -223,15 +245,15 @@ public final class QuestSyncClientWiring {
      * 此时任务库可能已被部分修改，但 RIC 直接从原版包处理调用 {@code Packet.apply}，
      * 异常不能逃出去。</p>
      */
-    void receive(EntityPlayer player, QuestingFragment fragment) {
+    void receive(Object handler, QuestingFragment fragment) {
+        QuestSyncClientSession current = session;
+        if (current == null || handler != connection) {
+            return;
+        }
         if (fragment != null) {
             debugLog.log("received fragment " + fragment.fragmentIndex() + "/" + fragment.fragmentCount()
                 + " (transferId=" + fragment.transferId() + ", totalLength=" + fragment.totalLength()
                 + " bytes)");
-        }
-        QuestSyncClientSession current = session;
-        if (current == null) {
-            return;
         }
         try {
             QuestSyncClientSession.Outcome outcome = current.accept(fragment);
@@ -274,6 +296,7 @@ public final class QuestSyncClientWiring {
 
     void closeSession() {
         QuestSyncClientSession current = session;
+        connection = null;
         session = null;
         if (current != null) {
             current.close();

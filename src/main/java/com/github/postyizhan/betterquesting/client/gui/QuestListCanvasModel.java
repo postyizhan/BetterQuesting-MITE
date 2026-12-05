@@ -116,13 +116,20 @@ public final class QuestListCanvasModel {
     }
 
     /** Renders the scrollable region when the title is painted separately in the panel chrome. */
-    static CanvasModel body(LoginQuestSnapshot snapshot, int padding) {
-        return build(snapshot, QuestListSearch.empty(), QuestListTheme.DEFAULT, padding, false);
+    static CanvasModel body(LoginQuestSnapshot snapshot, int padding, String emptyLabel) {
+        return build(snapshot, QuestListSearch.empty(), QuestListTheme.DEFAULT, padding, false, emptyLabel);
     }
 
     private static CanvasModel build(
         LoginQuestSnapshot snapshot, QuestListSearch query, QuestListTheme theme,
         int padding, boolean includeTitle
+    ) {
+        return build(snapshot, query, theme, padding, includeTitle, EMPTY_LABEL);
+    }
+
+    private static CanvasModel build(
+        LoginQuestSnapshot snapshot, QuestListSearch query, QuestListTheme theme,
+        int padding, boolean includeTitle, String emptyLabel
     ) {
         List<LoginQuestSnapshot.Quest> quests = query.filter(snapshot);
         int visible = Math.min(quests.size(), MAX_VISIBLE_QUESTS);
@@ -134,7 +141,7 @@ public final class QuestListCanvasModel {
         }
         if (visible == 0) {
             return builder.addText(padding, firstLineY,
-                query.isEmpty() ? EMPTY_LABEL : NO_MATCH_LABEL, theme.notice()).build();
+                query.isEmpty() ? line(emptyLabel) : NO_MATCH_LABEL, theme.notice()).build();
         }
         // visible is bounded by MAX_VISIBLE_QUESTS, so the builder's command bound cannot be hit.
         for (int index = 0; index < visible; index++) {
@@ -222,7 +229,7 @@ public final class QuestListCanvasModel {
     }
 
     /** Flattens one snapshot field into a single bounded, non-empty drawable line. */
-    private static String line(String value) {
+    static String line(String value) {
         if (value == null) {
             return BLANK_FIELD;
         }

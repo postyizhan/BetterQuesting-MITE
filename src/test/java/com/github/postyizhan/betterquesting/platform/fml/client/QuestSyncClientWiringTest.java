@@ -16,6 +16,7 @@ import com.github.postyizhan.betterquesting.network.questsync.QuestSyncTransport
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import moddedmite.rustedironcore.network.Packet;
 import org.junit.jupiter.api.Test;
@@ -270,6 +271,31 @@ class QuestSyncClientWiringTest {
         assertTrue(logs.get(2).contains("entries"), logs.get(2));
         assertTrue(logs.get(3).contains("applied"), logs.get(3));
         assertTrue(logs.get(3).contains("holds 1"), logs.get(3));
+    }
+
+    @Test
+    void appliedCompletionIsScopedToTheCurrentConnection() {
+        QuestDatabase clientDb = new QuestDatabase();
+        QuestSyncClientWiring wiring = new QuestSyncClientWiring(
+            clientDb, () -> false, System::nanoTime, ignored -> { });
+        Object first = new Object();
+        Object second = new Object();
+        UUID id = new UUID(0, 1);
+        QuestDatabase serverDb = new QuestDatabase();
+        serverDb.createNew(id).setComplete(VIEWER, 1L);
+
+        wiring.loginConnection(first);
+        assertTrue(wiring.completedQuestIds(first, VIEWER).isEmpty());
+        QuestingFragment fragment = fragmentsOf(serverDb, true).get(0);
+        wiring.receive(first, fragment);
+        assertEquals(Set.of(id), wiring.completedQuestIds(first, VIEWER));
+        assertTrue(wiring.completedQuestIds(second, VIEWER).isEmpty());
+
+        wiring.loginConnection(second);
+        wiring.receive(first, fragment);
+        assertTrue(wiring.completedQuestIds(first, VIEWER).isEmpty());
+        assertTrue(wiring.completedQuestIds(second, VIEWER).isEmpty());
+        assertTrue(clientDb.isEmpty());
     }
 
     /** 单任务回包只有一片，直接取出。 */

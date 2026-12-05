@@ -15,6 +15,7 @@ import com.github.postyizhan.betterquesting.client.gui.CanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.CanvasNineSliceCommand;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRenderAdapter;
+import com.github.postyizhan.betterquesting.client.gui.QuestListPanelLayout;
 import com.github.postyizhan.betterquesting.client.gui.ThemeRegistry;
 import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
 import java.awt.image.BufferedImage;
@@ -201,13 +202,12 @@ class QuestListPanelRasterTest {
             FallbackResourceManager resources = new FallbackResourceManager(new MetadataSerializer());
             resources.addResourcePack(new HeadlessZipPack(pack));
             ThemeRegistry registry = new ThemeRegistry(key -> MiteCanvasResources.open(resources, key));
-            assertTrue(QuestListScreenOpener.themed(
-                () -> Optional.of(snapshot), () -> QuestListScreenOpener.panelBounds(width, height),
-                registry, id, raster, key -> {
+            assertTrue(new QuestListScreenOpener.QuestBook(
+                () -> QuestListScreenOpener.panelBounds(width, height), registry, id, raster, key -> {
                     String label = translations.getProperty(key);
                     assertNotNull(label, lang + " missing " + key);
                     return label;
-                }, opened::set).open());
+                }, Optional::empty, () -> Optional.of(snapshot), opened::set).open(QuestListPanelLayout.QUESTS_TAB));
         }
         MiteCanvasScreen screen = assertInstanceOf(MiteCanvasScreen.class, opened.get());
         screen.width = width;

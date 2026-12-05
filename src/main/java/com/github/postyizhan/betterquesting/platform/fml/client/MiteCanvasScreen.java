@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.client.gui.BQTheme;
 import com.github.postyizhan.betterquesting.client.gui.BqButton;
 import com.github.postyizhan.betterquesting.client.gui.BqControls;
 import com.github.postyizhan.betterquesting.client.gui.CanvasAdapterListener;
@@ -13,6 +14,7 @@ import com.github.postyizhan.betterquesting.client.gui.GuiScreenCanvasAdapter;
 import com.github.postyizhan.betterquesting.client.gui.PanelInteractionController;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineCanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineLayout;
+import com.github.postyizhan.betterquesting.client.gui.QuestLineSource;
 import com.github.postyizhan.betterquesting.client.gui.QuestListCanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.QuestListKeyInput;
 import com.github.postyizhan.betterquesting.client.gui.QuestListPanelLayout;
@@ -29,7 +31,7 @@ import org.lwjgl.input.Mouse;
 /**
  * Production MITE bridge for quest canvas screens.
  *
- * <p>The platform target is created once per screen. The inherited draw callback paints the
+ * <p>The inherited draw callback paints the
  * controller's published list projection or the prepared quest-line fills. Screen-space controls
  * paint over that content and take primary clicks before the inherited input path.</p>
  */
@@ -42,6 +44,9 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
     public static final double CONTENT_UNITS_PER_WHEEL_NOTCH = 3 * QuestListCanvasModel.LINE_HEIGHT;
 
     private static final int PRIMARY_BUTTON = 0;
+    static final String QUEST_LINE_TITLE = "betterquesting.gui.quest_line.title";
+    static final String QUEST_LINE_EMPTY = "betterquesting.gui.quest_line.empty";
+    static final String QUEST_LINE_ERROR = "betterquesting.gui.quest_line.error";
 
     private final CanvasRenderAdapter renderer;
     private final CanvasModel chrome;
@@ -153,24 +158,76 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         CanvasDrawTarget target, UnaryOperator<String> translate
     ) {
         QuestListPanelLayout panel = QuestListPanelLayout.of(panelBounds, layout.theme());
+        return renderQuestLine(panel, layout, completed, zoom, panX, panY, target, translate,
+            MiteCanvasScreen::logControlAction);
+    }
+
+    /** Creates the quest-line page from the current connection's data. */
+    public static MiteCanvasScreen forQuestLine(CanvasRect panelBounds, QuestLineSource source, BQTheme theme) {
+        return forQuestLine(panelBounds, source, theme, new MiteCanvasDrawTarget(), I18n::getString,
+            MiteCanvasScreen::logControlAction);
+    }
+
+    static MiteCanvasScreen forQuestLine(
+        CanvasRect panelBounds, QuestLineSource source, BQTheme theme, CanvasDrawTarget target,
+        UnaryOperator<String> translate, Consumer<String> action
+    ) {
+        Optional<QuestLineSource.Line> data;
+        try {
+            data = source.load().filter(line -> !line.requirements().isEmpty());
+        } catch (RuntimeException failure) {
+            QuestListPanelLayout panel = QuestListPanelLayout.of(panelBounds, theme, translate.apply(QUEST_LINE_TITLE));
+            return forLoadError(panel, QuestListPanelLayout.QUEST_LINES_TAB, target, translate, action, failure);
+        }
+        QuestListPanelLayout panel = QuestListPanelLayout.of(panelBounds, theme,
+            translate.apply(data.map(QuestLineSource.Line::name).orElse(QUEST_LINE_TITLE)));
+        if (data.isEmpty()) {
+            return forNotice(panel, QuestListPanelLayout.QUEST_LINES_TAB, QUEST_LINE_EMPTY, target, translate, action);
+        }
+        QuestLineSource.Line line = data.get();
+        return renderQuestLine(panel, new QuestLineLayout(line.requirements(), theme), line.completed(),
+            1, 0, 0, target, translate, action);
+    }
+
+    static MiteCanvasScreen forLoadError(
+        QuestListPanelLayout panel, String tab, CanvasDrawTarget target,
+        UnaryOperator<String> translate, Consumer<String> action, RuntimeException failure
+    ) {
+        BetterQuestingMod.LOGGER.warn("Could not load quest book data ({})", failure.getClass().getSimpleName());
+        return forNotice(panel, tab, QUEST_LINE_ERROR, target, translate, action);
+    }
+
+    private static MiteCanvasScreen forNotice(
+        QuestListPanelLayout panel, String tab, String messageKey, CanvasDrawTarget target,
+        UnaryOperator<String> translate, Consumer<String> action
+    ) {
+        CanvasModel message = panel.contentMessage(translate.apply(messageKey));
+        return new MiteCanvasScreen(panel, tab, new CanvasRenderAdapter(target), translate, action,
+            renderer -> renderer.draw(message, panel.contentBounds()));
+    }
+
+    private static MiteCanvasScreen renderQuestLine(
+        QuestListPanelLayout panel, QuestLineLayout layout, Set<UUID> completed, double zoom, double panX, double panY,
+        CanvasDrawTarget target, UnaryOperator<String> translate, Consumer<String> action
+    ) {
         QuestLineCanvasModel model = QuestLineCanvasModel.of(layout, panel.contentBounds(), zoom, panX, panY, completed);
-        return new MiteCanvasScreen(panel, model, new CanvasRenderAdapter(target), translate);
+        return new MiteCanvasScreen(panel, QuestListPanelLayout.QUEST_LINES_TAB, new CanvasRenderAdapter(target),
+            translate, action, renderer -> renderer.drawQuestLine(model));
     }
 
     private MiteCanvasScreen(
-        QuestListPanelLayout layout, QuestLineCanvasModel model, CanvasRenderAdapter renderer,
-        UnaryOperator<String> translate
+        QuestListPanelLayout layout, String tab, CanvasRenderAdapter renderer, UnaryOperator<String> translate,
+        Consumer<String> action, Consumer<CanvasRenderAdapter> drawContent
     ) {
         super(CanvasModel.empty(), new CanvasAdapterListener() {
             @Override
             public void onDraw(CanvasModel ignored, int mouseX, int mouseY, float partialTicks) {
-                renderer.drawQuestLine(model);
+                drawContent.accept(renderer);
             }
         });
         this.renderer = renderer;
         this.chrome = layout.chrome();
-        this.panel = new Panel(layout, layout.createControls(QuestListPanelLayout.QUEST_LINES_TAB),
-            translate, MiteCanvasScreen::logControlAction);
+        this.panel = new Panel(layout, layout.createControls(tab), translate, action);
     }
 
     private MiteCanvasScreen(

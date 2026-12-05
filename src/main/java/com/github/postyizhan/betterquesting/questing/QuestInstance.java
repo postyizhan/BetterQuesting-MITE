@@ -161,7 +161,12 @@ public class QuestInstance implements IQuest {
 
     @Override
     public boolean isComplete(UUID uuid) {
-        return qInfo.getProperty(NativeProps.GLOBAL) ? !completeUsers.isEmpty() : getCompletionInfo(uuid) != null;
+        if (qInfo.getProperty(NativeProps.GLOBAL)) {
+            synchronized (completeUsers) {
+                return !completeUsers.isEmpty();
+            }
+        }
+        return getCompletionInfo(uuid) != null;
     }
 
     @Override

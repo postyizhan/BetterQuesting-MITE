@@ -16,6 +16,7 @@ import java.io.DataInputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import moddedmite.rustedironcore.network.Packet;
 import moddedmite.rustedironcore.network.PacketByteBuf;
@@ -102,6 +103,42 @@ class QuestSyncLinkTest {
         assertFalse(clientDb.get(second).isComplete(VIEWER));
         // 只发观看者自己的进度：别人的完成状态不会跟着过来
         assertFalse(clientDb.get(first).isComplete(OTHER_PLAYER));
+        assertEquals(Set.of(first), session.completedQuestIds(VIEWER));
+    }
+
+    @Test
+    void globalCompletionShowsWithoutSendingTheOtherPlayersRecord() {
+        UUID globalId = new UUID(0, 3);
+        var global = serverDb.createNew(globalId);
+        global.setProperty(NativeProps.GLOBAL, true);
+        global.setComplete(OTHER_PLAYER, 1L);
+
+        assertEquals(1, send(new QuestSyncRequest(true, true, List.of())));
+        deliverAllToClient();
+        assertEquals(Set.of(globalId), session.completedQuestIds(VIEWER));
+        assertNull(clientDb.get(globalId).getCompletionInfo(OTHER_PLAYER));
+        assertNull(clientDb.get(globalId).getCompletionInfo(VIEWER));
+
+        global.resetUser(OTHER_PLAYER, true);
+        sentPackets.clear();
+        assertEquals(1, send(new QuestSyncRequest(false, true, List.of(globalId))));
+        deliverAllToClient();
+        assertTrue(session.completedQuestIds(VIEWER).isEmpty());
+    }
+
+    @Test
+    void completionFallsBackToViewerProgressWithAnOlderServer() {
+        UUID id = new UUID(0, 4);
+        var quest = serverDb.createNew(id);
+        quest.setComplete(VIEWER, 1L);
+        responder = new QuestSyncResponder((request, recipient) -> QuestSyncPayload.of(
+            List.of(new QuestSyncEntry(id, quest.writeToNBT(new NBTTagCompound()),
+                quest.writeProgressToNBT(new NBTTagCompound(), List.of(VIEWER)))), true, false, false),
+            (recipient, packet) -> sentPackets.add(packet));
+
+        assertEquals(1, send(new QuestSyncRequest(true, true, List.of())));
+        deliverAllToClient();
+        assertEquals(Set.of(id), session.completedQuestIds(VIEWER));
     }
 
     /** 2. 多分片：40 个任务 × 2KiB DESC，总 NBT 超过单片上限；只有最后一片 APPLIED。 */
