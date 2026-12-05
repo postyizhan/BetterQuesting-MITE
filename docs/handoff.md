@@ -3568,3 +3568,24 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 **边界**：只验了「一次方块破坏、创造模式、单人」；未验 `XactivateBlockOrUseItem`（交互）、物品掉落/耐久、专服下的同一路径、以及任务判定所需的 TileEntity/方块元数据采集。
 
 **过程中修掉的 harness 缺陷（值得记）**：取证脚本原先用 `cp ~/bq/*EvidenceMixin.java` 拷 mixin，新探针文件不匹配这个通配符导致 mixin 未找到；另外构建步骤用 `tail` 收尾会把 gradle 的非零退出吞掉，编译失败仍会启动客户端。两处都已修（改为 `*Mixin.java` + 显式 `exit $rc`）。
+
+### 12.119 name_sync 收尾（1/8）：回包条目整包校验（2026-12-05 09:0x–09:3x）
+
+**对应审核条目。** Codex 0.174.0 对 `d235cbf` 的第 3 条：`NameSyncClientSession.java:97` 解码放行非法 UUID / 缺失字段的条目，全量应用会先 `clear()` 再跳过坏条目，最后仍返回 `APPLIED`。
+
+**改了什么。**
+
+| 位置 | 内容 |
+|---|---|
+| `network/name/NameSyncPayloadCodec#decode`（改） | 应用前逐条校验：`uuid` / `name` 必须是 8 号 string，`isOP` 必须是 1 号 byte；`uuid` 解析后必须与规范文本一致（挡住 Java 17 `UUID.fromString` 接受的 `1-1-1-1-1` 缩写）；`name` 允许空串（旧存档可能存空名，服务端会原样写出）。任一元素非法 → 整包 `Optional.empty()`，与 `QuestSyncPayloadCodec` 的「先判类型再读」一致。 |
+| `network/name/NameSyncEntry`（注释） | 从「条目对本层不透明、codec 不校验」改为「入站由 codec 校验三键类型与 UUID 规范性」。 |
+| `NameSyncTest`（改） | 删除两个「opaque 条目照常接受」用例，新增缺失字段、错误类型、不可解析 UUID、缩写 UUID、空名接受、坏元素在好元素之后等 7 例。 |
+| `NameSyncLinkTest`（改） | 新增 `invalidEntryRejectsWholePayloadBeforeAnyApply`（两种坏 UUID 经真实 RIC reader 到达会话 → `REJECTED`，缓存大小与原条目不变）与 `emptyStoredNameRoundTripsThroughTheRealServerCache`。 |
+
+**首轮复审 FAIL 与修复。** Codex 指出两点并已采纳：① 拒收空名会误伤旧存档产生的正常回包 → 允许空串并补往返测试；② Java 17 `UUID.fromString("1-1-1-1-1")` 会成功 → 要求规范化文本一致，并补链路断言。
+
+**测试四元组（真实执行）。** `./gradlew --offline cleanTest test` = **4007 tests / 0 failures / 0 errors / 0 skipped**（400 个 XML 类文件，2026-12-05T02:2xZ）。
+
+**审核（真实执行）。** Codex 0.174.0 只读，`--sandbox read-only`，读真实文件并对照 `QuestSyncPayloadCodec` / `NameCache`：**VERDICT: PASS**，无阻断项。复核确认解码成功后才 `apply`，坏条目不会触达 `clear()`。
+
+**未做。** 没有运行时观察；本片只改解码校验与单测。
