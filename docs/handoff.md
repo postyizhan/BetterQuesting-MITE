@@ -3612,7 +3612,7 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 
 **对应审核条目。** 第 2 条：登录只发一次请求，应用成功后仍接收；无首片的会话永不过期。
 
-**改了什么。** `NameSyncClientSession` 增加 `REQUEST_TIMEOUT_NANOS = 60s`、`completed` / `expired`；`accept` 先判状态再取时钟，超截止即 `expire()`，`apply` 成功后才置 `completed` 并关闭 assembler；`isExpired()` 覆盖「一片未收」；`expireIdle()` 在截止点自行 expire 并返回 0。接线在 APPLIED 后只释放接收会话、保留已同步缓存；REJECTED 且已过期时立即 `closeSession()`；tick 每 20 tick 两次检查截止；生产与测试共用 `DEFAULT_SESSION_FACTORY`（严格 full-only）。
+**改了什么。** `NameSyncClientSession` 增加 `REQUEST_TIMEOUT_NANOS = 60s`、`completed` / `expired`；`accept` 先判状态再取时钟，超截止即 `expire()`，`apply` 成功后才置 `completed` 并关闭 assembler；`isExpired()` 覆盖「一片未收」；`expireIdle()` 在截止点自行 expire 并返回 0。接线在 APPLIED 后只释放接收会话、保留已同步缓存（**该行为已被 §12.127 推翻**：成功交付后连缓存引用一起释放，§12.121 其余部分仍然成立）；REJECTED 且已过期时立即 `closeSession()`；tick 每 20 tick 两次检查截止；生产与测试共用 `DEFAULT_SESSION_FACTORY`（严格 full-only）。
 
 **测试四元组。** `8ca0d66` 上 `./gradlew --offline test` = **4019 / 0 / 0 / 0**（400 类，Codex 在其 clone 复跑同值）。
 
@@ -3662,9 +3662,80 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 
 **对应审核条目。** 第 8 条：删掉 `session = null` 后断开用例仍通过；缺重连/tick 用例。
 
-**改了什么。** `NameSyncClientWiringTest` 新增 `disconnectReleasesReferencesAndReconnectReplacesTheSession`：`closeSession()` 后会话与缓存引用必须为 null、旧会话已关闭；重连必须新建会话与缓存，并能应用新回包。删除 `session = null` 或复用旧会话都会让用例失败。另补日志写失败归还配额用例（与 §12.123 同批）。
+**改了什么。** `NameSyncClientWiringTest` 新增 `disconnectReleasesReferencesAndReconnectReplacesTheSession`：`closeSession()` 后会话与缓存引用必须为 null、旧会话已关闭；重连必须新建会话与缓存，并能应用新回包。删除 `session = null` 或复用旧会话都会让用例失败。另补日志写失败归还配额用例（与 §12.123 同批）。该用例在 §12.128 改名为 `terminalHookReleasesReferencesAndReconnectReplacesTheSession` 并改走 mixin 终止钩子入口。
 
 **测试四元组。** `1e7a0d3` = **4033 / 0 / 0 / 0**（400 类）。
 
 **未做。** 真实客户端断线重连的运行时观察未做；本片只有纯 JVM。
 
+
+### 12.127 name_sync 终审（1/3）：成功交付后释放会话缓存引用
+
+**对应审核条目。** 终审第 1 条：`APPLIED` 后只释放接收会话，`sessionCache` 留到断开/重连，测试还明确断言「缓存保留到断线」。
+
+**改了什么。**
+
+| 位置 | 内容 |
+|---|---|
+| `NameSyncClientWiring`（改） | 新增 `AppliedCacheSink` 交付出口；`APPLIED` 分支先 `releaseAppliedSession()`（同时置空 `session` 与 `sessionCache`），再把本地强引用交给出口；出口抛异常只记 error，不重建引用。 |
+| `NameSyncClientWiring`（改） | 生产出口 `NO_APPLIED_CACHE_CONSUMER` 为空实现；成功日志不再是「会话缓存仍持有 N 条」（§12.130 又把文案中性化）。 |
+| `NameSyncClientWiringTest`（改） | 用例改名 `appliedReplyReleasesSessionAndCacheAfterDelivery`：应用后 `currentCache()` 必须为 null、缓存经出口交付、迟到回包不得改写或再次交付；`successLogFailureDoesNotDiscardTheAppliedCache` 改断言交付对象；新增交付出口抛异常的隔离用例。 |
+
+**不修的部分与理由（终审第 4 条）。** 远程名称当前没有 GUI 消费方，本片也不接 GUI：生产交付出口是空实现，**远程名称只供后续查询面板使用**；面板接入时替换这一个注入点即可，不需要把缓存留在接线里等断线。上游 `DatabaseEvent.Update(NAMES)` 事件通道同样未接（§12.115 已记录）。
+
+**测试四元组。** `593f5cf` = 4034 / 0 / 0 / 0（400 类）。
+
+### 12.128 name_sync 终审（2/3）：断线/重连用例改走真实终止钩子入口
+
+**对应审核条目。** 终审第 2 条：断开/重连用例直接调 `closeSession()`，没有经过 `NetClientHandler` 的终止钩子。
+
+**改了什么。** `NameSyncClientWiring` 的 `onLogin` / `onTerminal`（mixin 注入点真正调用的静态入口）改为委派 `entryPoint`，默认 `PRODUCTION`；新增 `swapEntryPointForTest` 把入口临时指向注入实例（mixin 需要真实 `NetClientHandler` 与运行中的 Minecraft，单测无法应用，注入实例是 JVM 里驱动同一入口的唯一方式）。用例改名 `terminalHookReleasesReferencesAndReconnectReplacesTheSession`：`onLogin → onTerminal（含重复终止）→ onLogin`，验证引用释放、旧会话关闭、新会话/新缓存/新请求与重连后的回包应用。另加源码级锁 `theMixinBindsTheLifecycleHooksToTheseEntryPoints`（§12.130、§12.131 两轮收紧）。
+
+**测试四元组。** `e123bff` = 4035 / 0 / 0 / 0（400 类）。反转：让 `onTerminal` 不关闭会话 → 该用例 FAILED。
+
+### 12.129 name_sync 终审（3/3）：一好一坏混合包整包拒绝的端到端用例
+
+**对应审核条目。** 终审第 3 条：坏条目整包拒绝已有覆盖，缺「一好一坏」混合包在真实链路上被整包拒绝、原缓存不变的用例。
+
+**改了什么。** `NameSyncClientWiringTest` 新增 `mixedGoodAndBadEntriesAreRejectedAsAWholeOnTheRealLink`：登录建会话缓存并直接预置 `Alpha`；`NameSyncTransportPackets.s2c` 把 `merge=false`、含 `Bravo`（好）与 `not-a-uuid`（坏）的回包编成真实分片，经 `wiring.receive` 送入；好条目在前/在后两种顺序都断言缓存仍是 1 条 `Alpha`、无 `Bravo`、会话仍在等待合法回包。`merge=false` 提供判别力：若任一层先应用好条目，缓存会先清库导致 `Alpha` 丢失。
+
+**测试四元组。** `455806a` = 4036 / 0 / 0 / 0（400 类）。反转：`NameSyncPayloadCodec.validEntry` 无条件放行 → 该用例 FAILED。
+
+### 12.130 复审第 1 轮 FAIL 处置：源码锁注释绕过 + 被拒后会话仍可用
+
+**对应审核条目。** Codex 对 `455806a` 的复审：源码锁只查「整份文件出现调用字符串」，把 mixin 的 `onTerminal(...)` 注释掉仍能通过；混合包用例只断言会话非空，若解码失败分支错误置 `completed` 仍会通过。
+
+**改了什么。** 源码锁改为结构化检查：`codeOnly()` 剥掉注释与字符串/字符字面量，`methodBody()` 用花括号配对截取方法体，再断言注入点方法体内的调用。混合包用例补尾段：两条混合包被拒后再送一条合法全量回包，必须照常应用并替换缓存。成功日志改为中性的 `applied; the name cache holds N names`（出口抛异常时结果并未交付）。合并 `swapEntryPointForTest` / `restoreEntryPoint`。
+
+**测试四元组。** `f6c954e` = 4036 / 0 / 0 / 0（400 类）。反转：注释掉 mixin 的 `onTerminal` 调用 → 源码锁 FAILED（改前可通过）。
+
+### 12.131 复审第 2 轮 FAIL 处置：注入点逐方法锁定 + 生命周期入口去参
+
+**对应审核条目。** Codex 对 `f6c954e` 的两条阻塞项：① 五个断线注入点共用一个「全文件 `terminate()` 计数 = 5」，把 `onKick` 的调用挪到 `onCleanup` 后踢出路径失去清理而用例仍通过；② 断线用例只传 `null`，在 `onTerminal` 开头加 `if (handler != null) return;` 后真实断线会被跳过而用例仍通过。
+
+**改了什么。** ① 逐个注入点按方法体断言 `onQuit` / `onKick` / `onNetworkError` / `onDisconnect` / `onCleanup` 各自体内都有 `terminate();`，并保留全文件计数 = 5 锁住没有多余调用。② 根因是入口收了一个从不读取的参数：本接线不按连接绑定（客户端同一时刻只有一条连接），因此 `NameSyncClientWiring.onLogin()` / `onTerminal()` 去掉 `NetClientHandler` 参数，mixin 与用例改无参调用，「传 null 也能过」的假象消失。
+
+**测试四元组。** `eabf803` = 4036 / 0 / 0 / 0（400 类）。反转：把 `onKick` 的 `terminate()` 挪到 `onCleanup` 再调一次（总数 6）→ 源码锁 FAILED。
+
+### 12.132 复审第 3 轮 FAIL 处置：钉住注入目标、生产工厂与 RIC 回调
+
+**对应审核条目。** Codex 对 `eabf803` 的三条阻塞项：① 源码锁不看 `@Inject` 目标方法（`onDisconnect` 改绑 `cleanup()V` 仍通过）；② 单例隔离断言绕过生产工厂（把生产工厂改回 `NameCache.INSTANCE` 仍通过）；③ 混合包/回调用例绕过 `receiveFromRic` 转发。
+
+**改了什么。** ① 新增 `injectTarget()` 逐个读取注入方法前的 `@Inject(method = "…")` 目标签名。② 新增包级 `newProductionSessionCache()` 直接取生产 `cacheFactory` 产物，断言两次不同且都不是 `NameCache.INSTANCE`。③ `receiveFromRic` 改包级可见并转发 `entryPoint`，新增用例经它送分片。
+
+**测试四元组。** `3a03dbf` = 4038 / 0 / 0 / 0（400 类）。反转：改绑 `@Inject`、生产工厂包 `INSTANCE`、删掉转发 —— 三项分别只有对应用例 FAILED。
+
+### 12.133 复审第 4 轮 FAIL 处置：断言改读编译产物，不再匹配源码文本
+
+**对应审核条目。** Codex 对 `3a03dbf` 的三条阻塞项：① 注释掉整行 `@Inject` 注解后文本锁仍命中；② 生产工厂断言只覆盖 `cacheFactory`（把生产**会话工厂**改成包 `NameCache.INSTANCE` 仍通过）；③ 混合包/回调用例绕过生产 `registerClient` 注册。
+
+**改了什么。**
+
+| 位置 | 内容 |
+|---|---|
+| `NameSyncClientWiringTest`（改） | 删除 `codeOnly` / `methodBody` / `injectTarget` / `countOccurrences` 等源码文本匹配。改用 ASM 读编译后的 mixin class（`@Inject` / `@At` 是 CLASS retention）：断言六个注入方法集合恰好一致、逐个 `method` / `at` 目标，并从字节码调用表断言 `onLogin→onLogin()V`、五个注入点→自身 `terminate()V`、`terminate()→onTerminal()V`。 |
+| `NameSyncClientWiring`（改） | 新增 `withProductionConfig(integratedServer, nanoClock, sender)`：用生产接线的 `cacheFactory` / `sessionFactory` / 日志出口 / 交付出口构造实例，只替换发送、单机开关与时钟。用例应用真实回包后断言会话缓存不是 `NameCache.INSTANCE`、`INSTANCE` 的大小与内容都没变。 |
+| `NameSyncClientWiring`（改） | `registerReader()` 拆出 `registerRicReader()`；用例走生产注册路径，把分包经 `PacketReader.clientReaders` 的 `betterquesting:nname` key 投递（`toVanilla().data` → `readPacket` → `apply`）。 |
+| `build.gradle`（改） | 新增 `testImplementation "org.ow2.asm:asm:9.6"`（离线缓存已有；只用于读注解，不进入运行时）。 |
+
+**测试四元组。** `2fc05b0` = 4038 / 0 / 0 / 0（400 类）。反转：`@Inject` 目标改绑 `cleanup()V`、生产会话工厂包 `NameCache.INSTANCE`、注册路径不注册 —— 三项分别只有对应用例 FAILED。
