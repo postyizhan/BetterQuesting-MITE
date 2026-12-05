@@ -18,11 +18,14 @@ public final class BetterQuestingRegistry implements IGameRegistry {
     @Subscribe
     public void onTileEntityRegistry(TileEntityRegisterEvent event) {
         event.register(TileLootChest.class, "betterquesting:loot_chest");
+        event.register(TileSubmitStation.class, "betterquesting:submit_station");
     }
 
     @Override
     public void onGameRegistry() {
         REGISTRY.registerBlock(new LootChestBlock(IdUtil.getNextBlockID()),
             "minecraft:planks_oak", "loot_chest");
+        var station = new BlockSubmitStation(IdUtil.getNextBlockID());
+        REGISTRY.registerBlock(station, "submit_station_side", BetterQuestingConstants.MOD_ID + "." + TileSubmitStation.ID);
     }
 }

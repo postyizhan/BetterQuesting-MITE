@@ -2,8 +2,12 @@ package com.github.postyizhan.betterquesting;
 
 import com.github.postyizhan.betterquesting.core.BetterQuestingConstants;
 import com.github.postyizhan.betterquesting.platform.fml.CommonBootstrap;
+import com.github.postyizhan.betterquesting.platform.fml.TileSubmitStation;
+import com.google.common.eventbus.Subscribe;
 import net.fabricmc.api.ModInitializer;
 import net.xiaoyu233.fml.ModResourceManager;
+import net.xiaoyu233.fml.reload.event.MITEEvents;
+import net.xiaoyu233.fml.reload.event.TileEntityRegisterEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -12,8 +16,14 @@ public final class BetterQuestingMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        MITEEvents.MITE_EVENT_BUS.register(this);
         ModResourceManager.addResourcePackDomain(BetterQuestingConstants.RESOURCE_DOMAIN);
         CommonBootstrap.initialize();
         LOGGER.info("BetterQuesting platform probe bootstrap initialized");
+    }
+
+    @Subscribe
+    public void registerTileEntities(TileEntityRegisterEvent event) {
+        event.register(TileSubmitStation.class, TileSubmitStation.ID);
     }
 }

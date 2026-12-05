@@ -232,16 +232,7 @@ public final class SubmitStationPump {
     public static TickPlan plan(boolean clientSide, boolean setup, boolean editMode, long totalWorldTime,
                                 boolean ownerPresent, boolean questPresent, boolean taskPresent,
                                 boolean inputPresent, boolean outputPresent, boolean canAccept) {
-        // Line 249: remote worlds, unbound stations and edit mode never tick.
-        if (clientSide || !setup || editMode) {
-            return new TickPlan(false, TickPlan.Step.SKIP);
-        }
-        // Line 252: 10-tick throttle.
-        if (totalWorldTime % TICK_INTERVAL != 0) {
-            return new TickPlan(false, TickPlan.Step.SKIP);
-        }
-        // Line 252: owner gate; the cache reset on line 253 is inside it.
-        if (!ownerPresent) {
+        if (!shouldTick(clientSide, setup, editMode, totalWorldTime, ownerPresent)) {
             return new TickPlan(false, TickPlan.Step.SKIP);
         }
         // Line 253: evaluated before the quest is looked up, independent of the step below.
@@ -252,6 +243,12 @@ public final class SubmitStationPump {
         }
         // Line 265: accepted stacks are submitted, rejected ones move to the output slot.
         return new TickPlan(refresh, canAccept ? TickPlan.Step.SUBMIT : TickPlan.Step.MOVE_TO_OUTPUT);
+    }
+
+    /** Lets a station apply the tick gates before looking up the task or matching a stack. */
+    public static boolean shouldTick(boolean clientSide, boolean setup, boolean editMode,
+                                     long totalWorldTime, boolean ownerPresent) {
+        return !clientSide && setup && !editMode && totalWorldTime % TICK_INTERVAL == 0 && ownerPresent;
     }
 
     /**

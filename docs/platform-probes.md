@@ -158,18 +158,31 @@ MITE 的 `ChatAllowedCharacters.allowedCharacters` 是 `String`，内容来自�
 
 **未完成与限制：** 当前没有生产行为触发探针包，也未完成真实连接回环。`ProbePackets` 只验证 transport 注册和双向发送形状，未演示或保证服务端主线程调度。RIC reader 未在分派前提供长度、线程切换或异常隔离；这些事实意味着它只是 transport seam，不是阶段 4 的安全业务协议。真实业务 handler 禁止照搬该探针：必须先建立主线程调度、载荷长度/字段校验、权限校验和异常隔离。
 
-## Container GUI
+## Container GUI 与提交站
 
-**证据与 blocker：**
+```sh
+mite_jar=$(find ~/.gradle/caches/fml-loom/minecraftMaven \
+  -path '*/minecraft-merged-empty-intermediate/*' -name '*.jar' \
+  -printf '%T@ %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+javap -p -c -s -classpath "$mite_jar" net.minecraft.BlockContainer net.minecraft.TileEntity \
+  net.minecraft.World net.minecraft.ISidedInventory net.minecraft.TileEntityHopper \
+  net.minecraft.ServerPlayer net.minecraft.Container net.minecraft.GuiContainer net.minecraft.NetServerHandler \
+  net.minecraft.Packet81RightClick net.minecraft.EntityPlayer
+fml_jar=$(find ~/.gradle/caches/modules-2/files-2.1 -name 'FishModLoader-3.4.2.jar' -print -quit)
+javap -p -c -v -classpath "$fml_jar" net.xiaoyu233.fml.reload.event.TileEntityRegisterEvent \
+  net.xiaoyu233.fml.reload.transform.registry.TileEntityRegistryMixin
+```
 
-- mapped JAR 的 `ServerPlayer` 使用 private `incrementWindowID()V`，发送 `Packet100OpenWindow`，随后设置 `openContainer`、`Container.windowId` 并调用 `Container.addCraftingToCrafters(ICrafting)`。例如 `displayGUIWorkbench(III)V` 和 `displayGUIChest(IIILnet/minecraft/IInventory;)V` 均完整执行这一配对流程。
-- 客户端存在 `NetClientHandler.handleOpenWindow(Packet100OpenWindow)V`、`Packet100OpenWindow.handleOpenWindow(EntityClientPlayerMP)V` 与 `GuiContainer(Container)`，但现有 API 只识别原版 `inventoryType`。仓库及 RIC 1.5.0 中未找到 `IGuiHandler` 或自定义 window type 注册表。
+| 路径 | 实际签名及调用 |
+|---|---|
+| 放置、注册和重载 | `BlockContainer.createNewTileEntity(World)`。Fish 的 `TileEntityRegistryMixin` 在 `TileEntity.<clinit>` 返回时发布 `TileEntityRegisterEvent`，其 `register(Class, String)` 调用 `TileEntity.addMapping(Class, String)`。`TileEntity.writeToNBT(NBTTagCompound)` 写类型名，`createAndLoadEntity(NBTTagCompound)` 用该类型名创建并读 NBT。 |
+| TileEntity tick | `World.updateEntities()V` 对已加载、有 world、未失效且当前坐标仍加载的 TileEntity 调用 `updateEntity()V`。`TileEntity.onInventoryChanged()V` 调用 `World.markTileEntityChunkModified(IIILnet/minecraft/TileEntity;)V`。 |
+| 漏斗 | `TileEntityHopper.getInventoryAtLocation(World, D, D, D)` 识别 `IInventory`。插取路径调用 `ISidedInventory.getAccessibleSlotsFromSide(I)[I`、`canInsertItem(ILnet/minecraft/ItemStack;I)Z`、`canExtractItem(ILnet/minecraft/ItemStack;I)Z`。 |
+| 方块右键 | `NetServerHandler.handleRightClick(Packet81RightClick)` 调用 `EntityPlayer.onPlayerRightClickChecked`，命中方块时传到 `Block.onBlockActivated(World, int, int, int, EntityPlayer, EnumFace, float, float, float)`。 |
+| 窗口 | `ServerPlayer.displayGUIChest(IIILnet/minecraft/IInventory;)V` 使用 private `incrementWindowID()V` 和 `currentWindowId I`，分配 1 到 100 的窗口 ID，然后经 `Container.addCraftingToCrafters(ICrafting)` 发送库存。`GuiContainer.initGui()V` 安装同一容器为客户端 `openContainer`。原版 `Packet100OpenWindow` 按内置窗口类型分发。 |
+| 槽位与光标同步 | `ServerPlayer.onUpdate()V` 调用 `Container.detectAndSendChanges()V` 和 `canInteractWith(EntityPlayer)`。`NetServerHandler.handleWindowClick(Packet102WindowClick)` 在接受预测结果时设置 `playerInventoryBeingManipulated`，此时原版增量槽位和光标发送会被抑制。`sendContainerToPlayer(Container)` 会发送 `Packet104WindowItems` 及 `Packet103SetSlot(-1, -1, ...)`。 |
 
-**未实现：** 不冒用原版 window type，也不提前创建虚假 GUI。最窄建议 seam 是：
-
-1. 服务端在 `ServerPlayer` 中复用原版 window-id/container 配对步骤；由于 `incrementWindowID()V` 为 private，应使用 accessor/invoker Mixin 或对单一 `openBetterQuestingContainer` 方法做窄注入，而不是复制整个类。
-2. 为 BQ 自有 S2C open 消息携带 window id 与受限 GUI type；客户端 handler 创建对应 `GuiContainer`，并将同一 window id 写入 container。
-3. 在落地前以真实客户端连接验证 slot click、关闭和错误 window id；该选择属于阶段 8 内容设计，本轮不实现。
+提交站用 Access Widener 开放窗口 ID 计数器和递增方法，使用 `betterquesting:oss` 的两字节 S2C 帧启动客户端容器，之后沿用原版窗口、槽位和光标协议。真实运行场景见 handoff §12.138。
 
 ### 2026-12-05 Loot Chest 原生容器
 

@@ -1,0 +1,252 @@
+package com.github.postyizhan.betterquesting.platform.fml;
+
+import com.github.postyizhan.betterquesting.api.properties.NativeProps;
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
+import com.github.postyizhan.betterquesting.platform.api.DirtyPlayerSink;
+import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.questing.station.SubmitStationPump;
+import com.github.postyizhan.betterquesting.questing.station.SubmitStationState;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskRetrieval;
+import com.github.postyizhan.betterquesting.storage.QuestSettings;
+import java.util.Arrays;
+import java.util.UUID;
+import java.util.function.Predicate;
+import net.minecraft.EntityPlayer;
+import net.minecraft.ISidedInventory;
+import net.minecraft.Item;
+import net.minecraft.ItemStack;
+import net.minecraft.NBTTagCompound;
+import net.minecraft.ServerPlayer;
+import net.minecraft.TileEntity;
+import net.minecraft.WorldServer;
+
+import static com.github.postyizhan.betterquesting.questing.station.SubmitStationState.SLOT_COUNT;
+import static com.github.postyizhan.betterquesting.questing.station.SubmitStationState.SLOT_INPUT;
+import static com.github.postyizhan.betterquesting.questing.station.SubmitStationState.SLOT_OUTPUT;
+
+public final class TileSubmitStation extends TileEntity implements ISidedInventory {
+    public static final String ID = "submit_station";
+    static final String TITLE = "betterquesting.title.submit_station";
+
+    private final SubmitStationState state = new SubmitStationState();
+    private final ItemStack[] stacks = new ItemStack[SLOT_COUNT];
+
+    /** Binds a task selected by a trusted server caller. */
+    public void setupTask(UUID owner, UUID questId, int taskId) {
+        if (worldObj == null || worldObj.isRemote) return;
+        state.setup(owner, questId, taskId);
+        onInventoryChanged();
+    }
+
+    boolean isSetup() {
+        return state.isSetup();
+    }
+
+    @Override
+    public void updateEntity() {
+        if (!(worldObj instanceof WorldServer world) || world.isRemote) return;
+        var progress = CommonBootstrap.writableQuestProgress(world.getMinecraftServer());
+        if (progress == null) return;
+        tick(world.getTotalWorldTime(), QuestSettings.INSTANCE.getProperty(NativeProps.EDIT_MODE),
+            QuestDatabase.INSTANCE, progress);
+    }
+
+    void tick(long time, boolean editMode, QuestDatabase quests, DirtyPlayerSink dirtyPlayers) {
+        UUID owner = state.owner();
+        if (!SubmitStationPump.shouldTick(false, state.isSetup(), editMode, time, owner != null)) return;
+
+        // Read the current quest definition on each scheduled tick so edits are visible immediately.
+        var quest = quests.get(state.questId());
+        TaskRetrieval task = quest != null && quest.getTasks().getValue(state.taskId()) instanceof TaskRetrieval retrieval
+            ? retrieval : null;
+        ItemStack input = stacks[SLOT_INPUT];
+        boolean outputPresent = stacks[SLOT_OUTPUT] != null || state.outputTag() != null;
+        boolean canAccept = task != null && input != null && !outputPresent && accepts(task, owner, input);
+        var plan = SubmitStationPump.plan(false, state.isSetup(), editMode, time, owner != null,
+            quest != null, task != null, input != null, outputPresent, canAccept);
+
+        boolean inventoryChanged = false;
+        boolean taskComplete = task != null && task.isComplete(owner);
+        boolean needsProgressSave = false;
+        boolean reset = false;
+        switch (plan.step()) {
+            case SUBMIT -> {
+                Item item = input.getItem();
+                int consumed = task.submitItem(owner, matches(item), input.getItemSubtype(),
+                    item.isDamageable(), input.getTagCompound(), input.stackSize);
+                if (consumed > 0) {
+                    input.stackSize -= consumed;
+                    if (input.stackSize == 0) putStack(SLOT_INPUT, null);
+                    inventoryChanged = true;
+                }
+                taskComplete = task.isComplete(owner);
+                var outcome = SubmitStationPump.afterSubmit(taskComplete, inventoryChanged);
+                needsProgressSave = outcome.needsUpdate();
+                reset = outcome.resetStation();
+            }
+            case MOVE_TO_OUTPUT -> {
+                putStack(SLOT_OUTPUT, input);
+                putStack(SLOT_INPUT, null);
+                inventoryChanged = true;
+            }
+            default -> { }
+        }
+        var post = SubmitStationPump.postTick(needsProgressSave, quest != null, true, task != null, taskComplete);
+        if (post.markQuestDirty()) dirtyPlayers.markDirty(owner);
+        reset |= post.resetStation();
+        if (reset) state.reset();
+        if (inventoryChanged || reset) onInventoryChanged();
+    }
+
+    @Override
+    public int getSizeInventory() {
+        return SLOT_COUNT;
+    }
+
+    @Override
+    public ItemStack getStackInSlot(int slot) {
+        return SubmitStationState.isValidSlot(slot) ? stacks[slot] : null;
+    }
+
+    @Override
+    public ItemStack decrStackSize(int slot, int amount) {
+        ItemStack stack = getStackInSlot(slot);
+        if (stack == null || amount <= 0) return null;
+        if (amount >= stack.stackSize) return getStackInSlotOnClosing(slot);
+        ItemStack removed = stack.splitStack(amount);
+        onInventoryChanged();
+        return removed;
+    }
+
+    @Override
+    public ItemStack getStackInSlotOnClosing(int slot) {
+        ItemStack stack = getStackInSlot(slot);
+        if (stack != null) setInventorySlotContents(slot, null);
+        return stack;
+    }
+
+    @Override
+    public void setInventorySlotContents(int slot, ItemStack stack) {
+        if (!SubmitStationState.isValidSlot(slot)) return;
+        putStack(slot, stack != null && stack.stackSize > 0 ? stack : null);
+        onInventoryChanged();
+    }
+
+    private void putStack(int slot, ItemStack stack) {
+        stacks[slot] = stack;
+        // The live stack is the source for future saves. Clear any NBT from the previous occupant.
+        if (slot == SLOT_INPUT) state.setInput(null);
+        else state.setOutput(null);
+    }
+
+    @Override
+    public String getUnlocalizedInvName() {
+        return TITLE;
+    }
+
+    @Override
+    public int getInventoryStackLimit() {
+        return state.inventoryStackLimit(false, liveItemTask() != null);
+    }
+
+    @Override
+    public boolean isUseableByPlayer(EntityPlayer player) {
+        if (!(player instanceof ServerPlayer serverPlayer) || player.worldObj != worldObj
+            || isInvalid() || worldObj == null || worldObj.isRemote || !player.isEntityAlive()
+            || !worldObj.blockExists(xCoord, yCoord, zCoord) || worldObj.getBlockTileEntity(xCoord, yCoord, zCoord) != this) {
+            return false;
+        }
+        UUID playerId = state.owner() == null ? null : ServerIdentityContext.current(serverPlayer.mcServer)
+            .flatMap(identities -> new MitePlayerIdentityAdapter(identities).resolve(player).identity())
+            .map(identity -> identity.id()).orElse(null);
+        return state.isUseableByPlayer(playerId, player.getDistanceSq(xCoord, yCoord, zCoord));
+    }
+
+    @Override
+    public boolean isItemValidForSlot(int slot, ItemStack stack) {
+        if (slot != SLOT_INPUT || stack == null || stack.stackSize <= 0 || stacks[SLOT_INPUT] != null) return false;
+        TaskRetrieval task = liveItemTask();
+        return state.isItemValidForSlot(slot, task != null, false, false,
+            task != null && accepts(task, state.owner(), stack));
+    }
+
+    private TaskRetrieval liveItemTask() {
+        if (!state.isSetup() || !(worldObj instanceof WorldServer world) || world.isRemote
+            || CommonBootstrap.writableQuestProgress(world.getMinecraftServer()) == null) return null;
+        var quest = QuestDatabase.INSTANCE.get(state.questId());
+        return quest != null && quest.getTasks().getValue(state.taskId()) instanceof TaskRetrieval task ? task : null;
+    }
+
+    private static boolean accepts(TaskRetrieval task, UUID owner, ItemStack stack) {
+        Item item = stack.getItem();
+        return item != null && stack.stackSize > 0
+            && task.canAcceptItem(owner, matches(item), stack.getItemSubtype(), item.isDamageable(), stack.getTagCompound());
+    }
+
+    private static Predicate<String> matches(Item item) {
+        return id -> MiteItemLookup.findTaskItem(id) == item;
+    }
+
+    @Override
+    public int[] getAccessibleSlotsFromSide(int side) {
+        return state.accessibleSlotsFromSide();
+    }
+
+    @Override
+    public boolean canInsertItem(int slot, ItemStack stack, int side) {
+        return isItemValidForSlot(slot, stack);
+    }
+
+    @Override
+    public boolean canExtractItem(int slot, ItemStack stack, int side) {
+        return state.canExtractItem(slot);
+    }
+
+    @Override
+    public void openChest() {}
+
+    @Override
+    public void closeChest() {}
+
+    @Override
+    public void destroyInventory() {
+        Arrays.fill(stacks, null);
+        state.setInput(null);
+        state.setOutput(null);
+        onInventoryChanged();
+    }
+
+    @Override
+    public void readFromNBT(NBTTagCompound nbt) {
+        super.readFromNBT(nbt);
+        state.readFromNBT(nbt);
+        stacks[SLOT_INPUT] = readStack(state.inputTag());
+        stacks[SLOT_OUTPUT] = readStack(state.outputTag());
+    }
+
+    @Override
+    public void writeToNBT(NBTTagCompound nbt) {
+        super.writeToNBT(nbt);
+        writeContents(nbt);
+    }
+
+    void writeContents(NBTTagCompound nbt) {
+        // Slot APIs can mutate a returned ItemStack in place. Encode the current stack on save.
+        if (stacks[SLOT_INPUT] != null) state.setInput(stacks[SLOT_INPUT].writeToNBT(new NBTTagCompound()));
+        if (stacks[SLOT_OUTPUT] != null) state.setOutput(stacks[SLOT_OUTPUT].writeToNBT(new NBTTagCompound()));
+        state.writeToNBT(nbt);
+    }
+
+    private static ItemStack readStack(NBTTagCompound nbt) {
+        if (nbt == null || NbtCompat.getTagId(nbt, "id") != 2) return null;
+        int id = nbt.getShort("id");
+        if (id <= 0 || id >= Item.itemsList.length || Item.itemsList[id] == null) return null;
+        try {
+            ItemStack stack = ItemStack.loadItemStackFromNBT(nbt);
+            return stack != null && stack.stackSize > 0 ? stack : null;
+        } catch (ClassCastException invalidTag) {
+            // Keep the original slot compound in SubmitStationState if MITE cannot decode it.
+            return null;
+        }
+    }
+}

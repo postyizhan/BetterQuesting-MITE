@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
 import com.github.postyizhan.betterquesting.network.settings.SettingSyncTransportPackets;
+import com.github.postyizhan.betterquesting.platform.fml.SubmitStationWindow;
 import fi.dy.masa.malilib.event.InitializationHandler;
 import net.fabricmc.api.ClientModInitializer;
 
@@ -22,6 +23,7 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
         PartySyncClientWiring.registerReader();
         SettingSyncTransportPackets.registerClient(LoginSyncClientWiring::receiveSettingsFromRic);
         RewardClaimClientWiring.registerReader();
+        SubmitStationWindow.registerClient(GuiSubmitStation::open);
         InitializationHandler.getInstance().registerInitializationHandler(QuestListHotkeys::register);
     }
 }

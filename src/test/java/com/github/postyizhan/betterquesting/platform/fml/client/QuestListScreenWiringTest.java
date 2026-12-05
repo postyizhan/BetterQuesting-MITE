@@ -34,14 +34,16 @@ class QuestListScreenWiringTest {
         "src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/QuestListScreenOpener.java";
     private static final String OPENER_SUFFIX =
         "/platform/fml/client/QuestListScreenOpener.java";
+    private static final String STATION_SUFFIX =
+        "/platform/fml/client/GuiSubmitStation.java";
 
     @Test
-    void displayGuiScreenIsCalledFromExactlyOneProductionFile() throws IOException {
+    void displayGuiScreenIsOnlyCalledFromTheScreenOpeners() throws IOException {
         List<String> offenders = new ArrayList<>();
         try (Stream<Path> files = Files.walk(Path.of("src/main/java"))) {
             for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
                 String normalized = file.toString().replace('\\', '/');
-                if (normalized.endsWith(OPENER_SUFFIX)) {
+                if (normalized.endsWith(OPENER_SUFFIX) || normalized.endsWith(STATION_SUFFIX)) {
                     continue;
                 }
                 if (Files.readString(file).contains("displayGuiScreen")) {
@@ -50,7 +52,7 @@ class QuestListScreenWiringTest {
             }
         }
         assertTrue(offenders.isEmpty(),
-            "displayGuiScreen must only be referenced from QuestListScreenOpener, found in: "
+            "displayGuiScreen must only be referenced from QuestListScreenOpener or GuiSubmitStation, found in: "
                 + offenders);
 
         String opener = Files.readString(Path.of(OPENER_PATH));

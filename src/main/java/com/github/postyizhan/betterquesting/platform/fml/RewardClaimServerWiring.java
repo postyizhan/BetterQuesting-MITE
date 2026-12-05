@@ -51,7 +51,7 @@ final class RewardClaimServerWiring {
         var identity = new MitePlayerIdentityAdapter(identities).resolve(player).identity().orElse(null);
         if (identity == null) return;
 
-        QuestProgressLifecycle progress = CommonBootstrap.questProgressForClaim(server);
+        QuestProgressLifecycle progress = CommonBootstrap.writableQuestProgress(server);
         QuestDatabase database = progress == null ? null : QuestDatabase.INSTANCE;
         // Ghosts and dead players get a refusal for an otherwise valid frame.
         RewardClaimTarget target = player.isGhost() || !player.isEntityAlive()

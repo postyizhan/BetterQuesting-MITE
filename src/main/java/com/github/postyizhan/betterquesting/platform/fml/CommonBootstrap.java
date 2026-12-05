@@ -218,7 +218,7 @@ public final class CommonBootstrap {
             server, questDatabaseServer, questDatabaseFailedServer, questDatabaseLifecycle);
     }
 
-    static QuestProgressLifecycle questProgressForClaim(Object server) {
+    static QuestProgressLifecycle writableQuestProgress(Object server) {
         QuestProgressLifecycle progress = questProgressLifecycle;
         return questDatabaseActiveForSync(server) && server == questProgressServer
             && !questProgressWritesBlocked && !questDatabaseStopPending && progress != null
