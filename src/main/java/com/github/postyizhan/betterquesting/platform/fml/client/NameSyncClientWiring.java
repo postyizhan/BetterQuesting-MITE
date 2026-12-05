@@ -338,43 +338,56 @@ public final class NameSyncClientWiring {
      * 被抑制的条数在下次放行时一并带出，不会静默丢失。
      */
     private void logDebug(String message) {
+        RejectionThrottle.Decision decision;
         try {
-            RejectionThrottle.Decision decision =
-                debugThrottle.onRejection(DEBUG_LOG_KEY, nanoClock.getAsLong());
-            if (!decision.shouldReport()) {
-                return;
-            }
-            long suppressed = decision.suppressedSincePreviousReport();
+            decision = debugThrottle.onRejection(DEBUG_LOG_KEY, nanoClock.getAsLong());
+        } catch (RuntimeException | Error failure) {
+            logFailure("throttle a name-sync debug line", failure);
+            return;
+        }
+        if (!decision.shouldReport()) {
+            return;
+        }
+        long suppressed = decision.suppressedSincePreviousReport();
+        try {
             debugLog.log(suppressed > 0L
                 ? message + " (" + suppressed + " similar lines suppressed)" : message);
         } catch (RuntimeException | Error failure) {
+            // 出口没写成：把已消费的配额连同之前被抑制的条数一起归还，下一次报告不能丢数
+            debugThrottle.restoreSuppressed(suppressed + 1L);
             logFailure("write a name-sync debug line", failure);
         }
     }
 
     private void logRejection() {
+        RejectionThrottle.Decision decision;
         try {
-            RejectionThrottle.Decision decision =
-                rejectionThrottle.onRejection(REJECTION_LOG_KEY, nanoClock.getAsLong());
-            if (decision.shouldReport()) {
-                rejectionLog.log(decision.suppressedSincePreviousReport());
-            }
+            decision = rejectionThrottle.onRejection(REJECTION_LOG_KEY, nanoClock.getAsLong());
         } catch (RuntimeException | Error failure) {
+            logFailure("throttle a rejected name-sync fragment", failure);
+            return;
+        }
+        if (!decision.shouldReport()) {
+            return;
+        }
+        long suppressed = decision.suppressedSincePreviousReport();
+        try {
+            rejectionLog.log(suppressed);
+        } catch (RuntimeException | Error failure) {
+            // 生产出口把 WARN 写入失败抛回来（不再自己吞掉），这里归还配额
+            rejectionThrottle.restoreSuppressed(suppressed + 1L);
             logFailure("record a rejected name-sync fragment", failure);
         }
     }
 
     private static void warnRejection(long suppressedSincePreviousReport) {
-        try {
-            if (suppressedSincePreviousReport > 0L) {
-                BetterQuestingMod.LOGGER.warn(
-                    "BetterQuesting rejected a name-sync fragment; the name cache is unchanged "
-                        + "({} more rejections since the last report)", suppressedSincePreviousReport);
-            } else {
-                BetterQuestingMod.LOGGER.warn(
-                    "BetterQuesting rejected a name-sync fragment; the name cache is unchanged");
-            }
-        } catch (RuntimeException | Error ignored) {
+        if (suppressedSincePreviousReport > 0L) {
+            BetterQuestingMod.LOGGER.warn(
+                "BetterQuesting rejected a name-sync fragment; the name cache is unchanged "
+                    + "({} more rejections since the last report)", suppressedSincePreviousReport);
+        } else {
+            BetterQuestingMod.LOGGER.warn(
+                "BetterQuesting rejected a name-sync fragment; the name cache is unchanged");
         }
     }
 

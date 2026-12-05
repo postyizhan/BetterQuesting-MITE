@@ -469,6 +469,95 @@ class NameSyncClientWiringTest {
             logs.get(logs.size() - 1));
     }
 
+    /** 14. 日志出口写失败：已消费的配额与被抑制条数必须归还，下一次报告不能丢数。 */
+    @Test
+    void failedLogWritesGiveTheSuppressedCountBack() {
+        long[] clock = {1_000L};
+        List<String> logs = new ArrayList<>();
+        boolean[] failNextSummary = {true};
+        NameSyncClientWiring debugWiring = new NameSyncClientWiring(
+            NameCache::new, () -> false, () -> clock[0], packet -> { },
+            NameSyncClientWiring.DEFAULT_SESSION_FACTORY,
+            message -> {
+                if (failNextSummary[0] && message.contains("similar lines suppressed")) {
+                    failNextSummary[0] = false;
+                    throw new IllegalStateException("debug log failed");
+                }
+                logs.add(message);
+            }, suppressed -> { });
+        NameCache serverCache = new NameCache();
+        serverCache.updateName(new UUID(11L, 1100L), "Alpha", false);
+        QuestingFragment fragment =
+            fragmentsOf(serverCache, NameSyncRequest.everything()).get(0);
+        debugWiring.login();
+        for (int index = 0; index < 25; index++) {
+            debugWiring.receive(null, fragment);
+        }
+        clock[0] += 61_000_000_000L;
+        debugWiring.receive(null, fragment);
+        debugWiring.receive(null, fragment);
+        assertTrue(logs.get(logs.size() - 1).contains("6 similar lines suppressed"),
+            logs.get(logs.size() - 1));
+
+        long[] rejectionClock = {1_000L};
+        List<Long> reports = new ArrayList<>();
+        boolean[] failNextReport = {true};
+        NameSyncClientWiring rejectionWiring = new NameSyncClientWiring(
+            NameCache::new, () -> false, () -> rejectionClock[0], packet -> { },
+            NameSyncClientWiring.DEFAULT_SESSION_FACTORY, message -> { }, suppressed -> {
+                if (failNextReport[0] && suppressed > 0L) {
+                    failNextReport[0] = false;
+                    throw new IllegalStateException("warn failed");
+                }
+                reports.add(suppressed);
+            });
+        rejectionWiring.login();
+        for (int index = 0; index < 10; index++) {
+            rejectionWiring.receive(null, null);
+        }
+        assertEquals(4, reports.size());
+        rejectionClock[0] += 61_000_000_000L;
+        rejectionWiring.receive(null, null);
+        assertEquals(4, reports.size(), "写失败的汇总不能算作已报告");
+        // 第 11 条到期分片已在 REJECTED 分支释放了会话；重新登录拿一条新会话再触发报告
+        rejectionWiring.login();
+        rejectionWiring.receive(null, null);
+        assertEquals(5, reports.size());
+        assertEquals(7L, reports.get(4), "写失败的那条汇总必须带回下一次报告");
+    }
+
+    /** 15. 断开释放会话与缓存引用；重连必须关闭旧会话并使用新会话。 */
+    @Test
+    void disconnectReleasesReferencesAndReconnectReplacesTheSession() {
+        NameSyncClientWiring wiring = new NameSyncClientWiring(
+            NameCache::new, () -> false, System::nanoTime, packet -> { });
+
+        wiring.login();
+        NameSyncClientSession first = wiring.currentSession();
+        INameCache firstCache = wiring.currentCache();
+        assertNotNull(first);
+        assertNotNull(firstCache);
+
+        wiring.closeSession();
+        assertNull(wiring.currentSession(), "断开后必须释放会话引用");
+        assertNull(wiring.currentCache(), "断开后必须丢弃会话缓存");
+        assertTrue(first.isExpired(), "旧会话必须被关闭");
+
+        wiring.login();
+        NameSyncClientSession second = wiring.currentSession();
+        assertNotNull(second);
+        assertNotSame(first, second, "重连必须新建会话");
+        assertNotSame(firstCache, wiring.currentCache(), "重连必须新建缓存");
+
+        NameCache serverCache = new NameCache();
+        serverCache.updateName(new UUID(11L, 1100L), "Alpha", false);
+        for (QuestingFragment fragment : fragmentsOf(serverCache, NameSyncRequest.everything())) {
+            wiring.receive(null, fragment);
+        }
+        assertEquals(1, wiring.currentCache().size(), "重连后的新回包仍应正常应用");
+        assertNull(wiring.currentSession());
+    }
+
     /** 600 条 60 字符名称的条目：回包被切成多片。 */
     private static List<QuestingFragment> largeTransfer() {
         NameCache serverCache = new NameCache();
