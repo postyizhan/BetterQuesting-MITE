@@ -49,7 +49,7 @@ public final class CommonBootstrap {
     private static QuestProgressLifecycle questProgressLifecycle;
     private static MinecraftServer partyManagerServer;
     private static PartyManagerLifecycle partyManagerLifecycle;
-    private static MinecraftServer nameCacheServer;
+    private static Object nameCacheServer;
     private static NameCacheLifecycle nameCacheLifecycle;
     private static MinecraftServer lifeDatabaseServer;
     private static LifeDatabaseLifecycle lifeDatabaseLifecycle;
@@ -218,10 +218,10 @@ public final class CommonBootstrap {
 
     /**
      * 名称库是否真的可以为同步服务。{@code nameCacheServer} 与 {@code nameCacheLifecycle}
-     * 只在 {@link #loadNameCache} 成功路径上成对赋值；加载异常、存储不可用等失败分支都会把
-     * 两者置 null 并清空缓存，所以「server 相等 + lifecycle 非 null」等价于「本会话确实
-     * 加载成功」。加载失败时必须停止应答：否则全量回包会让客户端先清空本地名称缓存，
-     * 再得到一份空快照。
+     * 只由 {@link #bindNameCache} 在加载结果为 {@code LOADED} / {@code ABSENT} 时成对赋值；
+     * 隔离、加载异常与存储不可用都会清空绑定并清空缓存，所以「server 相等 + lifecycle 非 null」
+     * 等价于「本会话确实加载成功」。加载失败时必须停止应答：否则全量回包会让客户端先清空
+     * 本地名称缓存，再得到一份空快照。
      */
     static boolean nameCacheActiveForSync(Object server) {
         return nameCacheActive(server, nameCacheServer, nameCacheLifecycle);
@@ -229,6 +229,36 @@ public final class CommonBootstrap {
 
     static boolean nameCacheActive(Object server, Object activeServer, Object lifecycle) {
         return server != null && server == activeServer && lifecycle != null;
+    }
+
+    /** 只有真正载入（{@code LOADED}）或新世界无文件（{@code ABSENT}）才允许同步应答。 */
+    static boolean nameCacheLoadAllowsSync(JsonDocumentStore.Outcome outcome) {
+        return outcome == JsonDocumentStore.Outcome.LOADED
+            || outcome == JsonDocumentStore.Outcome.ABSENT;
+    }
+
+    /**
+     * 登记本会话的名称库供同步使用；加载结果不允许同步时清空绑定。
+     *
+     * <p>抽成函数是为了让测试用真实加载结果驱动生产 gate（{@link #nameCacheActiveForSync}），
+     * 而不是只测一个恒真的谓词。隔离（{@code QUARANTINED}）与异常路径都不能留下可应答的绑定，
+     * 否则 {@code merge = false} 的空快照会清掉客户端缓存。</p>
+     */
+    static boolean bindNameCache(
+        Object server, NameCacheLifecycle lifecycle, JsonDocumentStore.Outcome outcome
+    ) {
+        if (server == null || lifecycle == null || !nameCacheLoadAllowsSync(outcome)) {
+            clearNameCacheBinding();
+            return false;
+        }
+        nameCacheServer = server;
+        nameCacheLifecycle = lifecycle;
+        return true;
+    }
+
+    static void clearNameCacheBinding() {
+        nameCacheServer = null;
+        nameCacheLifecycle = null;
     }
 
     static Optional<LoginQuestSnapshot> captureLoginQuestSnapshot(
@@ -516,12 +546,17 @@ public final class CommonBootstrap {
             }
             NameCacheLifecycle lifecycle = new NameCacheLifecycle(storage, NameCache.INSTANCE, currentBuild());
             JsonDocumentStore.Outcome outcome = lifecycle.onServerStarted();
-            nameCacheServer = server;
-            nameCacheLifecycle = lifecycle;
+            if (outcome == JsonDocumentStore.Outcome.QUARANTINED) {
+                // 隔离结果同样是「加载失败」：不能登记绑定，否则 merge=false 空快照会清客户端缓存
+                NameCache.INSTANCE.reset();
+                clearNameCacheBinding();
+                logIdentityDatabaseLoad(outcome, "NameCache.json", "name cache");
+                return;
+            }
+            bindNameCache(server, lifecycle, outcome);
             logIdentityDatabaseLoad(outcome, "NameCache.json", "name cache");
         } catch (IOException | RuntimeException failure) {
-            nameCacheServer = null;
-            nameCacheLifecycle = null;
+            clearNameCacheBinding();
             NameCache.INSTANCE.reset();
             BetterQuestingMod.LOGGER.error(
                 "BetterQuesting NameCache.json could not be loaded; name cache remains empty", failure);

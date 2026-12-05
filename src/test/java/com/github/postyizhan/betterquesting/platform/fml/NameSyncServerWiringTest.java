@@ -4,18 +4,23 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.postyizhan.betterquesting.core.storage.DirectoryWorldStorage;
+import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.network.name.NameSyncEntry;
 import com.github.postyizhan.betterquesting.network.name.NameSyncPayload;
 import com.github.postyizhan.betterquesting.network.name.NameSyncRequest;
 import com.github.postyizhan.betterquesting.network.name.NameSyncResponder;
 import com.github.postyizhan.betterquesting.network.name.NameSyncSource;
 import com.github.postyizhan.betterquesting.network.name.NameSyncTransportPackets;
+import com.github.postyizhan.betterquesting.storage.NameCache;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import moddedmite.rustedironcore.network.Packet;
 import net.minecraft.NBTTagCompound;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Unit coverage of the name sync server wiring. The payload source, the send means and the name
@@ -140,6 +145,41 @@ class NameSyncServerWiringTest {
         int sent = wiring.receive(OWNER, RECIPIENT, request);
 
         assertTrue(sent >= 0 && sent < produced, "sent=" + sent + " produced=" + produced);
+    }
+
+    /** 用真实加载结果驱动生产 gate：隔离时停答，ABSENT（新世界空库）仍可发全量回包。 */
+    @Test
+    void quarantinedLoadKeepsTheProductionGateClosed(@TempDir Path tempDir) {
+        Object server = new Object();
+        NameCacheLifecycle lifecycle = new NameCacheLifecycle(
+            new DirectoryWorldStorage(tempDir), new NameCache(), "test");
+        List<Packet> sentPackets = new ArrayList<>();
+        int[] sourceCalls = {0};
+        NameSyncSource counting = (request, recipient) -> {
+            sourceCalls[0]++;
+            return twoEntryPayload();
+        };
+        NameSyncServerWiring wiring = new NameSyncServerWiring(
+            new NameSyncResponder(counting, recordingSender(sentPackets)),
+            CommonBootstrap::nameCacheActiveForSync);
+
+        try {
+            assertFalse(CommonBootstrap.bindNameCache(
+                server, lifecycle, JsonDocumentStore.Outcome.QUARANTINED));
+            assertFalse(CommonBootstrap.nameCacheActiveForSync(server));
+            assertEquals(0, wiring.receive(server, RECIPIENT, NameSyncRequest.everything()));
+            assertEquals(0, sourceCalls[0], "隔离时不得构造回包");
+            assertTrue(sentPackets.isEmpty(), "隔离时不得回 merge=false 空快照");
+
+            assertTrue(CommonBootstrap.bindNameCache(
+                server, lifecycle, JsonDocumentStore.Outcome.ABSENT));
+            assertTrue(CommonBootstrap.nameCacheActiveForSync(server));
+            assertTrue(wiring.receive(server, RECIPIENT, NameSyncRequest.everything()) > 0,
+                "新世界空库仍应正常应答");
+            assertEquals(1, sourceCalls[0]);
+        } finally {
+            CommonBootstrap.clearNameCacheBinding();
+        }
     }
 
     private static NameSyncServerWiring.NameCacheGate availableGate() {
