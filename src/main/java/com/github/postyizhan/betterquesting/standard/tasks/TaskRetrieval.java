@@ -475,6 +475,32 @@ public class TaskRetrieval extends TaskProgressableBase<int[]> {
         return applyItem(player, itemId, itemMeta, itemDamageable, itemOreDictMatch, itemTags, available);
     }
 
+    /** One stack in a scan, with the platform's item-ID and alias resolution. */
+    public record ObservedItem(Predicate<String> resolvesToItem, int meta, boolean damageable,
+                               NBTTagCompound tags, int amount) {}
+
+    /** Applies one nonempty inventory snapshot. Partial counts are recomputed before any stack is fed. */
+    public boolean retrieveItems(UUID player, List<ObservedItem> observed) {
+        if (consume || player == null || requiredItems.isEmpty() || isComplete(player) || observed.isEmpty()) return false;
+
+        int[] previous = getUsersProgress(player);
+        int[] progress = previous.clone();
+        // Upstream Detector resets partial counts, or all counts with groupDetect (lines 309-325).
+        for (int i = 0; i < progress.length; i++) {
+            if (groupDetect || progress[i] < requiredItems.get(i).amount) progress[i] = 0;
+        }
+        for (ObservedItem stack : observed) {
+            feedOpenSpecs(progress, index -> matchesResolvedItem(index, stack.resolvesToItem(), stack.meta(),
+                stack.damageable(), stack.tags()), stack.amount());
+            if (isSatisfied(progress)) break;
+        }
+        boolean changed = !Arrays.equals(progress, previous);
+        if (changed) setUserProgress(player, progress);
+        if (!isSatisfied(progress)) return changed;
+        setComplete(player);
+        return true;
+    }
+
     /**
      * Adds items to every open matching counter of {@code progress}, in {@link #requiredItems}
      * order, each counter taking at most {@code amount - progress[i]} and at most what is left of

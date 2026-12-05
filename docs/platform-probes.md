@@ -211,6 +211,37 @@ javap -p -c -classpath "$ric_jar" huix.glacier.api.entrypoint.IGameRegistry huix
 
 三类所需入口都存在。Loot Chest 使用原生箱子的窗口和槽位同步，定制逻辑限于展示槽的读写权限。
 
+### 观察站方块、相邻库存与展示帧
+
+```sh
+mite_jar=$(find ~/.gradle/caches/fml-loom/minecraftMaven \
+  -path '*/minecraft-merged-empty-intermediate/*' -name '*.jar' \
+  -printf '%T@ %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+javap -p -c -s -classpath "$mite_jar" net.minecraft.Block net.minecraft.BlockContainer \
+  net.minecraft.ITileEntityProvider net.minecraft.TileEntity net.minecraft.World net.minecraft.WorldServer \
+  net.minecraft.Chunk net.minecraft.ChunkProviderServer net.minecraft.server.MinecraftServer \
+  net.minecraft.IInventory net.minecraft.TileEntityChest net.minecraft.ServerPlayer \
+  net.minecraft.Packet3Chat net.minecraft.NetServerHandler net.minecraft.NetClientHandler
+fml_jar=$(find ~/.gradle/caches/modules-2/files-2.1 -name 'FishModLoader-3.4.2.jar' -print -quit)
+ric_jar=$(find ~/.gradle/caches/modules-2/files-2.1 -name 'RustedIronCore-1.5.0.jar' -print -quit)
+javap -p -c -v -classpath "$fml_jar" net.xiaoyu233.fml.reload.utils.IdUtil \
+  net.xiaoyu233.fml.reload.event.TileEntityRegisterEvent \
+  net.xiaoyu233.fml.reload.transform.registry.TileEntityRegistryMixin
+javap -p -c -s -classpath "$ric_jar" huix.glacier.api.entrypoint.IGameRegistry \
+  huix.glacier.api.registry.MinecraftRegistry
+```
+
+| 路径 | 从重映射 jar 及依赖 jar 核实的调用 |
+|---|---|
+| 方块与 TileEntity | `IdUtil.getNextBlockID()I`、RIC `MinecraftRegistry.registerBlock(Block,String,String)V` 同时注册方块物品。`BlockContainer(int,Material,BlockConstants)` 实现 `ITileEntityProvider.createNewTileEntity(World)TileEntity`。FML 的 `TileEntityRegistryMixin` 在 `TileEntity.<clinit>` 发布注册事件。`TileEntityRegisterEvent.register(Class,String)` 转至 NBT 类型映射。 |
+| 放置、右键与拆除 | `Block.onBlockPlacedMITE(World,int,int,int,int,Entity,boolean)Z` 区分预检与实际放置。`NetServerHandler.handleRightClick` 经 `EntityPlayer.onPlayerRightClickChecked` 到 `Block.onBlockActivated(World,int,int,int,EntityPlayer,EnumFace,float,float,float)Z`。`BlockContainer.breakBlock` 调用 `World.removeBlockTileEntity`，其直接或经 `Chunk.removeChunkBlockTileEntity` 调用 `TileEntity.invalidate()V`。 |
+| tick 和扫描预算 | `World.updateEntities()V` 对有 world、当前坐标已加载且有效的 TileEntity 调用 `updateEntity()V`。`World.getTotalWorldTime()J` 用于 Pump 周期，`WorldServer.getMinecraftServer()` 提供服务器对象，`MinecraftServer.getTickCounter()I` 在同一个服务端 tick 跨维度共用。 |
+| 世界边界与未加载区块 | `World.isWithinBlockBounds(III)Z` 检查 `0 <= y < 256` 和该世界的 `min_block_xz`、`max_block_xz`。`World.blockExists(III)Z` 通过 `ChunkProviderServer.chunkExists` 查询已加载区块表。`World.getBlockTileEntity(III)` 可能走 `getChunkFromChunkCoords`，所以扫描先查边界和加载状态，再查方块 ID 与 TileEntity。 |
+| 相邻库存 | `IInventory.isUseableByPlayer(EntityPlayer)Z`、`getSizeInventory()I` 和 `getStackInSlot(I)ItemStack` 可直接调用。原版 `TileEntityChest.isUseableByPlayer` 检查自身仍是该坐标的 TileEntity，且玩家在可用距离内。扫描读取直接相邻 TileEntity 的槽位。 |
+| 展示 | `ServerPlayer.sendChatToPlayer(ChatMessageComponent)V` 构造并发送 `Packet3Chat`。该包载入时上限为 32767 个 UTF-16 字符。`NetClientHandler.handleChat(Packet3Chat)V` 将 JSON 解成 `ChatMessageComponent`，调用 `GuiNewChat.printChatMessage`。 |
+
+方块注册、TileEntity tick 和相邻库存的入口均已确认。隔离专服的实际调用与重载结果见 handoff §12.144。
+
 ## ResourceLocation 不可用作逻辑 ID（blocker，已由字节码确认）
 
 MITE 的 `net.minecraft.ResourceLocation` 不是纯值对象：它的构造器会把实例登记进一个静态待校验队列，随后由集成服务器 tick 周期性校验该资源文件是否真实存在，缺失时在客户端 HUD 上持续渲染红字错误。上游 BetterQuesting 把 `ResourceLocation` 当作纯逻辑标识（属性 key、factory ID、注册表 key），直接照搬会让每一个逻辑 ID 都变成一条虚假的资源缺失报错。
