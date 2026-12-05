@@ -8,9 +8,9 @@ import java.util.Objects;
  * 不可变值对象：名称缓存同步回包里的一个元素（上游 {@code NameCache.writeToNBT}
  * 构造的每个 compound，NameCache.java:81-85）。
  *
- * <p>名称缓存条目对本层是<b>不透明</b> compound：{@code uuid} / {@code name} /
- * {@code isOP} 三个键由 {@code NameCache} 负责，codec 不解析、不校验其中任何键，
- * 原样搬运，由客户端的 {@code NameCache.readFromNBT} 负责解释。</p>
+ * <p>名称缓存条目对<b>本类</b>是 opaque compound：{@code uuid} / {@code name} /
+ * {@code isOP} 三个键由 {@link NameSyncPayloadCodec#decode} 在入站路径上校验类型与
+ * UUID 合法性（失败整包拒绝），应用时再由 {@code NameCache.readFromNBT} 解释内容。</p>
  *
  * <p>不变量：{@code entry} 永不为 null；紧凑构造器做 {@code copy()}，
  * 访问器也返回 {@code copy()}，调用方拿到的永远是独立副本（与

@@ -592,24 +592,66 @@ class NameSyncTest {
         }
 
         @Test
-        void opaqueEntryWithMissingInnerKeysIsAccepted() {
-            NameSyncPayload decoded = decodePayload(rawPayload(true, list(new NBTTagCompound())));
-
-            assertEquals(1, decoded.entries().size());
-            assertTrue(NbtCompat.sortedKeys(decoded.entries().get(0).entry()).isEmpty());
+        void entryWithMissingInnerKeysIsRejected() {
+            assertTrue(NameSyncPayloadCodec.decode(rawPayload(true, list(new NBTTagCompound()))).isEmpty());
         }
 
         @Test
-        void opaqueEntryWithWrongInnerTypesIsAccepted() {
+        void entryWithWrongInnerTypesIsRejected() {
             NBTTagCompound wrongTypes = new NBTTagCompound();
             wrongTypes.setInteger("uuid", 123);
             wrongTypes.setInteger("name", 456);
 
-            NameSyncPayload decoded = decodePayload(rawPayload(true, list(wrongTypes)));
+            assertTrue(NameSyncPayloadCodec.decode(rawPayload(true, list(wrongTypes))).isEmpty());
+        }
+
+        @Test
+        void entryWithUnparseableUuidIsRejected() {
+            assertTrue(NameSyncPayloadCodec.decode(
+                rawPayload(true, list(entry("not-a-uuid", "alpha", false)))).isEmpty());
+        }
+
+        @Test
+        void entryWithAbbreviatedUuidIsRejected() {
+            // Java 17 的 UUID.fromString 接受 "1-1-1-1-1"；规范化文本与原文不一致必须拒绝
+            assertTrue(NameSyncPayloadCodec.decode(
+                rawPayload(true, list(entry("1-1-1-1-1", "alpha", false)))).isEmpty());
+        }
+
+        @Test
+        void entryWithEmptyNameIsAccepted() {
+            // 旧存档的 NameCache 可能存有空名；服务端会原样写出，不能因此整包拒绝
+            NameSyncPayload decoded = decodePayload(
+                rawPayload(true, list(entry(ID_A.toString(), "", false))));
 
             assertEquals(1, decoded.entries().size());
-            assertEquals(123, decoded.entries().get(0).entry().getInteger("uuid"));
-            assertEquals(456, decoded.entries().get(0).entry().getInteger("name"));
+            assertEquals("", decoded.entries().get(0).entry().getString("name"));
+        }
+
+        @Test
+        void entryWithNonStringUuidIsRejected() {
+            NBTTagCompound element = entry(ID_A.toString(), "alpha", false);
+            element.setInteger(NameSyncPayloadCodec.TAG_UUID, 7);
+
+            assertTrue(NameSyncPayloadCodec.decode(rawPayload(true, list(element))).isEmpty());
+        }
+
+        @Test
+        void entryWithNonByteOpFlagIsRejected() {
+            NBTTagCompound element = entry(ID_A.toString(), "alpha", false);
+            element.setBoolean(NameSyncPayloadCodec.TAG_IS_OP, true);
+            element.setInteger(NameSyncPayloadCodec.TAG_IS_OP, 1);
+
+            assertTrue(NameSyncPayloadCodec.decode(rawPayload(true, list(element))).isEmpty());
+        }
+
+        @Test
+        void badEntryAfterGoodIsRejectedBeforeAnyApply() {
+            NBTTagCompound good = entry(ID_A.toString(), "alpha", false);
+            NBTTagCompound bad = entry(ID_B.toString(), "bravo", false);
+            bad.setString(NameSyncPayloadCodec.TAG_UUID, "not-a-uuid");
+
+            assertTrue(NameSyncPayloadCodec.decode(rawPayload(false, list(good, bad))).isEmpty());
         }
 
         @Test

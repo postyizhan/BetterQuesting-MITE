@@ -255,6 +255,49 @@ class NameSyncLinkTest {
         assertEquals(ID_A.toString(), clientCache.getName(ID_A));
     }
 
+    /**
+     * 8b. 全量回包里任一元素字段非法：整包在应用前被拒绝，客户端缓存既不 clear 也不写入。
+     *
+     * <p>绕过服务端 source 直接构造 merge=false 回包，证明拒绝发生在
+     * {@code NameCache.readFromNBT} 之前——否则全量包会先清库再跳过坏条目。两种坏
+     * uuid 文本都覆盖：完全不可解析，以及 Java 17 {@code UUID.fromString} 会接受但
+     * 规范化后与原文不一致的缩写形式。</p>
+     */
+    @Test
+    void invalidEntryRejectsWholePayloadBeforeAnyApply() {
+        for (String badUuid : List.of("not-a-uuid", "1-1-1-1-1")) {
+            clientCache.updateName(ID_C, "Local only", false);
+            NBTTagCompound badEntry = new NBTTagCompound();
+            badEntry.setString(NameSyncPayloadCodec.TAG_UUID, badUuid);
+            badEntry.setString(NameSyncPayloadCodec.TAG_NAME, "Corrupt");
+            badEntry.setBoolean(NameSyncPayloadCodec.TAG_IS_OP, false);
+            NameSyncPayload badPayload = NameSyncPayload.fromWire(
+                List.of(new NameSyncEntry(badEntry)), false);
+
+            List<Packet> packets = NameSyncTransportPackets.s2c(badPayload);
+            assertFalse(packets.isEmpty(), "测试回包应当能编码");
+            for (Packet packet : packets) {
+                assertEquals(NameSyncClientSession.Outcome.REJECTED, deliverToClient(packet));
+            }
+
+            assertEquals(1, clientCache.size(), "整包拒绝必须发生在 clear 之前: " + badUuid);
+            assertEquals("Local only", clientCache.getName(ID_C));
+        }
+    }
+
+    /** 8c. 服务端 NameCache 里存有空名的条目：全量回包仍被接受并原样应用。 */
+    @Test
+    void emptyStoredNameRoundTripsThroughTheRealServerCache() {
+        serverCache.updateName(ID_A, "", false);
+
+        assertEquals(1, send(NameSyncRequest.everything()));
+        deliverAllToClient();
+
+        assertEquals(1, clientCache.size());
+        assertEquals(ID_A, clientCache.getUUID(""));
+        assertEquals("", clientCache.getName(ID_A));
+    }
+
     /** 9. 时钟倒退：assembler 抛 IllegalArgumentException，被 accept 收敛成 REJECTED。 */
     @Test
     void sessionRejectsNonMonotonicClock() {
