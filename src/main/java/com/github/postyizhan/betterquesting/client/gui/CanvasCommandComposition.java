@@ -330,10 +330,10 @@ public final class CanvasCommandComposition {
         }
         try {
             if (command instanceof CanvasRectCommand rectangleCommand) {
-                CanvasRect rectangle = rectangleCommand.rectangle();
-                return transform == null
-                    ? overlaps(rectangle, clip)
-                    : transformedRectangleOverlaps(rectangle, clip, transform);
+                return rectangleVisible(rectangleCommand.rectangle(), clip, transform);
+            }
+            if (command instanceof CanvasNineSliceCommand image) {
+                return rectangleVisible(image.rectangle(), clip, transform);
             }
             if (command instanceof CanvasTextCommand textCommand) {
                 return transform == null
@@ -345,6 +345,14 @@ public final class CanvasCommandComposition {
             return false;
         }
         return false;
+    }
+
+    private static boolean rectangleVisible(
+        CanvasRect rectangle, CanvasRect clip, CanvasScrollTransform transform
+    ) {
+        return transform == null
+            ? overlaps(rectangle, clip)
+            : transformedRectangleOverlaps(rectangle, clip, transform);
     }
 
     private static boolean transformedRectangleOverlaps(

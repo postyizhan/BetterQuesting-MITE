@@ -1,0 +1,13 @@
+{
+  "panelBackground": "#E0101010",
+  "borderColor": "#FF3C3C3C",
+  "titleBackground": "#FF282828",
+  "titleText": "#FFFFFFFF",
+  "contentBackground": "#FF1A1A1A",
+  "accentColor": "#FF779AC5",
+  "disabledColor": "#FF686868",
+  "padding": 6,
+  "borderWidth": 1,
+  "titleHeight": 16,
+  "nineSliceTexture": null
+}

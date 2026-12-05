@@ -112,28 +112,44 @@ public final class QuestListCanvasModel {
     ) {
         QuestListTheme resolved = theme == null ? QuestListTheme.DEFAULT : theme;
         QuestListSearch query = search == null ? QuestListSearch.empty() : search;
+        return build(snapshot, query, resolved, PADDING, true);
+    }
+
+    /** Renders the scrollable region when the title is painted separately in the panel chrome. */
+    static CanvasModel body(LoginQuestSnapshot snapshot, int padding) {
+        return build(snapshot, QuestListSearch.empty(), QuestListTheme.DEFAULT, padding, false);
+    }
+
+    private static CanvasModel build(
+        LoginQuestSnapshot snapshot, QuestListSearch query, QuestListTheme theme,
+        int padding, boolean includeTitle
+    ) {
         List<LoginQuestSnapshot.Quest> quests = query.filter(snapshot);
         int visible = Math.min(quests.size(), MAX_VISIBLE_QUESTS);
-        CanvasModel.Builder builder = CanvasModel.builder()
-            .addText(PADDING, PADDING, title(query, quests.size()), resolved.title());
+        CanvasModel.Builder builder = CanvasModel.builder();
+        int firstLineY = padding;
+        if (includeTitle) {
+            builder.addText(padding, padding, title(query, quests.size()), theme.title());
+            firstLineY += LINE_HEIGHT + QUEST_SPACING;
+        }
         if (visible == 0) {
-            return builder.addText(PADDING, questY(0),
-                query.isEmpty() ? EMPTY_LABEL : NO_MATCH_LABEL, resolved.notice()).build();
+            return builder.addText(padding, firstLineY,
+                query.isEmpty() ? EMPTY_LABEL : NO_MATCH_LABEL, theme.notice()).build();
         }
         // visible is bounded by MAX_VISIBLE_QUESTS, so the builder's command bound cannot be hit.
         for (int index = 0; index < visible; index++) {
             LoginQuestSnapshot.Quest quest = quests.get(index);
-            int y = questY(index);
-            builder.addText(PADDING, y, line(quest.name()), resolved.name());
+            int y = questY(index, firstLineY);
+            builder.addText(padding, y, line(quest.name()), theme.name());
             builder.addText(
-                PADDING + DETAIL_INDENT, y + LINE_HEIGHT, quest.questId().toString(), resolved.id());
+                padding + DETAIL_INDENT, y + LINE_HEIGHT, quest.questId().toString(), theme.id());
             builder.addText(
-                PADDING + DETAIL_INDENT, y + 2 * LINE_HEIGHT,
-                line(quest.description()), resolved.description());
+                padding + DETAIL_INDENT, y + 2 * LINE_HEIGHT,
+                line(quest.description()), theme.description());
         }
         int hidden = quests.size() - visible;
         if (hidden > 0) {
-            builder.addText(PADDING, questY(visible), overflowNotice(hidden), resolved.notice());
+            builder.addText(padding, questY(visible, firstLineY), overflowNotice(hidden), theme.notice());
         }
         return builder.build();
     }
@@ -145,8 +161,16 @@ public final class QuestListCanvasModel {
 
     /** Returns the content height of the filtered rendering, padding included. */
     public static int contentHeight(LoginQuestSnapshot snapshot, QuestListSearch search) {
-        return lastLineY(visibleQuestCount(snapshot, search), hiddenQuestCount(snapshot, search))
-            + LINE_HEIGHT + PADDING;
+        return contentHeight(filtered(snapshot, search).size(), PADDING, PADDING + LINE_HEIGHT + QUEST_SPACING);
+    }
+
+    static int bodyHeight(LoginQuestSnapshot snapshot, int padding) {
+        return contentHeight(QuestListSearch.empty().filter(snapshot).size(), padding, padding);
+    }
+
+    private static int contentHeight(int questCount, int padding, int firstLineY) {
+        int visible = Math.min(questCount, MAX_VISIBLE_QUESTS);
+        return lastLineY(visible, questCount - visible, firstLineY) + LINE_HEIGHT + padding;
     }
 
     /** Returns how many quests this model draws, at most {@link #MAX_VISIBLE_QUESTS}. */
@@ -184,18 +208,17 @@ public final class QuestListCanvasModel {
     }
 
     /** Content y of a quest block's first line; index {@code 0} also carries the empty label. */
-    private static int questY(int index) {
-        return PADDING + LINE_HEIGHT + QUEST_SPACING
-            + index * (COMMANDS_PER_QUEST * LINE_HEIGHT + QUEST_SPACING);
+    private static int questY(int index, int firstLineY) {
+        return firstLineY + index * (COMMANDS_PER_QUEST * LINE_HEIGHT + QUEST_SPACING);
     }
 
-    private static int lastLineY(int visibleQuests, int hiddenQuests) {
+    private static int lastLineY(int visibleQuests, int hiddenQuests, int firstLineY) {
         if (visibleQuests == 0) {
-            return questY(0);
+            return firstLineY;
         }
         return hiddenQuests > 0
-            ? questY(visibleQuests)
-            : questY(visibleQuests - 1) + 2 * LINE_HEIGHT;
+            ? questY(visibleQuests, firstLineY)
+            : questY(visibleQuests - 1, firstLineY) + 2 * LINE_HEIGHT;
     }
 
     /** Flattens one snapshot field into a single bounded, non-empty drawable line. */

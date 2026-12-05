@@ -7,12 +7,9 @@ import java.util.Optional;
 /**
  * Renderer that dispatches an immutable {@link CanvasModel} onto a {@link CanvasDrawTarget}.
  *
- * <p>This is the only place in {@code client/gui} that turns published commands into draw calls, and
- * it is intentionally the thinnest possible layer: it selects nothing of its own and computes no
- * geometry. Clipping is delegated to {@link CanvasCommandComposition}, so the composition invariants
- * stay stated in exactly one place — positive-area intersection for rectangles, anchor containment
- * for text, half-open right and bottom edges, and a command whose transform arithmetic is invalid
- * excluded rather than escaping.</p>
+ * <p>{@link CanvasCommandComposition} selects commands, using positive-area intersection for
+ * rectangles and anchor containment for text. This adapter dispatches the selected geometry
+ * and breaks a missing nine-slice texture into solid border strips.</p>
  *
  * <p>There are two entry points, and they deliberately differ in <em>who</em> selected the commands.</p>
  * <ul>
@@ -58,17 +55,28 @@ public final class CanvasRenderAdapter implements CanvasAdapterListener {
     private final CanvasDrawTarget target;
     /** Null when this renderer draws whatever model it is handed instead of a published projection. */
     private final PanelInteractionController controller;
+    /** Optional viewport inside the projection's screen clip. */
+    private final CanvasRect viewport;
 
     /** Creates a renderer that draws the model it is handed, unclipped. */
     public CanvasRenderAdapter(CanvasDrawTarget target) {
         this.target = Objects.requireNonNull(target, "target");
         this.controller = null;
+        this.viewport = null;
     }
 
     /** Creates a renderer that draws the projection {@code controller} publishes, within its clip. */
     public CanvasRenderAdapter(CanvasDrawTarget target, PanelInteractionController controller) {
+        this(target, controller, null);
+    }
+
+    /** Further restricts projection pixels to {@code viewport}, when one is supplied. */
+    public CanvasRenderAdapter(
+        CanvasDrawTarget target, PanelInteractionController controller, CanvasRect viewport
+    ) {
         this.target = Objects.requireNonNull(target, "target");
         this.controller = Objects.requireNonNull(controller, "controller");
+        this.viewport = viewport;
     }
 
     public CanvasDrawTarget target() {
@@ -81,8 +89,8 @@ public final class CanvasRenderAdapter implements CanvasAdapterListener {
     }
 
     /**
-     * Dispatches every command in the model's own order, without a clip scope. Returns the number of
-     * primitives issued, which is at most the command count: a zero-area rectangle draws nothing.
+     * Dispatches the model in order without a clip scope and returns the number of commands drawn.
+     * A zero-area rectangle draws nothing, and one nine-slice fallback can issue several fills.
      */
     public int draw(CanvasModel model) {
         if (model == null) {
@@ -127,6 +135,9 @@ public final class CanvasRenderAdapter implements CanvasAdapterListener {
         }
         PanelRenderProjection projection = interactionController.projection();
         CanvasRect clip = projection.clip().orElse(null);
+        if (clip != null && viewport != null) {
+            clip = intersect(clip, viewport);
+        }
         if (clip == null) {
             return;
         }
@@ -135,6 +146,14 @@ public final class CanvasRenderAdapter implements CanvasAdapterListener {
         // rounding moved up to half a unit onto the clip's half-open edge - the tolerance the
         // projection documents and the clip scope already bounds - so dispatch it verbatim.
         drawWithinClip(projection.commands(), clip);
+    }
+
+    private static CanvasRect intersect(CanvasRect first, CanvasRect second) {
+        int left = Math.max(first.x(), second.x());
+        int top = Math.max(first.y(), second.y());
+        int right = Math.min(first.x() + first.width(), second.x() + second.width());
+        int bottom = Math.min(first.y() + first.height(), second.y() + second.height());
+        return right > left && bottom > top ? new CanvasRect(left, top, right - left, bottom - top) : null;
     }
 
     private int drawWithinClip(List<CanvasCommand> visible, CanvasRect clip) {
@@ -176,7 +195,32 @@ public final class CanvasRenderAdapter implements CanvasAdapterListener {
             target.drawText(textCommand.x(), textCommand.y(), textCommand.text(), textCommand.color());
             return true;
         }
+        if (command instanceof CanvasNineSliceCommand image) {
+            CanvasRect rect = image.rectangle();
+            if (rect.width() <= 0 || rect.height() <= 0) {
+                return false;
+            }
+            if (image.texture() == null || !target.drawNineSlice(rect, image.texture(), image.borderWidth())) {
+                drawFallbackBorder(rect, image.borderWidth(), image.fallbackColor());
+            }
+            return true;
+        }
         // A command kind with no primitive is dropped rather than guessed at.
         return false;
+    }
+
+    private void drawFallbackBorder(CanvasRect rect, int border, int color) {
+        int[] x = CanvasNineSliceCommand.destinationCuts(rect.x(), rect.width(), border);
+        int[] y = CanvasNineSliceCommand.destinationCuts(rect.y(), rect.height(), border);
+        fill(x[0], y[0], x[3], y[1], color);
+        fill(x[0], y[2], x[3], y[3], color);
+        fill(x[0], y[1], x[1], y[2], color);
+        fill(x[2], y[1], x[3], y[2], color);
+    }
+
+    private void fill(int left, int top, int right, int bottom, int color) {
+        if (right > left && bottom > top) {
+            target.fillRectangle(left, top, right - left, bottom - top, color);
+        }
     }
 }

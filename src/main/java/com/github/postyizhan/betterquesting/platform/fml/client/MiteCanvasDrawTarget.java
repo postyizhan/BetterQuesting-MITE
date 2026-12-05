@@ -1,21 +1,33 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
+import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.client.gui.CanvasDrawTarget;
+import com.github.postyizhan.betterquesting.client.gui.CanvasNineSliceCommand;
+import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import java.nio.IntBuffer;
+import java.util.HashSet;
+import java.util.Set;
 import net.minecraft.FontRenderer;
 import net.minecraft.GLAllocation;
 import net.minecraft.Gui;
 import net.minecraft.Minecraft;
+import net.minecraft.ReportedException;
+import net.minecraft.ResourceLocation;
 import net.minecraft.ScaledResolution;
+import net.minecraft.SimpleTexture;
+import net.minecraft.Tessellator;
+import net.minecraft.TextureManager;
+import net.minecraft.TextureObject;
+import net.minecraft.TextureUtil;
+import org.apache.logging.log4j.LogManager;
 import org.lwjgl.opengl.GL11;
 
 /**
  * The 1.6.4-MITE implementation of the {@code client/gui} draw seam.
  *
- * <p>Deliberately the thinnest possible shell. Every piece of arithmetic and every decision lives in
- * {@link CanvasDrawGeometry}, {@link ScissorGeometry} and {@link ScissorScopeStack}, which are pure
- * and unit tested; what remains here is the platform call itself, which cannot be exercised without a
- * GL context and a loaded client.</p>
+ * <p>The target uses {@link CanvasDrawGeometry}, {@link ScissorGeometry} and
+ * {@link ScissorScopeStack} for coordinate conversion and clipping. Texture loading and draw calls
+ * use the running client's resource manager and GL context.</p>
  *
  * <p>Three platform facts shape the mapping, all established by bytecode in
  * {@code docs/platform-probes.md}:</p>
@@ -41,6 +53,8 @@ public final class MiteCanvasDrawTarget implements CanvasDrawTarget {
     private static final int SCISSOR_BOX_QUERY_CAPACITY = 16;
 
     private final ScissorScopeStack scopes = new ScissorScopeStack();
+    /** Screen-local failures for which the texture manager did not cache a missing texture. */
+    private final Set<ResourceKey> failedTextureLoads = new HashSet<>();
     /** Allocated on first use, which only happens when something else already had clipping on. */
     private IntBuffer scissorBoxQuery;
 
@@ -65,6 +79,79 @@ public final class MiteCanvasDrawTarget implements CanvasDrawTarget {
     public void fillRectangle(int x, int y, int width, int height, int argb) {
         CanvasDrawGeometry.Corners corners = CanvasDrawGeometry.fillCorners(x, y, width, height);
         Gui.drawRect(corners.left(), corners.top(), corners.right(), corners.bottom(), argb);
+    }
+
+    @Override
+    public boolean drawNineSlice(CanvasRect rect, ResourceKey texture, int border) {
+        if (texture == null || failedTextureLoads.contains(texture)) {
+            return false;
+        }
+        TextureManager textures = requireClient().getTextureManager();
+        ResourceLocation location = MiteCanvasResources.location(texture);
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT
+            | GL11.GL_CURRENT_BIT | GL11.GL_TEXTURE_BIT);
+        try {
+            if (!bindTexture(textures, location, texture)) {
+                return false;
+            }
+            double[] u = CanvasDrawGeometry.nineSliceTextureCuts(textureSize(GL11.GL_TEXTURE_WIDTH), border);
+            double[] v = CanvasDrawGeometry.nineSliceTextureCuts(textureSize(GL11.GL_TEXTURE_HEIGHT), border);
+            if (u == null || v == null) {
+                return false;
+            }
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glDisable(GL11.GL_ALPHA_TEST);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glColor4f(1, 1, 1, 1);
+            drawSlices(rect, border, u, v);
+            return true;
+        } finally {
+            GL11.glPopAttrib();
+        }
+    }
+
+    private boolean bindTexture(TextureManager textures, ResourceLocation location, ResourceKey key) {
+        TextureObject current = textures.getTexture(location);
+        try {
+            if (current == TextureUtil.missingTexture
+                || (current == null && !textures.loadTexture(location, new SimpleTexture(location)))) {
+                return false;
+            }
+        } catch (ReportedException invalidTexture) {
+            // Image decoding may report a broken texture through Minecraft's crash-report wrapper.
+            failedTextureLoads.add(key);
+            LogManager.getLogger(MiteCanvasDrawTarget.class).warn(
+                "Could not load nine-slice texture {}, using the solid border", key);
+            return false;
+        }
+        textures.bindTexture(location);
+        return true;
+    }
+
+    private static int textureSize(int axis) {
+        return GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, axis);
+    }
+
+    private static void drawSlices(CanvasRect rect, int border, double[] u, double[] v) {
+        int[] x = CanvasNineSliceCommand.destinationCuts(rect.x(), rect.width(), border);
+        int[] y = CanvasNineSliceCommand.destinationCuts(rect.y(), rect.height(), border);
+        Tessellator tessellator = Tessellator.instance;
+        tessellator.startDrawingQuads();
+        for (int row = 0; row < y.length - 1; row++) {
+            for (int column = 0; column < x.length - 1; column++) {
+                int right = column + 1;
+                int bottom = row + 1;
+                if (x[column] == x[right] || y[row] == y[bottom]) {
+                    continue;
+                }
+                tessellator.addVertexWithUV(x[column], y[bottom], 0, u[column], v[bottom]);
+                tessellator.addVertexWithUV(x[right], y[bottom], 0, u[right], v[bottom]);
+                tessellator.addVertexWithUV(x[right], y[row], 0, u[right], v[row]);
+                tessellator.addVertexWithUV(x[column], y[row], 0, u[column], v[row]);
+            }
+        }
+        tessellator.draw();
     }
 
     @Override

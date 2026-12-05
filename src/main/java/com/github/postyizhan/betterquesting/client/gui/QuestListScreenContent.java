@@ -32,12 +32,26 @@ public record QuestListScreenContent(PanelInteractionState state) {
     /** Builds the content for a positive screen-space panel rectangle. */
     public static QuestListScreenContent of(LoginQuestSnapshot snapshot, CanvasRect bounds) {
         Objects.requireNonNull(bounds, "bounds");
+        return build(bounds, QuestListCanvasModel.of(snapshot), QuestListCanvasModel.contentHeight(snapshot));
+    }
+
+    /** Builds just the scrollable list for a panel that already paints its own header. */
+    public static QuestListScreenContent forPanel(
+        LoginQuestSnapshot snapshot, QuestListPanelLayout panel, BQTheme theme
+    ) {
+        CanvasRect bounds = panel.contentBounds();
+        if (bounds.width() == 0 || bounds.height() == 0) {
+            return build(panel.panelBounds(), CanvasModel.empty(), 0);
+        }
+        int padding = theme.padding();
+        return build(bounds, QuestListCanvasModel.body(snapshot, padding),
+            QuestListCanvasModel.bodyHeight(snapshot, padding));
+    }
+
+    private static QuestListScreenContent build(CanvasRect bounds, CanvasModel canvas, int contentHeight) {
         CanvasScrollTransform transform = new CanvasScrollTransform(
-            bounds,
-            bounds.width(),
-            Math.max(bounds.height(), QuestListCanvasModel.contentHeight(snapshot)));
-        PanelLayoutSnapshot layout = new PanelLayoutSnapshot(
-            bounds, QuestListCanvasModel.of(snapshot), transform, List.of());
+            bounds, bounds.width(), Math.max(bounds.height(), contentHeight));
+        PanelLayoutSnapshot layout = new PanelLayoutSnapshot(bounds, canvas, transform, List.of());
         return new QuestListScreenContent(PanelInteractionState.initial(
             new PanelFocusModel(layout, List.of()),
             PanelHistorySnapshotAdapter.from(

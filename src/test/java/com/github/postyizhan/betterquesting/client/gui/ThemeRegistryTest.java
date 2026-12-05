@@ -1,0 +1,132 @@
+package com.github.postyizhan.betterquesting.client.gui;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.github.postyizhan.betterquesting.api.util.ResourceKey;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+class ThemeRegistryTest {
+    private static final ResourceKey DEFAULT = new ResourceKey("betterquesting", "themes/default.json");
+    private static final ResourceKey MISSING = new ResourceKey("betterquesting", "themes/missing.json");
+
+    @Test
+    void blankIdLoadsThePackagedDefaultWithoutWarning() throws IOException {
+        List<String> warnings = new ArrayList<>();
+        ThemeRegistry registry = new ThemeRegistry(key -> {
+            assertEquals(DEFAULT, key);
+            return bytes(packagedDefault());
+        }, warnings::add);
+
+        assertEquals(BQTheme.DEFAULT, registry.resolve(null));
+        assertEquals(BQTheme.DEFAULT, registry.resolve("  "));
+        assertTrue(warnings.isEmpty());
+    }
+
+    @Test
+    void missingThemeLoadsPackDefaultAndWarnsOnce() throws IOException {
+        List<ResourceKey> paths = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+        String packDefault = packagedDefault().replace("#FF3C3C3C", "#FF58325C");
+        ThemeRegistry registry = new ThemeRegistry(key -> {
+            paths.add(key);
+            return DEFAULT.equals(key) ? bytes(packDefault) : null;
+        }, warnings::add);
+
+        BQTheme theme = assertDoesNotThrow(() -> registry.resolve("missing"));
+
+        assertEquals(0xFF58325C, theme.borderColor());
+        assertEquals(List.of(MISSING, DEFAULT), paths);
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).contains("Theme 'missing'"));
+        assertTrue(warnings.get(0).endsWith("using default"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{",
+        "[]",
+        "{borderWidth:1}",
+        "\"borderWidth\": 1.5",
+        "\"borderWidth\": 0",
+        "\"borderWidth\": \"1\"",
+        "\"borderWidth\": 1, \"borderWidth\": 2",
+        "\"borderWidth\": 1, \"nineSliceTexture\": \"../panel.png\""
+    })
+    void malformedThemeFallsBackWithOneWarning(String invalid) throws IOException {
+        String valid = packagedDefault();
+        String document = invalid.startsWith("\"")
+            ? valid.replace("\"nineSliceTexture\": null", "\"extra\": null")
+                .replace("\"borderWidth\": 1", invalid)
+            : invalid;
+        List<String> warnings = new ArrayList<>();
+        ThemeRegistry registry = new ThemeRegistry(
+            key -> bytes(DEFAULT.equals(key) ? valid : document), warnings::add);
+
+        assertEquals(BQTheme.DEFAULT, registry.resolve("broken"));
+        assertEquals(1, warnings.size());
+    }
+
+    @Test
+    void invalidIdIsNeverPassedToTheResourceManager() throws IOException {
+        String valid = packagedDefault();
+        List<String> warnings = new ArrayList<>();
+        ThemeRegistry registry = new ThemeRegistry(key -> {
+            assertEquals(DEFAULT, key);
+            return bytes(valid);
+        }, warnings::add);
+
+        assertEquals(BQTheme.DEFAULT, registry.resolve("../bad\nid"));
+        assertEquals(1, warnings.size());
+        assertEquals(1L, warnings.get(0).lines().count());
+    }
+
+    @Test
+    void missingDefaultAndUnreadableSelectionUseBuiltInDefaultWithOneWarning() {
+        List<String> warnings = new ArrayList<>();
+        ThemeRegistry registry = new ThemeRegistry(key -> {
+            if (DEFAULT.equals(key)) {
+                return null;
+            }
+            throw new IOException("unreadable resource\nsecond line");
+        }, warnings::add);
+
+        assertEquals(BQTheme.DEFAULT, registry.resolve("unreadable"));
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).endsWith("using built-in default"));
+        assertEquals(1L, warnings.get(0).lines().count());
+    }
+
+    @Test
+    void damagedDefaultItselfUsesBuiltInDefault() {
+        List<String> warnings = new ArrayList<>();
+        assertEquals(BQTheme.DEFAULT, new ThemeRegistry(key -> {
+            assertEquals(DEFAULT, key);
+            return bytes("{");
+        }, warnings::add).resolve("default"));
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).contains("using built-in default"));
+    }
+
+    private static String packagedDefault() throws IOException {
+        try (InputStream asset = ThemeRegistryTest.class.getResourceAsStream(
+            "/assets/betterquesting/themes/default.json")) {
+            assertNotNull(asset);
+            return new String(asset.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static InputStream bytes(String value) {
+        return new ByteArrayInputStream(value.getBytes(StandardCharsets.UTF_8));
+    }
+}

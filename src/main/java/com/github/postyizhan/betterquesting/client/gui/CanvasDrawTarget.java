@@ -1,11 +1,13 @@
 package com.github.postyizhan.betterquesting.client.gui;
 
+import com.github.postyizhan.betterquesting.api.util.ResourceKey;
+
 /**
  * Pure logical draw-primitive seam for the canvas stack.
  *
- * <p>This is the whole vocabulary a {@link CanvasModel} needs: a bounded rectangle fill and a text
- * run at an anchor, plus a clip scope. It is deliberately declared in terms of {@code int}
- * coordinates and packed colours only, so this package keeps no dependency on the platform's
+ * <p>The primitives are bounded rectangle fills, text runs, and nine-slice images, plus a clip
+ * scope. The seam uses integer coordinates, packed colours, and platform-neutral resource keys,
+ * so this package keeps no dependency on the platform's
  * rendering classes. The single implementation that talks to real graphics belongs in the platform
  * layer; everything in {@code client/gui} stays testable without a game client.</p>
  *
@@ -53,6 +55,15 @@ public interface CanvasDrawTarget {
      * Fills the half-open rectangle {@code [x, x+width) × [y, y+height)} with a packed ARGB colour.
      */
     void fillRectangle(int x, int y, int width, int height, int argb);
+
+    /**
+     * Draws the image in nine slices using {@code border} source texels and scaled GUI units.
+     * Returns false without painting when the texture is unavailable, so the renderer can paint
+     * the command's fallback border. Active clip scopes also apply to this primitive.
+     */
+    default boolean drawNineSlice(CanvasRect rect, ResourceKey texture, int border) {
+        return false;
+    }
 
     /**
      * Draws one text run whose anchor {@code (x, y)} is the top-left of its glyph box, in a packed

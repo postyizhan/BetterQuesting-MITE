@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
  * Locks the production wiring of {@link QuestListScreenOpener#openQuestList()} at the source level.
  *
  * <p>The existing behaviour tests inject fake factories and sinks, so they stay green even if
- * somebody removes the real {@code MiteCanvasScreen::new} or {@code client::displayGuiScreen}
+ * somebody removes the real {@code MiteCanvasScreen} or {@code client::displayGuiScreen}
  * argument from the production entry point. This test closes that gap by scanning sources, the
  * same approach as {@code ClientPackageIsolationTest}.</p>
  *
@@ -63,12 +63,12 @@ class QuestListScreenWiringTest {
     @Test
     void openerWiresQuestListContentThroughTheCanvasScreenFactory() throws IOException {
         String opener = Files.readString(Path.of(OPENER_PATH));
-        assertTrue(opener.contains("QuestListScreenContent.tryOf("),
-            "QuestListScreenOpener.java must build content via QuestListScreenContent.tryOf("
-                + " from snapshot and bounds");
-        assertTrue(opener.contains("MiteCanvasScreen::new"),
-            "QuestListScreenOpener.java must use MiteCanvasScreen::new as the production screen"
-                + " factory");
+        assertTrue(opener.contains("QuestListScreenContent.forPanel(snapshot, layout, theme)"),
+            "The production opener must build content for the themed viewport");
+        assertTrue(opener.contains("new MiteCanvasScreen(content.canvas(),"),
+            "The production opener must pass the themed content to MiteCanvasScreen");
+        assertTrue(opener.contains("MiteCanvasResources.open(client.getResourceManager(), key)"),
+            "The production opener must read themes through Minecraft's active resource manager");
         assertTrue(opener.contains("ClientQuestState.INSTANCE::current"),
             "QuestListScreenOpener.java must source the snapshot from"
                 + " ClientQuestState.INSTANCE::current");

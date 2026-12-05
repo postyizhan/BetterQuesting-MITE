@@ -1,49 +1,24 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
+import com.github.postyizhan.betterquesting.client.gui.BQTheme;
+import com.github.postyizhan.betterquesting.client.gui.CanvasDrawTarget;
 import com.github.postyizhan.betterquesting.client.gui.CanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.PanelInteractionController;
+import com.github.postyizhan.betterquesting.client.gui.QuestListPanelLayout;
 import com.github.postyizhan.betterquesting.client.gui.QuestListQueryState;
 import com.github.postyizhan.betterquesting.client.gui.QuestListScreenContent;
+import com.github.postyizhan.betterquesting.client.gui.ThemeRegistry;
 import com.github.postyizhan.betterquesting.client.state.ClientQuestState;
 import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import net.minecraft.GuiScreen;
 import net.minecraft.Minecraft;
 import net.minecraft.ScaledResolution;
 
-/**
- * Opens the read-only quest-list screen.
- *
- * <p>This is the minimal wiring that connects two pieces that already existed but were never
- * joined: {@link QuestListScreenContent} (pure content) and {@link MiteCanvasScreen} (the
- * production {@code GuiScreen}), handed to {@code Minecraft.displayGuiScreen}. Nothing else is
- * introduced here: no hotkey, no theme or resources, nothing is drawn, no network packet is sent,
- * and quest completion, editing, and rewards are untouched.</p>
- *
- * <p>Every public entry point must be called on the client main thread, because
- * {@code displayGuiScreen} is a client-thread contract of the platform.</p>
- *
- * <p>The bounds handed to the content are a panel rectangle centred inside the scaled screen with
- * an equal margin on every side; the {@code width}/{@code height} the screen later sees in
- * {@code GuiScreen.initGui} are the full scaled size. Both derive from {@link ScaledResolution}
- * over the client's {@code displayWidth}/{@code displayHeight}, so the panel is always inside the
- * screen the platform initialises. The content transform and the controller's projection clip
- * both refer to this same panel rectangle, so text is drawn relative to the panel origin and
- * clipped to it, never to the screen origin.</p>
- *
- * <p>The screen also receives a {@link QuestListQueryState} for the same snapshot and panel, so
- * that keyboard input can be turned into a re-filtered canvas without reopening the screen. A
- * {@code null} session leaves the screen read-only: it then accepts no text input at all. Only
- * this wiring can be checked in a JVM; whether a real key press reaches the screen is a
- * {@code runClient} observation and is not claimed here.</p>
- *
- * <p>Evidence level: JVM tests can only cover the decisions — which snapshot is chosen, whether a
- * screen is opened, and which screen instance that is. The actual {@code displayGuiScreen} transition
- * can only be observed in a {@code runClient} session with a graphics context; this class does not
- * claim that has been verified.</p>
- */
+/** Opens the read-only quest list on the client main thread. */
 public final class QuestListScreenOpener {
     /** Supplies the quest snapshot the screen would show. */
     @FunctionalInterface
@@ -99,7 +74,7 @@ public final class QuestListScreenOpener {
 
     private final SnapshotSource snapshots;
     private final BoundsSource bounds;
-    private final ScreenFactory screens;
+    private final BiFunction<LoginQuestSnapshot, CanvasRect, GuiScreen> createScreen;
     private final ScreenSink sink;
 
     /**
@@ -112,9 +87,18 @@ public final class QuestListScreenOpener {
         ScreenFactory screens,
         ScreenSink sink
     ) {
+        this(snapshots, bounds, withQuery(screens), sink);
+    }
+
+    private QuestListScreenOpener(
+        SnapshotSource snapshots,
+        BoundsSource bounds,
+        BiFunction<LoginQuestSnapshot, CanvasRect, GuiScreen> createScreen,
+        ScreenSink sink
+    ) {
         this.snapshots = Objects.requireNonNull(snapshots, "snapshots");
         this.bounds = Objects.requireNonNull(bounds, "bounds");
-        this.screens = Objects.requireNonNull(screens, "screens");
+        this.createScreen = createScreen;
         this.sink = Objects.requireNonNull(sink, "sink");
     }
 
@@ -134,15 +118,7 @@ public final class QuestListScreenOpener {
         if (snapshot == null || snapshot.isEmpty()) {
             return false;
         }
-        CanvasRect panelBounds = bounds.current();
-        QuestListScreenContent content = QuestListScreenContent.tryOf(snapshot.get(), panelBounds)
-            .orElse(null);
-        if (content == null) {
-            return false;
-        }
-        PanelInteractionController controller = new PanelInteractionController(content.state());
-        QuestListQueryState query = QuestListQueryState.tryOf(snapshot.get(), panelBounds).orElse(null);
-        GuiScreen screen = screens.create(content.canvas(), controller, panelBounds, query);
+        GuiScreen screen = createScreen.apply(snapshot.get(), bounds.current());
         if (screen == null) {
             return false;
         }
@@ -158,16 +134,46 @@ public final class QuestListScreenOpener {
      * @return true when a screen was handed to the client for display
      */
     public static boolean openQuestList() {
+        return openQuestList(ThemeRegistry.DEFAULT_ID);
+    }
+
+    /** Opens the quest list with the given theme ID from the active resource packs. */
+    public static boolean openQuestList(String themeId) {
         Minecraft client = Minecraft.getMinecraft();
         if (client == null) {
             return false;
         }
-        return new QuestListScreenOpener(
+        ThemeRegistry themes = new ThemeRegistry(key -> MiteCanvasResources.open(client.getResourceManager(), key));
+        return themed(
             ClientQuestState.INSTANCE::current,
             () -> scaledBounds(client),
-            MiteCanvasScreen::new,
+            themes, themeId, new MiteCanvasDrawTarget(),
             client::displayGuiScreen
         ).open();
+    }
+
+    static QuestListScreenOpener themed(
+        SnapshotSource snapshots, BoundsSource bounds, ThemeRegistry themes, String themeId,
+        CanvasDrawTarget target, ScreenSink sink
+    ) {
+        return new QuestListScreenOpener(snapshots, bounds, (snapshot, panelBounds) -> {
+            if (panelBounds == null || panelBounds.width() == 0 || panelBounds.height() == 0) {
+                return null;
+            }
+            BQTheme theme = themes.resolve(themeId);
+            QuestListPanelLayout layout = QuestListPanelLayout.of(panelBounds, theme);
+            QuestListScreenContent content = QuestListScreenContent.forPanel(snapshot, layout, theme);
+            return new MiteCanvasScreen(content.canvas(),
+                new PanelInteractionController(content.state()), layout, target);
+        }, sink);
+    }
+
+    private static BiFunction<LoginQuestSnapshot, CanvasRect, GuiScreen> withQuery(ScreenFactory screens) {
+        Objects.requireNonNull(screens, "screens");
+        return (snapshot, panelBounds) -> QuestListScreenContent.tryOf(snapshot, panelBounds)
+            .map(content -> screens.create(content.canvas(), new PanelInteractionController(content.state()),
+                panelBounds, QuestListQueryState.tryOf(snapshot, panelBounds).orElse(null)))
+            .orElse(null);
     }
 
     /**

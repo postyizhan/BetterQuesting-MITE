@@ -229,6 +229,19 @@ public final class PanelRenderProjection {
                     new CanvasRect(left, top, right - left, bottom - top),
                     rectangleCommand.color());
             }
+            if (command instanceof CanvasNineSliceCommand image) {
+                // Keep the image edges in place so clipping can't change the slice positions or UVs.
+                CanvasRect rect = image.rectangle();
+                CanvasPoint start = transform.contentToScreen(rect.x(), rect.y());
+                CanvasPoint end = transform.contentToScreen(rect.x() + rect.width(), rect.y() + rect.height());
+                int left = drawCoordinate(start.x());
+                int top = drawCoordinate(start.y());
+                int width = drawCoordinate(end.x()) - left;
+                int height = drawCoordinate(end.y()) - top;
+                return new CanvasNineSliceCommand(
+                    new CanvasRect(left, top, width, height), image.texture(), image.borderWidth(),
+                    image.fallbackColor());
+            }
             if (command instanceof CanvasTextCommand textCommand) {
                 // An anchor is deliberately not confined: it is a glyph-box origin rather than an
                 // extent, so moving it would reflow the run instead of trimming it. Rounding may

@@ -1,12 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
 /**
- * The two pure decisions taken before a canvas primitive reaches the platform.
- *
- * <p>Both exist because MITE's drawing API does not say what the {@code CanvasDrawTarget} seam says.
- * {@code Gui.drawRect} takes two corner points where the seam carries extents, and
- * {@code FontRenderer} rewrites a nearly transparent colour into an opaque one where the seam expects
- * alpha to be honoured. Neither is arithmetic the caller can be trusted to redo per call site.</p>
+ * Converts canvas geometry and colours into the arguments needed by the platform primitives.
  */
 public final class CanvasDrawGeometry {
     /**
@@ -29,6 +24,14 @@ public final class CanvasDrawGeometry {
      */
     public static Corners fillCorners(int x, int y, int width, int height) {
         return new Corners(x, y, saturatingSum(x, width), saturatingSum(y, height));
+    }
+
+    /** Normalized texture cuts, or null if the axis has no center texels between the borders. */
+    static double[] nineSliceTextureCuts(int size, int borderWidth) {
+        if (borderWidth <= 0 || size <= 2L * borderWidth) {
+            return null;
+        }
+        return new double[] {0, (double) borderWidth / size, (double) (size - borderWidth) / size, 1};
     }
 
     /**

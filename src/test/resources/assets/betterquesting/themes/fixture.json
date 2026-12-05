@@ -1,0 +1,13 @@
+{
+  "panelBackground": "#FF201A34",
+  "borderColor": "#FF6350AE",
+  "titleBackground": "#FF293F61",
+  "titleText": "#FFFFF0E5",
+  "contentBackground": "#FF283041",
+  "accentColor": "#FFEAA367",
+  "disabledColor": "#FF627289",
+  "padding": 3,
+  "borderWidth": 3,
+  "titleHeight": 24,
+  "nineSliceTexture": "betterquesting:textures/gui/panel-test.png"
+}

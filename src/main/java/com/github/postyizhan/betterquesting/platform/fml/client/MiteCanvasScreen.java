@@ -4,12 +4,12 @@ import com.github.postyizhan.betterquesting.client.gui.CanvasDrawTarget;
 import com.github.postyizhan.betterquesting.client.gui.CanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.CanvasPanelChrome;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
-import com.github.postyizhan.betterquesting.client.gui.CanvasRectCommand;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRenderAdapter;
 import com.github.postyizhan.betterquesting.client.gui.GuiScreenCanvasAdapter;
 import com.github.postyizhan.betterquesting.client.gui.PanelInteractionController;
 import com.github.postyizhan.betterquesting.client.gui.QuestListCanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.QuestListKeyInput;
+import com.github.postyizhan.betterquesting.client.gui.QuestListPanelLayout;
 import com.github.postyizhan.betterquesting.client.gui.QuestListQueryState;
 import java.util.Objects;
 import java.util.Optional;
@@ -30,9 +30,9 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
      */
     public static final double CONTENT_UNITS_PER_WHEEL_NOTCH = 3 * QuestListCanvasModel.LINE_HEIGHT;
 
-    private final CanvasDrawTarget target;
-    /** The panel rectangle the chrome is painted into; {@code null} when the caller supplied none. */
-    private final CanvasRect panelBounds;
+    private final CanvasRenderAdapter renderer;
+    private final CanvasModel chrome;
+    private final QuestListPanelLayout panelLayout;
     /**
      * The search session typed keys edit, or {@code null} when this screen takes no text input.
      * Only ever read and written on the client main thread, from {@link #keyTyped}; it is not
@@ -93,15 +93,38 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         CanvasRect panelBounds,
         QuestListQueryState queryState
     ) {
-        super(model, Objects.requireNonNull(controller, "controller"), renderer(target, controller));
-        this.target = Objects.requireNonNull(target, "target");
-        this.panelBounds = panelBounds;
+        this(model, controller, new CanvasRenderAdapter(target, controller),
+            CanvasModel.of(CanvasPanelChrome.frame(panelBounds)), null, queryState);
+    }
+
+    MiteCanvasScreen(
+        CanvasModel model,
+        PanelInteractionController controller,
+        QuestListPanelLayout panelLayout,
+        CanvasDrawTarget target
+    ) {
+        this(model, controller, new CanvasRenderAdapter(target, controller, panelLayout.contentBounds()),
+            panelLayout.chrome(), panelLayout, null);
+    }
+
+    private MiteCanvasScreen(
+        CanvasModel model,
+        PanelInteractionController controller,
+        CanvasRenderAdapter renderer,
+        CanvasModel chrome,
+        QuestListPanelLayout panelLayout,
+        QuestListQueryState queryState
+    ) {
+        super(model, Objects.requireNonNull(controller, "controller"), renderer);
+        this.renderer = renderer;
+        this.chrome = chrome;
+        this.panelLayout = panelLayout;
         this.queryState = queryState;
     }
 
     /** Returns the target owned by this screen for package-local wiring assertions. */
     CanvasDrawTarget target() {
-        return target;
+        return renderer.target();
     }
 
     /** Returns the current search session, or {@code null} when this screen takes no text input. */
@@ -147,23 +170,12 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         super.keyTyped(character, keyCode);
     }
 
-    /**
-     * Paints the panel background and border into the panel rectangle the opener handed in, then
-     * hands the frame to the superclass, whose renderer draws the projection on top of it. The
-     * rectangle is used instead of the controller's clip on purpose: that clip is the whole screen,
-     * so painting against it would darken the entire frame and put the border on the screen edges.
-     * The chrome is issued directly to this screen's target rather than through the renderer, so the
-     * renderer's selection and clipping contract stays untouched. A screen built without a panel
-     * rectangle paints no chrome and only delegates.
-     */
+    /** Paints the fixed panel before the superclass draws the clipped, scrollable list. */
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
-        if (panelBounds != null) {
-            for (CanvasRectCommand command : CanvasPanelChrome.frame(panelBounds)) {
-                CanvasRect rectangle = command.rectangle();
-                target.fillRectangle(
-                    rectangle.x(), rectangle.y(), rectangle.width(), rectangle.height(), command.color());
-            }
+        renderer.draw(chrome);
+        if (panelLayout != null) {
+            renderer.draw(panelLayout.title(), panelLayout.titleBounds());
         }
         super.drawScreen(mouseX, mouseY, partialTicks);
     }
@@ -192,14 +204,5 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         if (wheel != 0) {
             handleScroll(wheel > 0 ? -CONTENT_UNITS_PER_WHEEL_NOTCH : CONTENT_UNITS_PER_WHEEL_NOTCH);
         }
-    }
-
-    private static CanvasRenderAdapter renderer(
-        CanvasDrawTarget target,
-        PanelInteractionController controller
-    ) {
-        return new CanvasRenderAdapter(
-            Objects.requireNonNull(target, "target"),
-            Objects.requireNonNull(controller, "controller"));
     }
 }

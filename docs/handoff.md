@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+GUI 主题与面板骨架从干净副本的 **4215 / 0 / 0 / 0** 增至 **4235 / 0 / 0 / 0**。`./gradlew --offline test --rerun-tasks --console=plain` 的全量结果来自 429 份 JUnit XML。资源接线、像素断言和三次反转见 §12.146。
+
 `loot_sync` 从干净副本 `0f2f7cb` 的 **4183 / 0 / 0 / 0** 增至 **4201 / 0 / 0 / 0**。全量离线重跑汇总 424 份 JUnit XML。接线、联机与变异证据见 §12.144。观察站切片从干净的 `0f2f7cb` 的 **4183 / 0 / 0 / 0** 增至 **4197 / 0 / 0 / 0**，离线全量重跑共 424 份 JUnit XML。接线、专服重载和三轮变异见 §12.145。
 
 `score_sync` 与 `task_checkbox` 接线批次从干净副本的 **4160 / 0 / 0 / 0** 增至 **4183 / 0 / 0 / 0**，共 421 份 JUnit XML。协议、存档和反转证据见 §12.143。
@@ -4049,3 +4051,29 @@ Linux aarch64 / Java 17 隔离专服通过原版放置和 `onPlayerRightClickChe
 恢复后执行 `./gradlew --offline clean test --rerun-tasks --console=plain`，424 份 XML 汇总 **4197 / 0 / 0 / 0**，较干净基线新增 14 项。四元组顺序为 tests / failures / errors / skipped。
 
 待补图形客户端联机及单人验收。上游的队伍共享、流体读取和生存合成配方留到后续切片。Claude 烟测两次为 `403 Insufficient account balance`，两个配置的 Gemini 路由为 `404 model_not_found`，Antigravity CLI 为 `403 PERMISSION_DENIED`，Qwen 补审未产生报告。指定的异源审核待补。
+
+### 12.146 阶段 5 第 1 片主题资源与面板骨架
+
+打开任务书时，`QuestListScreenOpener.openQuestList()` 读取 `default`，需要指定主题的调用方传入 `openQuestList(themeId)`。`ThemeRegistry` 通过客户端当前资源管理器读取 `assets/betterquesting/themes/<id>.json`。主题 ID 接受小写字母、数字、下划线和连字符。颜色用 `#AARRGGBB`，布局尺寸用缩放后的 GUI 单位。可选的 `nineSliceTexture` 接受 `域:路径.png`，省略域时使用 `betterquesting`。主题缺失或损坏时发一行 WARN 并读取资源中的 `default`，该资源也不可用时使用 `BQTheme.DEFAULT`。
+
+`QuestListPanelLayout` 复用居中面板的外部尺寸，按边框和内边距排出固定标题、三个装饰性页签和列表视口。列表使用原有滚动投影，绘制裁剪取列表视口与当前屏幕的交集。面板放不下列表时仍绘制外框。`CanvasNineSliceCommand` 在 MITE 目标通过 `TextureManager` 绑定纹理并用 `Tessellator` 绘制九块。纹理的每个轴须比两倍边框宽度多至少一像素。无可用贴图时用不重叠的四段纯色边框填充。**贴图待补**。
+
+平台接线用 Loom 重映射中间 jar 的 `javap -p -s -c` 核对了 `Minecraft.getResourceManager`、`ResourceManager.getResource`、`Resource.getInputStream`、`ResourceLocation(String,String,boolean)`、`TextureManager.loadTexture/bindTexture` 和 `Tessellator.addVertexWithUV`。资源定位显式传 `verify=false`，由资源管理器处理读取失败。Gson 2.2.2 的 `JsonReader` 流式 API 也已核对。
+
+无头测试用 JDK ZIP 适配器把主题资源交给 MITE 的 `FallbackResourceManager`，沿主题打开路径绘制到软件 ARGB 缓冲。默认主题四角为 `FF3C3C3C`，标题色覆盖 `x=42, y∈[19,35)`，内容背景边界为 `[19,93) × [57,77)`。自定义主题四角为 `FF6350AE`，标题占 `y∈[18,42)`，内容区为 `[18,94) × [58,78)`，且 `(42,20)` 的颜色随主题改变。`(92,63)` 的列表字迹为白色，`(93,63)` 保持面板底色，锁定列表裁剪右边界。文字在栅格器中以每个码点一个像素表示，客户端 GL 纹理分支待真机验收。
+
+```sh
+./gradlew --offline test --rerun-tasks --console=plain --tests '*QuestListPanelRasterTest'
+./gradlew --offline test --rerun-tasks --console=plain --tests '*ThemeRegistryTest.missingThemeLoadsPackDefaultAndWarnsOnce'
+./gradlew --offline test --rerun-tasks --console=plain --tests '*QuestListPanelRasterTest.listInkIsClippedToTheContentViewport'
+```
+
+| 临时变异 | XML 四元组 | 失败用例与断言 |
+|---|---|---|
+| 纯色回退边框固定为 1 | 7 / 2 / 0 / 0 | `customThemePaintsThickerBorderAndReflowsContent` 的 `(42,14)` 期望 `FF6350AE`，实得 `FF201A34`。`clippedFallbackDoesNotMoveTheBorderToTheClipEdge` 的 `(7,5)` 期望 `802468AC`，实得 `00000000` |
+| 读取失败后抛异常 | 1 / 1 / 0 / 0 | `missingThemeLoadsPackDefaultAndWarnsOnce` 的 `assertDoesNotThrow` 收到 `IllegalStateException` |
+| 列表只按整屏裁剪 | 1 / 1 / 0 / 0 | `listInkIsClippedToTheContentViewport` 的 `(93,63)` 期望 `E0101010`，实得 `FFFFFFFF` |
+
+三次变异均在核对源码与 XML 后恢复。Qwen `qwen3.8-flash` 补审给出 `Approve with Comments`。复核确认纹理轴长度为 0 已被 UV 边界拒绝，并补充对应断言。窄边框按可用空间分摊，失败纹理记录随单个绘制目标销毁。Claude 两次烟测均返回 `403 Insufficient account balance`，两个 Gemini 路由报告模型不存在，Antigravity 返回 `403 PERMISSION_DENIED`。指定的 Claude/Gemini 审核待补。
+
+恢复后运行 `./gradlew --offline test --rerun-tasks --console=plain`。429 份 XML 汇总 **4235 / 0 / 0 / 0**，其中主题注册 13 项、无头面板 7 项。四元组顺序为 tests / failures / errors / skipped。
