@@ -14,7 +14,7 @@
 
 ## 当前真实基线
 
-`fix/name-sync-mutation` 本批次的实测基线见 §12.134。
+`feat/claim-wiring` 的实测基线与待验证项见 §12.135。`fix/name-sync-mutation` 的基线见 §12.134。
 
 本节数字由 2026-12-02 在 **Linux aarch64 载体**（`carrier`，仓库已从 Mac 迁到 `~/code/BetterQuesting-MITE`）实测，每条都给了复现命令。**接手后第一件事是重跑这些命令核对**，不要假设它们仍然成立。
 
@@ -3754,3 +3754,39 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 | 生产回包交付改为 `NameCache.INSTANCE.reset()` | `theProductionConfigurationNeverWritesTheSharedCache` | 期望 `LocalOwner`，实得缺失时回退的 UUID 字符串 |
 
 从干净工作树运行 `./gradlew --offline clean test --rerun-tasks --console=plain` 得到 **4038 / 0 / 0 / 0**（400 类）。每个变异与恢复各跑一次 `./gradlew --offline test --rerun-tasks --console=plain`。四个变异的 XML 四元组均为 **4038 / 1 / 0 / 0**，逐个恢复后均为 **4038 / 0 / 0 / 0**。
+
+### 12.135 奖励领取通道与持久去重
+
+独立的 `betterquesting:claim` 通过 RIC 双向注册，沿用 `RewardClaimCodec` 的 27 字节请求与 24 字节回包。客户端入口是 `RewardClaimClientWiring.sendRequest`，可通过 reader 回调消费结果。服务端要求登录同步已经握手并使用当前连接玩家的服务端身份。任务库和进度生命周期必须已为当前世界启用，缺失时拒绝领取。策略只允许身份与发奖目标一致，Ghost 和死亡状态拒绝领取。任务与发奖条件从服务端的 `QuestDatabase` 查询。普通 mutation 通道继续使用 `DENY_ALL`。
+
+先在当前世界原子创建 `QuestClaims/<playerId>/<questId>.claim`，再标记进度和发奖。标记以玩家与任务为键，独立于当前只支持 completion-only 的进度存档。近期重复请求可从限流窗口内的已结算结果返回 `ALREADY_CLAIMED`，重启时从持久标记判断。已有存档的 `claimed` 也可阻止重复发放。标记录盘后遇到部分发奖失败或进程中断，重复请求会返回 `ALREADY_CLAIMED`。因此中断时可能少发，已经发出的部分不会随重试再次发放。清理普通任务进度不会清理同一玩家与任务的持久标记。
+
+发奖目标使用 MITE 的背包入库或掉落、原始经验值、玩家或命令方块权限、计分板和任务完成接口。物品支持 MITE 数值 ID（`mite:<id>`）与可唯一映射到 MITE 名称的 `minecraft:` ID。选择奖励要求服务端已记录有效选项，当前协议入口只接受 `NO_CHOICE`。未选的选择奖励及奖励占位符会在落盘前拒绝整单。
+
+| 证据 | 实测 |
+|---|---|
+| 单测与接线测试 | Linux aarch64 上从 `ae6579a` 读到 **4038 / 0 / 0 / 0**，本批最终源码为 **4049 / 0 / 0 / 0**（402 套件）。使用 `./gradlew clean test --rerun-tasks --console=plain` 与 Gradle JUnit XML。 |
+| 专服进程启动 | Linux 专服在 `[19:46:49]` 日志注册 `betterquesting:claim`，在 `[19:46:57]` 到达 `Done (5.369s)!`。Mac 待验证。 |
+| 请求被处理 | Linux 专服探针用真实 MITE `ServerPlayer` 调用 `NetServerHandler.handleCustomPayload`，经 RIC reader 到生产 handler。网络出口用内存队列捕获。握手前丢弃，握手后两次请求回 `[CLAIMED, ALREADY_CLAIMED]`，经验增加 7，钻石增加 2 并合并到一个堆叠。重启探针读取持久标记，两次均回 `ALREADY_CLAIMED`，经验与钻石增量均为 0。Mac 待验证。 |
+
+启动行与服务端实际处理行分开取证。可用临时探针构造玩家和连接，调用真实登录事件发送 `CLIENT_HELLO`，再从服务端线程通过 `NetServerHandler.handleCustomPayload` 投递两份 codec 生成的同一领取帧。探针核对回包、玩家奖励数量与世界目录的持久标记。
+
+**变异验证。** 每次只改表中一项，用 `./gradlew --offline test --rerun-tasks --console=plain --tests '*<类名>.<用例>'` 运行对应用例，从 XML 确认断言失败，再按字节恢复源文件。除客户端 reader 行外均为 `RewardClaimServerWiringTest`。
+
+| 临时变异 | 失败用例 | 期望与实得 |
+|---|---|---|
+| 放宽身份相等检查 | `targetMustMatchTheSenderEvenWhenTheSenderCanClaim` | `REJECTED` → `CLAIMED` |
+| 跳过对已有持久标记的处理 | `reservationSurvivesReloadWithoutSavingTaskProgress` | `ALREADY_CLAIMED` → `CLAIMED` |
+| 跳过发奖前的持久提交 | `registeredReaderPaysTheSenderOnceAndPersistsBeforeGrantingXp` | 发奖时持久标记断言失败，缺少首个 `CLAIMED` 回包 |
+| 让窗口内的重放结果提前过期 | `reservationSurvivesReloadWithoutSavingTaskProgress` | `ALREADY_CLAIMED` → `REJECTED` |
+| 从持久路径去掉玩家维度 | `completionAndReplayAreScopedToTheSenderAndQuest` | 独立玩家应获 `CLAIMED`，实得 `ALREADY_CLAIMED` |
+| 反转可领性门槛 | `completionAndReplayAreScopedToTheSenderAndQuest` | `NOT_CLAIMABLE` → `REJECTED` |
+| 把库或任务缺失当作进度未满足 | `missingDatabaseOrQuestAndUnsupportedChoiceFailClosed` | `REJECTED` → `NOT_CLAIMABLE` |
+| 忽略持久标记写失败 | `persistenceFailureLeavesCompletionUnchangedAndAllowsALaterRetry` | `REJECTED` → `CLAIMED` |
+| 删除服务端 reader 注册 | `productionReaderIsRegisteredUnderTheClaimChannel` | reader 为 `null` |
+| 删除客户端 reader 注册 | `RewardClaimClientWiringTest.senderAndRegisteredReaderUseTheClaimChannelAndValidateDirection` | reader 为 `null` |
+| 只读定长前缀，忽略尾随字节 | `registeredReaderPaysTheSenderOnceAndPersistsBeforeGrantingXp` | 期望两份结果，实得三份 |
+| 把部分失败报告为成功 | `partialPayoutCannotReissueTheSuccessfulReward` | `PARTIAL_FAILURE` → `CLAIMED` |
+| 放行未就绪奖励 | `unresolvedRewardDoesNotReserveTheClaimOrIssueTheOtherRewards` | `NOT_CLAIMABLE` → `PARTIAL_FAILURE` |
+
+**待完成。** Mac 的分块传输已达到两端 SHA-256 一致，解包时报连接中断，随后隧道 6001 持续返回 `Connection refused`。Mac 全量测试、启动和请求处理日志待隧道恢复后分别取证。Claude 烟测返回 `403 Insufficient account balance`，异源审核尚未执行。原工作树的 `.git` 为只读，执行授权申请被拒绝。代码与本节保存在基于 `ae6579a` 的独立 `feat/claim-wiring` 分支。
