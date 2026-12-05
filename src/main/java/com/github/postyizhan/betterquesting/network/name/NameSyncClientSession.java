@@ -127,11 +127,11 @@ public final class NameSyncClientSession {
         if (fragment == null) {
             return Outcome.REJECTED;
         }
-        long now = nanoClock.getAsLong();
         if (completed || expired) {
-            // 已完成/已关闭：直接拒绝，不读时钟、不把 completed 会话标成过期
+            // 已完成/已关闭：在读时钟前直接拒绝；时钟即使不可用也不影响状态查询
             return Outcome.REJECTED;
         }
+        long now = nanoClock.getAsLong();
         if (elapsedAtLeast(now)) {
             expire();
             return Outcome.REJECTED;

@@ -368,21 +368,54 @@ class NameSyncLinkTest {
     }
 
     /** 8g. 已收一片后恰好到达截止时间：expireIdle 自己判过期并返回 0，不按空闲超时清理。 */
-     @Test
-     void expireIdleAtTheDeadlineClosesInsteadOfReportingAnIdleTransfer() {
-         long[] clock = {1_000L};
-         NameSyncClientSession expiring =
-             new NameSyncClientSession(clientCache, () -> clock[0], 100L);
-         List<Packet> packets = fragmentingReply();
-         QuestingFragment first =
-             NameSyncTransportPackets.extractFragment(packets.get(0)).orElseThrow();
-         assertEquals(NameSyncClientSession.Outcome.PENDING, expiring.accept(first));
+    @Test
+    void expireIdleAtTheDeadlineClosesInsteadOfReportingAnIdleTransfer() {
+        long[] clock = {1_000L};
+        // 用默认 60s 截止：若删掉 expireIdle 的截止检查，30s 空闲超时会在 60s 时清理这条传输并返回 1
+        NameSyncClientSession expiring = new NameSyncClientSession(clientCache, () -> clock[0]);
+        List<Packet> packets = fragmentingReply();
+        QuestingFragment first =
+            NameSyncTransportPackets.extractFragment(packets.get(0)).orElseThrow();
+        assertEquals(NameSyncClientSession.Outcome.PENDING, expiring.accept(first));
 
-         clock[0] += 100L;
-         assertEquals(0, expiring.expireIdle(), "到达截止时间应关闭而非报告空闲传输");
-         assertTrue(expiring.isExpired());
-         assertEquals(0, clientCache.size());
-     }
+        clock[0] += NameSyncClientSession.REQUEST_TIMEOUT_NANOS;
+        assertEquals(0, expiring.expireIdle(), "到达截止时间应关闭而非报告空闲传输");
+        assertTrue(expiring.isExpired());
+        assertEquals(0, clientCache.size());
+    }
+
+    /** 8h. 已完成/已关闭的会话不再取时钟：状态检查必须先于时钟读取。 */
+    @Test
+    void finishedSessionDoesNotReadTheClockOnLateFragments() {
+        long[] clock = {1_000L};
+        int[] clockCalls = {0};
+        NameSyncClientSession session = new NameSyncClientSession(clientCache, () -> {
+            clockCalls[0]++;
+            return clock[0];
+        });
+        List<Packet> packets = fragmentingReply();
+        QuestingFragment first =
+            NameSyncTransportPackets.extractFragment(packets.get(0)).orElseThrow();
+        for (Packet packet : packets) {
+            session.accept(NameSyncTransportPackets.extractFragment(packet).orElseThrow());
+        }
+        assertTrue(session.isCompleted());
+        int callsAfterApply = clockCalls[0];
+
+        clock[0] += NameSyncClientSession.REQUEST_TIMEOUT_NANOS;
+        assertEquals(NameSyncClientSession.Outcome.REJECTED, session.accept(first));
+        assertEquals(callsAfterApply, clockCalls[0], "已完成会话收到分片时不得读取时钟");
+        assertFalse(session.isExpired(), "已完成会话不能被标成过期");
+
+        NameSyncClientSession expired =
+            new NameSyncClientSession(clientCache, () -> clock[0], 100L);
+        clock[0] += 100L;
+        assertEquals(NameSyncClientSession.Outcome.REJECTED, expired.accept(first));
+        int callsAfterExpiry = clockCalls[0];
+        assertEquals(NameSyncClientSession.Outcome.REJECTED, expired.accept(first));
+        assertEquals(callsAfterExpiry, clockCalls[0], "已过期会话收到分片时不得再读取时钟");
+        assertTrue(expired.isExpired());
+    }
 
      /** 9. 多片回包的时钟倒退：已收前两片后回拨时钟，末片被 assembler 判为时间倒退而拒绝；
      *    恢复时钟后重送末片可以完成。证明会话把相对时钟交给 assembler，且倒退不会污染状态。
