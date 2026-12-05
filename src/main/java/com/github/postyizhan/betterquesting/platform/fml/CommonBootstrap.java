@@ -69,6 +69,7 @@ public final class CommonBootstrap {
         QuestSyncServerWiring.registerReader();
         NameSyncServerWiring.registerReader();
         MutationServerWiring.registerReader();
+        RewardClaimServerWiring.registerReader();
         StandardTaskFactories.register();
         StandardRewardFactories.register();
         Handlers.PlayerEvent.register(new IPlayerEventListener() {
@@ -92,6 +93,7 @@ public final class CommonBootstrap {
                 loadQuestSettings(server);
                 loadQuestDatabases(server);
                 loadQuestProgress(server);
+                RewardClaimServerWiring.resetAttempts();
                 loadParties(server);
                 loadNameCache(server);
                 loadLifeDatabase(server);
@@ -207,6 +209,14 @@ public final class CommonBootstrap {
     static boolean questDatabaseActiveForSync(Object server) {
         return questDatabaseActive(
             server, questDatabaseServer, questDatabaseFailedServer, questDatabaseLifecycle);
+    }
+
+    static QuestProgressLifecycle questProgressForClaim(Object server) {
+        QuestProgressLifecycle progress = questProgressLifecycle;
+        return questDatabaseActiveForSync(server) && server == questProgressServer
+            && !questProgressWritesBlocked && !questDatabaseStopPending && progress != null
+            && progress.state() == QuestProgressLifecycle.State.WRITABLE
+            ? progress : null;
     }
 
     static boolean questDatabaseActive(

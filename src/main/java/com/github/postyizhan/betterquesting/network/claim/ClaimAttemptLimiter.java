@@ -78,7 +78,7 @@ public final class ClaimAttemptLimiter {
                 return false;
             }
             state.allowedCount++;
-            state.questTicks.put(questId, tick);
+            state.quests.put(questId, new Attempt(tick, false));
             state.lastAllowedTick = tick;
             return true;
         }
@@ -87,6 +87,25 @@ public final class ClaimAttemptLimiter {
     public int trackedPlayers() {
         synchronized (lock) {
             return players.size();
+        }
+    }
+
+    /** Keeps a settled reply for immediate repeats without reopening the claim store. */
+    void rememberSettled(UUID playerId, UUID questId) {
+        synchronized (lock) {
+            PlayerAttempts state = players.get(playerId);
+            if (state != null) {
+                state.quests.computeIfPresent(questId, (id, attempt) -> new Attempt(attempt.tick(), true));
+            }
+        }
+    }
+
+    boolean wasSettled(UUID playerId, UUID questId, long tick) {
+        synchronized (lock) {
+            PlayerAttempts state = players.get(playerId);
+            Attempt attempt = state == null ? null : state.quests.get(questId);
+            return attempt != null && attempt.settled() && tick >= attempt.tick()
+                && tick - attempt.tick() < windowTicks;
         }
     }
 
@@ -104,17 +123,19 @@ public final class ClaimAttemptLimiter {
     }
 
     private static final class PlayerAttempts {
-        private final Map<UUID, Long> questTicks = new HashMap<UUID, Long>();
+        private final Map<UUID, Attempt> quests = new HashMap<>();
         private long lastAllowedTick;
         private int allowedCount;
 
         private boolean isDuplicate(UUID questId, long tick, int windowTicks) {
-            Long allowedAt = questTicks.get(questId);
-            if (allowedAt == null) {
+            Attempt attempt = quests.get(questId);
+            if (attempt == null) {
                 return false;
             }
-            long elapsed = tick - allowedAt;
+            long elapsed = tick - attempt.tick();
             return elapsed < windowTicks;
         }
     }
+
+    private record Attempt(long tick, boolean settled) {}
 }

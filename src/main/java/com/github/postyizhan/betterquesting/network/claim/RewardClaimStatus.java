@@ -12,8 +12,10 @@ import java.util.Optional;
  */
 public enum RewardClaimStatus {
     CLAIMED,
+    /** Progress or a durable reservation shows that payout has already been attempted. */
     ALREADY_CLAIMED,
     NOT_CLAIMABLE,
+    /** At least one reward failed. On the durable server path the reservation remains in force. */
     PARTIAL_FAILURE,
     REJECTED;
 

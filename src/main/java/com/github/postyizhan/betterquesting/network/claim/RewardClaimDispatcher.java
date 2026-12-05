@@ -1,7 +1,12 @@
 package com.github.postyizhan.betterquesting.network.claim;
 
+import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.api.placeholders.rewards.RewardPlaceholder;
 import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
+import com.github.postyizhan.betterquesting.standard.rewards.RewardChoice;
+import com.github.postyizhan.betterquesting.storage.QuestClaimPersistence;
+import java.io.IOException;
 import java.util.UUID;
 
 /**
@@ -14,9 +19,8 @@ import java.util.UUID;
  * the only place those appear. Nothing here is thread-safe by itself; the caller runs on the
  * server main thread.</p>
  *
- * <p>{@code playerId} must be the server-resolved identity of the sending player, never a value
- * taken from the request. {@link RewardClaimRequest#choiceIndex()} is not consulted: this port has
- * no {@code RewardChoice} branch yet (see {@link QuestInstance#claimRewards(UUID, RewardClaimTarget)}).</p>
+ * <p>{@code playerId} comes from the authenticated connection. The durable service refuses
+ * a choice index until the protocol can associate it with a specific reward.</p>
  *
  * <p>The gates run in this order and the first one that applies decides the result:</p>
  * <table border="1">
@@ -63,12 +67,9 @@ import java.util.UUID;
  * {@link QuestLookup} by signature; errors ({@code Error} subclasses) are not caught, because
  * they mean the JVM is in an unusable state.</p>
  *
- * <p>Gates 5 to 7 run against {@link QuestInstance} directly and are not wrapped in a
- * try/catch: an exception from a reward or from the quest is a bug, not untrusted data, and must
- * surface rather than be reported as a protocol-level rejection. On a
- * {@link RewardClaimStatus#PARTIAL_FAILURE} the rewards that succeeded before the failing one
- * have already been handed out and are not rolled back (see the risk note on
- * {@link QuestInstance#claimRewards(UUID, RewardClaimTarget)}).</p>
+ * <p>The durable path also checks the claim store before deciding whether the quest is
+ * claimable. It reserves each admitted claim before payout, including attempts that end in
+ * {@link RewardClaimStatus#PARTIAL_FAILURE}. Reward exceptions reach the caller.</p>
  */
 public final class RewardClaimDispatcher {
     /**
@@ -105,6 +106,11 @@ public final class RewardClaimDispatcher {
      */
     public static RewardClaimResult dispatch(RewardClaimRequest request, UUID playerId,
                                               QuestLookup lookup, RewardClaimTarget target) {
+        return dispatch(request, playerId, lookup, target, true, null);
+    }
+
+    static RewardClaimResult dispatch(RewardClaimRequest request, UUID playerId, QuestLookup lookup,
+                                      RewardClaimTarget target, boolean admitted, QuestClaimPersistence claims) {
         if (request == null) {
             return new RewardClaimResult(NO_QUEST_UUID, RewardClaimStatus.REJECTED);
         }
@@ -122,13 +128,57 @@ public final class RewardClaimDispatcher {
         if (quest == null) {
             return new RewardClaimResult(questId, RewardClaimStatus.REJECTED);
         }
+        if (!admitted) {
+            var ownProgress = quest.getCompletionInfo(playerId);
+            return new RewardClaimResult(questId, ownProgress != null && ownProgress.getBoolean("claimed")
+                ? RewardClaimStatus.ALREADY_CLAIMED : RewardClaimStatus.REJECTED);
+        }
         if (quest.hasClaimed(playerId)) {
             return new RewardClaimResult(questId, RewardClaimStatus.ALREADY_CLAIMED);
+        }
+        if (claims != null) {
+            try {
+                if (claims.exists(playerId, questId)) {
+                    return new RewardClaimResult(questId, RewardClaimStatus.ALREADY_CLAIMED);
+                }
+            } catch (IOException failure) {
+                logStorageFailure(playerId, questId, failure);
+                return new RewardClaimResult(questId, RewardClaimStatus.REJECTED);
+            }
         }
         if (!quest.canClaimAll(playerId)) {
             return new RewardClaimResult(questId, RewardClaimStatus.NOT_CLAIMABLE);
         }
+        if (claims != null) {
+            boolean unavailableReward = quest.getRewards().getEntries().stream().anyMatch(entry ->
+                entry.getValue() instanceof RewardPlaceholder
+                    || entry.getValue() instanceof RewardChoice choice
+                    && (choice.choices.isEmpty() || !choice.isSelectionClaimable(playerId)));
+            if (unavailableReward) return new RewardClaimResult(questId, RewardClaimStatus.NOT_CLAIMABLE);
+            RewardClaimStatus status = switch (quest.claimRewardsOnce(playerId, target,
+                () -> recordClaim(claims, playerId, questId))) {
+                case CLAIMED -> RewardClaimStatus.CLAIMED;
+                case REFUSED -> RewardClaimStatus.REJECTED;
+                case PARTIAL_FAILURE -> RewardClaimStatus.PARTIAL_FAILURE;
+            };
+            return new RewardClaimResult(questId, status);
+        }
         return new RewardClaimResult(questId,
                 quest.claimRewards(playerId, target) ? RewardClaimStatus.CLAIMED : RewardClaimStatus.PARTIAL_FAILURE);
+    }
+
+    private static boolean recordClaim(QuestClaimPersistence claims, UUID playerId, UUID questId) {
+        try {
+            claims.record(playerId, questId);
+            return true;
+        } catch (IOException failure) {
+            logStorageFailure(playerId, questId, failure);
+            return false;
+        }
+    }
+
+    private static void logStorageFailure(UUID playerId, UUID questId, IOException failure) {
+        BetterQuestingMod.LOGGER.warn("BetterQuesting could not access claim player={} quest={}",
+            playerId, questId, failure);
     }
 }

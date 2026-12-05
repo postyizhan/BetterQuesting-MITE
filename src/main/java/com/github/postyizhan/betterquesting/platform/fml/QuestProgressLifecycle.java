@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.platform.fml;
 import com.github.postyizhan.betterquesting.platform.api.DirtyPlayerSink;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.storage.QuestClaimPersistence;
 import com.github.postyizhan.betterquesting.storage.QuestProgressPersistence;
 import java.io.IOException;
 import java.util.Collection;
@@ -23,6 +24,7 @@ public final class QuestProgressLifecycle implements DirtyPlayerSink {
     private final WorldStorage storage;
     private final QuestDatabase quests;
     private final QuestProgressPersistence persistence;
+    private final QuestClaimPersistence claims;
     private final Set<UUID> dirtyPlayers = new LinkedHashSet<>();
     private final Map<UUID, NBTTagCompound> stopRetrySnapshots = new LinkedHashMap<>();
     private boolean retryOnWorldSave;
@@ -34,6 +36,7 @@ public final class QuestProgressLifecycle implements DirtyPlayerSink {
         this.storage = Objects.requireNonNull(storage, "storage");
         this.quests = Objects.requireNonNull(quests, "quests");
         this.persistence = new QuestProgressPersistence(quests, storage);
+        this.claims = new QuestClaimPersistence(storage);
         quests.setDirtyPlayerSink(this);
     }
 
@@ -70,6 +73,10 @@ public final class QuestProgressLifecycle implements DirtyPlayerSink {
 
     public synchronized Set<UUID> dirtyPlayersSnapshot() {
         return Set.copyOf(dirtyPlayers);
+    }
+
+    QuestClaimPersistence claimPersistence() {
+        return claims;
     }
 
     public void onWorldSave() throws IOException {

@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.network.claim;
 
 import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
+import com.github.postyizhan.betterquesting.storage.QuestClaimPersistence;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -40,10 +41,9 @@ import java.util.function.LongSupplier;
  *           result</td></tr>
  * </table>
  *
- * <p>Step 3 is the only observable signal of rate limiting: a throttled client receives a
- * {@code REJECTED} result that is indistinguishable on the wire from a {@code REJECTED} handed
- * out by the dispatcher for an unknown quest. Because the limiter refuses a negative tick, a
- * clock that returns a value below zero also leads to {@code REJECTED} here.</p>
+ * <p>The durable server path validates the sender against the payout target before admission.
+ * Settled replies are remembered for the limiter's window. A throttled request can receive
+ * {@code ALREADY_CLAIMED} from a settled reply or its own in-memory progress.</p>
  *
  * <p>An attempt that is admitted by the limiter but then refused by the dispatcher still counts
  * against the player's budget: step 3 runs before step 4, so the count is kept even when nothing
@@ -65,6 +65,8 @@ public final class RewardClaimService {
     private final RewardClaimDispatcher.QuestLookup lookup;
     private final RewardClaimTarget target;
     private final LongSupplier clock;
+    private final QuestClaimPersistence claims;
+    private final boolean durable;
 
     /**
      * @param limiter admission control keyed by player, quest and tick
@@ -76,10 +78,27 @@ public final class RewardClaimService {
      */
     public RewardClaimService(ClaimAttemptLimiter limiter, RewardClaimDispatcher.QuestLookup lookup,
                               RewardClaimTarget target, LongSupplier clock) {
+        this(limiter, lookup, target, clock, null, false);
+    }
+
+    /**
+     * Enables the self-only policy and durable reservation. A null store means the world is
+     * unavailable for claims.
+     */
+    public RewardClaimService(ClaimAttemptLimiter limiter, RewardClaimDispatcher.QuestLookup lookup,
+                              RewardClaimTarget target, LongSupplier clock, QuestClaimPersistence claims) {
+        this(limiter, lookup, target, clock, claims, true);
+    }
+
+    private RewardClaimService(ClaimAttemptLimiter limiter, RewardClaimDispatcher.QuestLookup lookup,
+                               RewardClaimTarget target, LongSupplier clock,
+                               QuestClaimPersistence claims, boolean durable) {
         this.limiter = Objects.requireNonNull(limiter, "limiter");
         this.lookup = Objects.requireNonNull(lookup, "lookup");
         this.target = Objects.requireNonNull(target, "target");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.claims = claims;
+        this.durable = durable;
     }
 
     /**
@@ -99,11 +118,26 @@ public final class RewardClaimService {
             return Optional.empty();
         }
         RewardClaimRequest request = decoded.get();
-        long tick = clock.getAsLong();
-        if (!limiter.allow(playerId, request.questId(), tick)) {
+        if (durable && (claims == null || !RewardClaimPermissionPolicy.allows(playerId, target.playerId())
+                || request.choiceIndex() != RewardClaimRequest.NO_CHOICE)) {
             return encode(new RewardClaimResult(request.questId(), RewardClaimStatus.REJECTED));
         }
-        return encode(RewardClaimDispatcher.dispatch(request, playerId, lookup, target));
+        long tick = clock.getAsLong();
+        boolean admitted = limiter.allow(playerId, request.questId(), tick);
+        if (!admitted && !durable) {
+            return encode(new RewardClaimResult(request.questId(), RewardClaimStatus.REJECTED));
+        }
+        if (!admitted && limiter.wasSettled(playerId, request.questId(), tick)) {
+            return encode(new RewardClaimResult(request.questId(), RewardClaimStatus.ALREADY_CLAIMED));
+        }
+        RewardClaimResult result = RewardClaimDispatcher.dispatch(request, playerId, lookup, target, admitted, claims);
+        if (admitted && durable && switch (result.status()) {
+            case CLAIMED, ALREADY_CLAIMED, PARTIAL_FAILURE -> true;
+            default -> false;
+        }) {
+            limiter.rememberSettled(playerId, request.questId());
+        }
+        return encode(result);
     }
 
     private static Optional<byte[]> encode(RewardClaimResult result) {

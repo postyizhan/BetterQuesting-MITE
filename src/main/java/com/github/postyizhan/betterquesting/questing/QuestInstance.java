@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
@@ -520,15 +521,33 @@ public class QuestInstance implements IQuest {
         if (playerId == null || target == null) return false;
         if (!canClaimAll(playerId)) return false;
 
+        if (!grantRewards(playerId, target)) return false;
+        setClaimed(playerId, target.nowMillis());
+        return true;
+    }
+
+    public enum ClaimAttempt { CLAIMED, REFUSED, PARTIAL_FAILURE }
+
+    /**
+     * Claims once on the server thread. Commit the durable marker before changing progress or
+     * issuing rewards. An interrupted payout is reserved across restart.
+     */
+    public ClaimAttempt claimRewardsOnce(UUID playerId, RewardClaimTarget target, BooleanSupplier recordClaim) {
+        if (playerId == null || target == null || recordClaim == null || !canClaimAll(playerId)
+            || !recordClaim.getAsBoolean()) {
+            return ClaimAttempt.REFUSED;
+        }
+        setClaimed(playerId, target.nowMillis());
+        return grantRewards(playerId, target) ? ClaimAttempt.CLAIMED : ClaimAttempt.PARTIAL_FAILURE;
+    }
+
+    private boolean grantRewards(UUID playerId, RewardClaimTarget target) {
         boolean allClaimed = true;
         for (DBEntry<IReward> entry : rewards.getEntries()) {
             IReward reward = entry.getValue();
             if (reward != null && !reward.claim(playerId, target)) allClaimed = false;
         }
-
-        if (!allClaimed) return false;
-        setClaimed(playerId, target.nowMillis());
-        return true;
+        return allClaimed;
     }
 
     /**
