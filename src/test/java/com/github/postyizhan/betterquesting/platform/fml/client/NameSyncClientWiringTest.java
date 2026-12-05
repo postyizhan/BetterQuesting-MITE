@@ -19,18 +19,31 @@ import com.github.postyizhan.betterquesting.network.name.NameSyncPayloadCodec;
 import com.github.postyizhan.betterquesting.network.name.NameSyncRequest;
 import com.github.postyizhan.betterquesting.network.name.NameSyncResponder;
 import com.github.postyizhan.betterquesting.network.name.NameSyncTransportPackets;
+import com.github.postyizhan.betterquesting.platform.fml.mixin.client.NetClientHandlerLoginSyncMixin;
 import com.github.postyizhan.betterquesting.storage.NameCache;
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import moddedmite.rustedironcore.network.Packet;
+import moddedmite.rustedironcore.network.PacketByteBuf;
+import moddedmite.rustedironcore.network.PacketReader;
+import moddedmite.rustedironcore.network.PacketSupplier;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 
 /**
  * 客户端名称同步接线的单元测试：全部走包级构造器注入，不加载 Minecraft。
@@ -45,6 +58,16 @@ import org.junit.jupiter.api.Test;
  */
 class NameSyncClientWiringTest {
     private static final Object RECIPIENT = new Object();
+    /** 生产 S2C 频道 key（与 {@code NameSyncTransportPackets.S2C_CHANNEL} 一致）。 */
+    private static final String S2C_KEY = "betterquesting:nname";
+    private static final String WIRING_OWNER =
+        "com/github/postyizhan/betterquesting/platform/fml/client/NameSyncClientWiring";
+    private static final String MIXIN_OWNER =
+        "com/github/postyizhan/betterquesting/platform/fml/mixin/client/"
+            + "NetClientHandlerLoginSyncMixin";
+    private static final String INJECT_DESCRIPTOR =
+        "Lorg/spongepowered/asm/mixin/injection/Inject;";
+    private static final String AT_DESCRIPTOR = "Lorg/spongepowered/asm/mixin/injection/At;";
 
     /** 1. 专服登录：恰好发 1 个 C2S 包，解回后是一条不带筛选的全量请求。 */
     @Test
@@ -625,95 +648,106 @@ class NameSyncClientWiringTest {
     /**
      * 16. 源码级锁：mixin 的登录/终止注入点确实调用上面那两个静态入口。
      *
-     * <p>mixin 无法在单测里应用，这条断言固定「真实钩子路径」的上半段：注入点 → 静态入口。
-     * 只检查「文件里出现这串字符」不够——把调用注释掉仍会命中；只统计全文件调用次数也不够
-     * ——把某个注入点的 {@code terminate()} 挪到另一个注入点，总数仍然是 5。所以先剥掉注释
-     * 与字面量（{@link #codeOnly}），再逐个注入点按方法体（{@link #methodBody}）断言。</p>
+     * <p>mixin 无法在单测里应用，但<b>编译产物</b>是可以检查的事实：{@code @Inject} / {@code @At}
+     * 是 CLASS retention，反射看不到，所以这里用 ASM 读编译后的 class 文件。源码里注释掉一行
+     * 注解、把目标改绑到别的方法、或把 {@code at} 从 HEAD 改成 RETURN，都会在字节码里消失或
+     * 变化——不依赖任何文本匹配。</p>
      */
     @Test
-    void theMixinBindsTheLifecycleHooksToTheseEntryPoints() throws IOException {
-        String source = Files.readString(Path.of(
-            "src/main/java/com/github/postyizhan/betterquesting/platform/fml/mixin/client/"
-                + "NetClientHandlerLoginSyncMixin.java"));
-        String code = codeOnly(source);
+    void theMixinInjectsTheLifecycleHooksIntoTheExpectedVanillaMethods() throws IOException {
+        MixinBytecode bytecode = readMixinBytecode();
 
-        assertTrue(methodBody(code, "betterquesting$onLogin(")
-                .contains("NameSyncClientWiring.onLogin();"),
+        Map<String, String[]> expected = new LinkedHashMap<>();
+        expected.put("betterquesting$onLogin",
+            new String[] {"handleLogin(Lnet/minecraft/Packet1Login;)V", "RETURN"});
+        expected.put("betterquesting$onQuit",
+            new String[] {"quitWithPacket(Lnet/minecraft/Packet;)V", "HEAD"});
+        expected.put("betterquesting$onKick",
+            new String[] {"handleKickDisconnect(Lnet/minecraft/Packet255KickDisconnect;)V", "HEAD"});
+        expected.put("betterquesting$onNetworkError",
+            new String[] {"handleErrorMessage(Ljava/lang/String;[Ljava/lang/Object;)V", "HEAD"});
+        expected.put("betterquesting$onDisconnect", new String[] {"disconnect()V", "HEAD"});
+        expected.put("betterquesting$onCleanup", new String[] {"cleanup()V", "HEAD"});
+
+        assertEquals(expected.keySet(), bytecode.injections().keySet(),
+            "编译产物里的 @Inject 注入方法集合必须恰好是这六个");
+        for (Map.Entry<String, String[]> entry : expected.entrySet()) {
+            Map<String, String> annotation = bytecode.injections().get(entry.getKey());
+            assertEquals(entry.getValue()[0], annotation.get("method"),
+                entry.getKey() + " 的注入目标");
+            assertEquals(entry.getValue()[1], annotation.get("at"),
+                entry.getKey() + " 的 @At");
+        }
+
+        // 注入点调了谁：登录入口直连 onLogin()，五个断线注入点都必须自己调 terminate()，
+        // terminate() 再调 onTerminal()。调用关系也取自字节码，不看源码文本。
+        assertTrue(bytecode.calls("betterquesting$onLogin").contains(WIRING_OWNER + ".onLogin()V"),
             "handleLogin 注入点必须调用 onLogin()");
-        for (String injection : List.of(
-            "betterquesting$onQuit(",
-            "betterquesting$onKick(",
-            "betterquesting$onNetworkError(",
-            "betterquesting$onDisconnect(",
-            "betterquesting$onCleanup(")) {
-            assertTrue(methodBody(code, injection).contains("terminate();"),
-                injection + " 注入点必须调用 terminate()");
-        }
-        assertTrue(methodBody(code, "private void terminate()")
-                .contains("NameSyncClientWiring.onTerminal();"),
+        assertTrue(bytecode.calls("terminate").contains(WIRING_OWNER + ".onTerminal()V"),
             "terminate() 必须调用 onTerminal()");
-
-        // 注入点挂在哪个原版方法上也是契约的一部分：方法体全对、但 @Inject 改绑到别的方法，
-        // 真实的断线路径就失去清理。目标签名逐个钉死，而不是只看方法体。
-        String[][] targets = {
-            {"betterquesting$onLogin", "handleLogin(Lnet/minecraft/Packet1Login;)V"},
-            {"betterquesting$onQuit", "quitWithPacket(Lnet/minecraft/Packet;)V"},
-            {"betterquesting$onKick",
-                "handleKickDisconnect(Lnet/minecraft/Packet255KickDisconnect;)V"},
-            {"betterquesting$onNetworkError",
-                "handleErrorMessage(Ljava/lang/String;[Ljava/lang/Object;)V"},
-            {"betterquesting$onDisconnect", "disconnect()V"},
-            {"betterquesting$onCleanup", "cleanup()V"},
-        };
-        for (String[] target : targets) {
-            assertEquals(target[1], injectTarget(source, target[0]),
-                target[0] + " 必须注入到 " + target[1]);
+        for (String injection : List.of(
+            "betterquesting$onQuit",
+            "betterquesting$onKick",
+            "betterquesting$onNetworkError",
+            "betterquesting$onDisconnect",
+            "betterquesting$onCleanup")) {
+            assertTrue(bytecode.calls(injection).contains(MIXIN_OWNER + ".terminate()V"),
+                injection + " 必须调用 terminate()");
         }
-        assertEquals(1, countOccurrences(code, "NameSyncClientWiring.onTerminal("),
-            "整份源码只应有一处 onTerminal 绑定（注释掉的重复不算）");
-        assertEquals(1, countOccurrences(code, "NameSyncClientWiring.onLogin("),
-            "整份源码只应有一处 onLogin 绑定");
     }
 
     /**
-     * 18. 生产 RIC 回调把分片转发给当前入口：走 {@code receiveFromRic} 而不是只测
-     * {@code receive()}。删掉这一行转发、或让它绕过入口，合法回包就进不了会话。
+     * 18. 生产注册路径把 S2C reader 挂到 {@code betterquesting:nname}，分片经 RIC 注册表
+     * → reader → 入口 → 会话应用。删掉注册、或让回调绕过入口，本用例失败。
      */
     @Test
-    void theRicCallbackForwardsFragmentsToTheEntryPoint() {
+    void theRegisteredReaderDeliversFragmentsToTheEntryPoint() {
         NameSyncClientWiring wiring = new NameSyncClientWiring(
             NameCache::new, () -> false, System::nanoTime, packet -> { });
         NameSyncClientWiring previous = NameSyncClientWiring.swapEntryPointForTest(wiring);
         try {
+            NameSyncClientWiring.registerRicReader();
             wiring.login();
             INameCache cache = wiring.currentCache();
             assertNotNull(cache, "专服登录必须建会话缓存");
             NameCache serverCache = new NameCache();
             serverCache.updateName(new UUID(11L, 1100L), "Alpha", false);
-            for (QuestingFragment fragment
-                : fragmentsOf(serverCache, NameSyncRequest.everything())) {
-                NameSyncClientWiring.receiveFromRic(null, fragment);
+            for (Packet packet : packetsOf(serverCache, NameSyncRequest.everything())) {
+                deliverThroughRegisteredReader(packet);
             }
 
-            assertEquals(1, cache.size(), "RIC 回调必须把分片转发给当前入口");
+            assertEquals(1, cache.size(), "注册到 betterquesting:nname 的 reader 必须送到入口");
             assertEquals("Alpha", cache.getName(new UUID(11L, 1100L)));
         } finally {
             NameSyncClientWiring.swapEntryPointForTest(previous);
+            PacketReader.clientReaders.remove(S2C_KEY);
         }
     }
 
     /**
-     * 19. 生产接线的会话缓存工厂：每条连接一份独立缓存，绝不是 {@code NameCache.INSTANCE}
-     * （单人存档的服务端缓存）。
+     * 19. 生产配置本身：会话缓存工厂 + 会话工厂都不碰 {@code NameCache.INSTANCE}
+     * （单人存档的服务端缓存）。用例用生产工厂组合，只替换发送/单机开关/时钟。
      */
     @Test
-    void theProductionSessionCacheIsNeverTheSharedInstance() {
-        INameCache first = NameSyncClientWiring.newProductionSessionCache();
-        INameCache second = NameSyncClientWiring.newProductionSessionCache();
+    void theProductionConfigurationNeverWritesTheSharedCache() {
+        int sharedBefore = NameCache.INSTANCE.size();
+        NameSyncClientWiring wiring = NameSyncClientWiring.withProductionConfig(
+            () -> false, System::nanoTime, packet -> { });
+        wiring.login();
+        INameCache cache = wiring.currentCache();
+        assertNotNull(cache, "专服登录必须建会话缓存");
+        assertNotSame(NameCache.INSTANCE, cache, "会话缓存不能是单机存档用的单例");
 
-        assertNotSame(NameCache.INSTANCE, first, "远程回包不得写进单机存档缓存");
-        assertNotSame(NameCache.INSTANCE, second, "远程回包不得写进单机存档缓存");
-        assertNotSame(first, second, "每条连接必须新建一份会话缓存");
+        NameCache serverCache = new NameCache();
+        serverCache.updateName(new UUID(11L, 1100L), "Bravo", false);
+        for (QuestingFragment fragment : fragmentsOf(serverCache, NameSyncRequest.everything())) {
+            wiring.receive(null, fragment);
+        }
+
+        assertEquals(1, cache.size(), "生产配置必须能应用回包");
+        assertEquals(sharedBefore, NameCache.INSTANCE.size(),
+            "远程回包不得写进 NameCache.INSTANCE");
+        assertNull(NameCache.INSTANCE.getUUID("Bravo"), "远程名称不得进入单机存档缓存");
     }
 
     /**
@@ -776,87 +810,115 @@ class NameSyncClientWiringTest {
         return tag;
     }
 
-    /** 去掉 Java 注释与字符串/字符字面量内容，只留代码骨架：注释掉的调用不再命中。 */
-    private static String codeOnly(String source) {
-        StringBuilder skeleton = new StringBuilder(source.length());
-        int index = 0;
-        while (index < source.length()) {
-            char current = source.charAt(index);
-            if (current == '/' && index + 1 < source.length()
-                && source.charAt(index + 1) == '/') {
-                while (index < source.length() && source.charAt(index) != '\n') {
-                    index++;
-                }
-            } else if (current == '/' && index + 1 < source.length()
-                && source.charAt(index + 1) == '*') {
-                index += 2;
-                while (index + 1 < source.length()
-                    && !(source.charAt(index) == '*' && source.charAt(index + 1) == '/')) {
-                    index++;
-                }
-                index = Math.min(index + 2, source.length());
-            } else if (current == '"' || current == '\'') {
-                char quote = current;
-                skeleton.append(' ');
-                index++;
-                while (index < source.length() && source.charAt(index) != quote) {
-                    index += source.charAt(index) == '\\' ? 2 : 1;
-                }
-                index++;
-            } else {
-                skeleton.append(current);
-                index++;
-            }
-        }
-        return skeleton.toString();
-    }
-
-    /** 截取 {@code signature} 之后第一对配对花括号内的正文，忽略字面量里的花括号。 */
-    private static String methodBody(String code, String signature) {
-        int start = code.indexOf(signature);
-        assertTrue(start >= 0, "找不到方法签名: " + signature);
-        int open = code.indexOf('{', start);
-        assertTrue(open > start, "找不到方法体: " + signature);
-        int depth = 0;
-        for (int index = open; index < code.length(); index++) {
-            if (code.charAt(index) == '{') {
-                depth++;
-            } else if (code.charAt(index) == '}') {
-                depth--;
-                if (depth == 0) {
-                    return code.substring(open + 1, index);
-                }
-            }
-        }
-        throw new AssertionError("方法体没有闭合: " + signature);
-    }
-
     /**
-     * 读取 {@code injectionName} 方法前最近一个 {@code @Inject(method = "…")} 的目标签名；
-     * 注解里的字符串是契约本身，所以这一步用未剥离注释的原文。
+     * 读编译产物里的 mixin 契约：每个方法的 {@code @Inject(method=…, at=@At(…))} 目标，
+     * 以及它调用了哪些方法（owner + name + descriptor）。
      */
-    private static String injectTarget(String source, String injectionName) {
-        int declaration = source.indexOf("void " + injectionName + "(");
-        assertTrue(declaration >= 0, "找不到注入方法: " + injectionName);
-        int inject = source.lastIndexOf("@Inject(", declaration);
-        assertTrue(inject >= 0, "找不到 @Inject 注解: " + injectionName);
-        String annotation = source.substring(inject, declaration);
-        int key = annotation.indexOf("method = \"");
-        assertTrue(key >= 0, "@Inject 没有 method 目标: " + injectionName);
-        int valueStart = key + "method = \"".length();
-        int valueEnd = annotation.indexOf('"', valueStart);
-        assertTrue(valueEnd > valueStart, "@Inject 的 method 目标没有闭合: " + injectionName);
-        return annotation.substring(valueStart, valueEnd);
+    private static MixinBytecode readMixinBytecode() throws IOException {
+        String resource = NetClientHandlerLoginSyncMixin.class.getSimpleName() + ".class";
+        byte[] bytes;
+        try (InputStream input =
+                 NetClientHandlerLoginSyncMixin.class.getResourceAsStream(resource)) {
+            assertNotNull(input, "编译产物不在测试类路径上: " + resource);
+            bytes = input.readAllBytes();
+        }
+        Map<String, Map<String, String>> injections = new LinkedHashMap<>();
+        Map<String, List<String>> calls = new LinkedHashMap<>();
+        new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public MethodVisitor visitMethod(
+                int access, String name, String descriptor, String signature, String[] exceptions) {
+                calls.put(name, new ArrayList<>());
+                return new MethodVisitor(Opcodes.ASM9) {
+                    @Override
+                    public void visitMethodInsn(
+                        int opcode, String owner, String methodName, String methodDescriptor,
+                        boolean isInterface) {
+                        calls.get(name).add(owner + "." + methodName + methodDescriptor);
+                    }
+
+                    @Override
+                    public AnnotationVisitor visitAnnotation(String annotation, boolean visible) {
+                        if (!INJECT_DESCRIPTOR.equals(annotation)) {
+                            return null;
+                        }
+                        Map<String, String> values = new LinkedHashMap<>();
+                        injections.put(name, values);
+                        return new AnnotationVisitor(Opcodes.ASM9) {
+                            @Override
+                            public void visit(String key, Object value) {
+                                if ("method".equals(key)) {
+                                    values.put("method", String.valueOf(value));
+                                }
+                            }
+
+                            @Override
+                            public AnnotationVisitor visitArray(String key) {
+                                if ("method".equals(key)) {
+                                    return new AnnotationVisitor(Opcodes.ASM9) {
+                                        @Override
+                                        public void visit(String ignored, Object value) {
+                                            values.put("method", String.valueOf(value));
+                                        }
+                                    };
+                                }
+                                if (!"at".equals(key)) {
+                                    return null;
+                                }
+                                return new AnnotationVisitor(Opcodes.ASM9) {
+                                    @Override
+                                    public AnnotationVisitor visitAnnotation(
+                                        String ignored, String atDescriptor) {
+                                        if (!AT_DESCRIPTOR.equals(atDescriptor)) {
+                                            return null;
+                                        }
+                                        return new AnnotationVisitor(Opcodes.ASM9) {
+                                            @Override
+                                            public void visit(String atKey, Object atValue) {
+                                                if ("value".equals(atKey)) {
+                                                    values.put("at", String.valueOf(atValue));
+                                                }
+                                            }
+                                        };
+                                    }
+                                };
+                            }
+                        };
+                    }
+                };
+            }
+        }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return new MixinBytecode(injections, calls);
     }
 
-    private static int countOccurrences(String haystack, String needle) {
-        int count = 0;
-        int index = haystack.indexOf(needle);
-        while (index >= 0) {
-            count++;
-            index = haystack.indexOf(needle, index + needle.length());
+    /** {@code readMixinBytecode} 的结果：注入目标与每个方法的调用表。 */
+    private record MixinBytecode(
+        Map<String, Map<String, String>> injections,
+        Map<String, List<String>> calls
+    ) {
+        List<String> calls(String method) {
+            return calls.getOrDefault(method, List.of());
         }
-        return count;
+    }
+
+    /** 经生产注册表投递一帧：与线上一样取 {@code toVanilla().data} 字节再 readPacket/apply。 */
+    private static void deliverThroughRegisteredReader(Packet packet) {
+        PacketSupplier supplier = PacketReader.clientReaders.get(S2C_KEY);
+        assertNotNull(supplier, "生产的 S2C reader 没有注册到 " + S2C_KEY);
+        Packet inbound = supplier.readPacket(
+            PacketByteBuf.in(new DataInputStream(
+                new ByteArrayInputStream(Arrays.copyOf(packet.toVanilla().data,
+                    packet.toVanilla().data.length)))));
+        assertNotNull(inbound, "帧被生产 reader 拒绝");
+        inbound.apply(null);
+    }
+
+    private static List<Packet> packetsOf(NameCache serverCache, NameSyncRequest request) {
+        List<Packet> packets = new ArrayList<>();
+        NameSyncResponder responder = new NameSyncResponder(
+            new NameCacheNameSyncSource(serverCache), (recipient, packet) -> packets.add(packet));
+        assertTrue(responder.receive(RECIPIENT, request) > 0);
+        return packets;
     }
 
     /** 600 条 60 字符名称的条目：回包被切成多片。 */

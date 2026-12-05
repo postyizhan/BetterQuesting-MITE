@@ -229,11 +229,24 @@ public final class NameSyncClientWiring {
      * {@code ExceptionInInitializerError}，方法内的 try/catch 拦不住。
      */
     public static void registerReader() {
+        registerRicReader();
+        registerTickHandler();
+    }
+
+    /**
+     * 把 S2C reader 注册到 {@code betterquesting:nname}。单独成方法是为了让单测驱动
+     * 与生产完全相同的注册路径（{@link NameSyncTransportPackets#registerClient}），
+     * 而不是绕过注册表直接调 {@code receiveFromRic}。
+     */
+    static void registerRicReader() {
         try {
             NameSyncTransportPackets.registerClient(NameSyncClientWiring::receiveFromRic);
         } catch (RuntimeException | Error failure) {
             logFailure("register the client name-sync reader", failure);
         }
+    }
+
+    private static void registerTickHandler() {
         try {
             synchronized (NameSyncClientWiring.class) {
                 if (!tickHandlerRegistered) {
@@ -280,23 +293,26 @@ public final class NameSyncClientWiring {
         return previous;
     }
 
-    /**
-     * RIC S2C reader 的入口：生产在 {@link #registerReader()} 里把它注册到
-     * {@code betterquesting:nname} 频道。
-     *
-     * <p>包级可见是为了让单测能直接钉住这一行转发：删掉 {@code entryPoint.receive}
-     * 后合法回包就进不了会话，而只测 {@code receive()} 的用例发现不了。</p>
-     */
-    static void receiveFromRic(EntityPlayer player, QuestingFragment fragment) {
+    /** RIC S2C reader 的入口：生产在 {@link #registerRicReader()} 里把它注册到 {@code betterquesting:nname}。 */
+    private static void receiveFromRic(EntityPlayer player, QuestingFragment fragment) {
         entryPoint.receive(player, fragment);
     }
 
     /**
-     * 生产接线为一条连接创建的会话缓存；仅测试用来钉住
-     * 「生产工厂绝不返回 {@link NameCache#INSTANCE}」这条约束。
+     * 用生产接线的工厂组合构造实例，只替换发送、单机开关与时钟；仅测试使用。
+     *
+     * <p>这样测试验证的是生产配置本身（会话缓存工厂、会话工厂、交付出口），
+     * 而不是自己拼一套等价对象——否则把生产工厂改回 {@code NameCache.INSTANCE}
+     * 也测不出来。</p>
      */
-    static INameCache newProductionSessionCache() {
-        return PRODUCTION.cacheFactory.create();
+    static NameSyncClientWiring withProductionConfig(
+        IntegratedServerFlag integratedServer,
+        LongSupplier nanoClock,
+        Sender sender
+    ) {
+        return new NameSyncClientWiring(PRODUCTION.cacheFactory, integratedServer, nanoClock, sender,
+            PRODUCTION.sessionFactory, PRODUCTION.debugLog, PRODUCTION.rejectionLog,
+            PRODUCTION.appliedCacheSink);
     }
 
     void login() {

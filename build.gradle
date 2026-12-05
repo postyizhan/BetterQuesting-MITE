@@ -48,6 +48,9 @@ dependencies {
     implementation "com.github.MinecraftIsTooEasy:RustedIronCore:1.5.0"
     implementation "com.github.MinecraftIsTooEasy:ManyLib:2.3.1"
 
+    // 测试直接读取编译产物里的 mixin 注解（@Inject/@At 是 CLASS retention，反射看不到）
+    testImplementation "org.ow2.asm:asm:9.6"
+
     testImplementation platform("org.junit:junit-bom:5.10.2")
     testImplementation "org.junit.jupiter:junit-jupiter"
     testRuntimeOnly "org.junit.jupiter:junit-jupiter-engine"
