@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+`fix/name-sync-mutation` 本批次的实测基线见 §12.134。
+
 本节数字由 2026-12-02 在 **Linux aarch64 载体**（`carrier`，仓库已从 Mac 迁到 `~/code/BetterQuesting-MITE`）实测，每条都给了复现命令。**接手后第一件事是重跑这些命令核对**，不要假设它们仍然成立。
 
 | 项 | 值 | 复现命令 |
@@ -3733,9 +3735,22 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 
 | 位置 | 内容 |
 |---|---|
-| `NameSyncClientWiringTest`（改） | 删除 `codeOnly` / `methodBody` / `injectTarget` / `countOccurrences` 等源码文本匹配。改用 ASM 读编译后的 mixin class（`@Inject` / `@At` 是 CLASS retention）：断言六个注入方法集合恰好一致、逐个 `method` / `at` 目标，并从字节码调用表断言 `onLogin→onLogin()V`、五个注入点→自身 `terminate()V`、`terminate()→onTerminal()V`。 |
+| `NameSyncClientWiringTest`（改） | 删除 `codeOnly` / `methodBody` / `injectTarget` / `countOccurrences` 等源码文本匹配。FishModLoader 3.4.2 的 `@Inject` / `@At` 均为 `RUNTIME` retention。用 ASM 从编译产物同时读取注解与方法调用，断言六个注入方法集合恰好一致、逐个 `method` / `at` 目标，以及 `onLogin→onLogin()V`、五个断线注入点→自身 `terminate()V`、`terminate()→onTerminal()V`。 |
 | `NameSyncClientWiring`（改） | 新增 `withProductionConfig(integratedServer, nanoClock, sender)`：用生产接线的 `cacheFactory` / `sessionFactory` / 日志出口 / 交付出口构造实例，只替换发送、单机开关与时钟。用例应用真实回包后断言会话缓存不是 `NameCache.INSTANCE`、`INSTANCE` 的大小与内容都没变。 |
-| `NameSyncClientWiring`（改） | `registerReader()` 拆出 `registerRicReader()`；用例走生产注册路径，把分包经 `PacketReader.clientReaders` 的 `betterquesting:nname` key 投递（`toVanilla().data` → `readPacket` → `apply`）。 |
+| `NameSyncClientWiring`（改） | `registerReader()` 拆出 `registerRicReader()`。当时用例直接调用后者，把分包经 `PacketReader.clientReaders` 的 `betterquesting:nname` key 投递（`toVanilla().data` → `readPacket` → `apply`）。 |
 | `build.gradle`（改） | 新增 `testImplementation "org.ow2.asm:asm:9.6"`（离线缓存已有；只用于读注解，不进入运行时）。 |
 
 **测试四元组。** `2fc05b0` = 4038 / 0 / 0 / 0（400 类）。反转：`@Inject` 目标改绑 `cleanup()V`、生产会话工厂包 `NameCache.INSTANCE`、注册路径不注册 —— 三项分别只有对应用例 FAILED。
+
+### 12.134 name_sync 复审第 5 轮变异验证
+
+`NameSyncClientWiringTest` 的注册用例调用公开的 `registerReader()`，通过 RIC 注册表投递真实回包。用例暂时使用已注册的 tick 状态，结束时恢复注册守卫、reader 和入口实例。注入用例从编译产物逐个检查六个钩子的 `@At.ordinal` 和 `@Inject.require`，两者均沿用注解默认值 `-1`。隔离用例在登录前给共享 `NameCache.INSTANCE` 写入一条带 OP 标记的 `LocalOwner`，先验证远程回包已应用到独立缓存，再验证本地条目未丢失，最后恢复原缓存数据。
+
+| 临时变异 | 失败用例 | XML 中的断言结果 |
+|---|---|---|
+| 删除 `registerReader()` 内的 `registerRicReader()` | `theRegisteredReaderDeliversFragmentsToTheEntryPoint` | `betterquesting:nname` 的 reader 为 `null` |
+| 登录注入的 `@At.ordinal` 改为 `1` | `theMixinInjectsTheLifecycleHooksIntoTheExpectedVanillaMethods` | 期望 `-1`，实得 `1` |
+| 登录注入的 `@Inject.require` 改为 `0` | `theMixinInjectsTheLifecycleHooksIntoTheExpectedVanillaMethods` | 期望 `-1`，实得 `0` |
+| 生产回包交付改为 `NameCache.INSTANCE.reset()` | `theProductionConfigurationNeverWritesTheSharedCache` | 期望 `LocalOwner`，实得缺失时回退的 UUID 字符串 |
+
+从干净工作树运行 `./gradlew --offline clean test --rerun-tasks --console=plain` 得到 **4038 / 0 / 0 / 0**（400 类）。每个变异与恢复各跑一次 `./gradlew --offline test --rerun-tasks --console=plain`。四个变异的 XML 四元组均为 **4038 / 1 / 0 / 0**，逐个恢复后均为 **4038 / 0 / 0 / 0**。

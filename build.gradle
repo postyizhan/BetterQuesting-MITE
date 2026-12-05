@@ -48,7 +48,7 @@ dependencies {
     implementation "com.github.MinecraftIsTooEasy:RustedIronCore:1.5.0"
     implementation "com.github.MinecraftIsTooEasy:ManyLib:2.3.1"
 
-    // 测试直接读取编译产物里的 mixin 注解（@Inject/@At 是 CLASS retention，反射看不到）
+    // FishModLoader 3.4.2 的 @Inject / @At 是 RUNTIME retention，测试用 ASM 同时检查注解和方法调用
     testImplementation "org.ow2.asm:asm:9.6"
 
     testImplementation platform("org.junit:junit-bom:5.10.2")

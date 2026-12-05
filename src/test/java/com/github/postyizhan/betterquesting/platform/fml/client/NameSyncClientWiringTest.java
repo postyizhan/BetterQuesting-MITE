@@ -25,6 +25,7 @@ import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -646,12 +647,8 @@ class NameSyncClientWiringTest {
     }
 
     /**
-     * 16. 源码级锁：mixin 的登录/终止注入点确实调用上面那两个静态入口。
-     *
-     * <p>mixin 无法在单测里应用，但<b>编译产物</b>是可以检查的事实：{@code @Inject} / {@code @At}
-     * 是 CLASS retention，反射看不到，所以这里用 ASM 读编译后的 class 文件。源码里注释掉一行
-     * 注解、把目标改绑到别的方法、或把 {@code at} 从 HEAD 改成 RETURN，都会在字节码里消失或
-     * 变化——不依赖任何文本匹配。</p>
+     * 16. 检查 mixin 登录与终止注入点的编译产物。FishModLoader 3.4.2 的
+     * {@code @Inject} 与 {@code @At} 都采用 RUNTIME retention。ASM 同时读取注解及方法调用。
      */
     @Test
     void theMixinInjectsTheLifecycleHooksIntoTheExpectedVanillaMethods() throws IOException {
@@ -672,11 +669,14 @@ class NameSyncClientWiringTest {
         assertEquals(expected.keySet(), bytecode.injections().keySet(),
             "编译产物里的 @Inject 注入方法集合必须恰好是这六个");
         for (Map.Entry<String, String[]> entry : expected.entrySet()) {
-            Map<String, String> annotation = bytecode.injections().get(entry.getKey());
-            assertEquals(entry.getValue()[0], annotation.get("method"),
-                entry.getKey() + " 的注入目标");
-            assertEquals(entry.getValue()[1], annotation.get("at"),
-                entry.getKey() + " 的 @At");
+            String hook = entry.getKey();
+            Injection annotation = bytecode.injections().get(hook);
+            assertEquals(List.of(entry.getValue()[0]), annotation.methods(), hook + " 的注入目标");
+            assertEquals(-1, annotation.require(), hook + " 的 @Inject.require 必须沿用 Mixin 配置");
+            assertEquals(1, annotation.points().size(), hook + " 必须有一个 @At");
+            InjectionPoint point = annotation.points().get(0);
+            assertEquals(entry.getValue()[1], point.value(), hook + " 的 @At.value");
+            assertEquals(-1, point.ordinal(), hook + " 的 @At.ordinal 必须匹配所有位置");
         }
 
         // 注入点调了谁：登录入口直连 onLogin()，五个断线注入点都必须自己调 terminate()，
@@ -701,13 +701,14 @@ class NameSyncClientWiringTest {
      * → reader → 入口 → 会话应用。删掉注册、或让回调绕过入口，本用例失败。
      */
     @Test
-    void theRegisteredReaderDeliversFragmentsToTheEntryPoint() {
+    void theRegisteredReaderDeliversFragmentsToTheEntryPoint() throws ReflectiveOperationException {
         NameSyncClientWiring wiring = new NameSyncClientWiring(
             NameCache::new, () -> false, System::nanoTime, packet -> { });
         NameSyncClientWiring previous = NameSyncClientWiring.swapEntryPointForTest(wiring);
+        PacketSupplier previousReader = PacketReader.clientReaders.remove(S2C_KEY);
         try {
-            NameSyncClientWiring.registerRicReader();
-            wiring.login();
+            registerReaderWithoutChangingTickHandlers();
+            NameSyncClientWiring.onLogin();
             INameCache cache = wiring.currentCache();
             assertNotNull(cache, "专服登录必须建会话缓存");
             NameCache serverCache = new NameCache();
@@ -721,6 +722,9 @@ class NameSyncClientWiringTest {
         } finally {
             NameSyncClientWiring.swapEntryPointForTest(previous);
             PacketReader.clientReaders.remove(S2C_KEY);
+            if (previousReader != null) {
+                PacketReader.clientReaders.put(S2C_KEY, previousReader);
+            }
         }
     }
 
@@ -730,24 +734,36 @@ class NameSyncClientWiringTest {
      */
     @Test
     void theProductionConfigurationNeverWritesTheSharedCache() {
-        int sharedBefore = NameCache.INSTANCE.size();
-        NameSyncClientWiring wiring = NameSyncClientWiring.withProductionConfig(
-            () -> false, System::nanoTime, packet -> { });
-        wiring.login();
-        INameCache cache = wiring.currentCache();
-        assertNotNull(cache, "专服登录必须建会话缓存");
-        assertNotSame(NameCache.INSTANCE, cache, "会话缓存不能是单机存档用的单例");
+        NameCache shared = NameCache.INSTANCE;
+        NBTTagList previous = shared.writeToNBT(new NBTTagList(), null);
+        UUID localId = new UUID(10L, 1000L);
+        UUID remoteId = new UUID(11L, 1100L);
+        try {
+            shared.reset();
+            shared.updateName(localId, "LocalOwner", true);
+            NameSyncClientWiring wiring = NameSyncClientWiring.withProductionConfig(
+                () -> false, System::nanoTime, packet -> { });
+            wiring.login();
+            INameCache cache = wiring.currentCache();
+            assertNotNull(cache, "专服登录必须建会话缓存");
+            assertNotSame(shared, cache, "会话缓存不能是单机存档用的单例");
 
-        NameCache serverCache = new NameCache();
-        serverCache.updateName(new UUID(11L, 1100L), "Bravo", false);
-        for (QuestingFragment fragment : fragmentsOf(serverCache, NameSyncRequest.everything())) {
-            wiring.receive(null, fragment);
+            NameCache serverCache = new NameCache();
+            serverCache.updateName(remoteId, "Bravo", false);
+            for (QuestingFragment fragment : fragmentsOf(serverCache, NameSyncRequest.everything())) {
+                wiring.receive(null, fragment);
+            }
+
+            assertEquals(1, cache.size(), "生产配置必须能应用回包");
+            assertEquals("Bravo", cache.getName(remoteId), "回包名称必须进入会话缓存");
+            assertEquals("LocalOwner", shared.getName(localId), "远程同步必须保留单机缓存的原有名称");
+            assertEquals(localId, shared.getUUID("LocalOwner"), "单机名称仍须指向原有 UUID");
+            assertTrue(shared.isOP(localId), "远程同步必须保留单机缓存的原有 OP 标记");
+            assertEquals(1, shared.size(), "远程同步必须保留单机缓存的条目数");
+            assertNull(shared.getUUID("Bravo"), "远程名称不得进入单机存档缓存");
+        } finally {
+            shared.readFromNBT(previous, false);
         }
-
-        assertEquals(1, cache.size(), "生产配置必须能应用回包");
-        assertEquals(sharedBefore, NameCache.INSTANCE.size(),
-            "远程回包不得写进 NameCache.INSTANCE");
-        assertNull(NameCache.INSTANCE.getUUID("Bravo"), "远程名称不得进入单机存档缓存");
     }
 
     /**
@@ -822,7 +838,7 @@ class NameSyncClientWiringTest {
             assertNotNull(input, "编译产物不在测试类路径上: " + resource);
             bytes = input.readAllBytes();
         }
-        Map<String, Map<String, String>> injections = new LinkedHashMap<>();
+        Map<String, Injection> injections = new LinkedHashMap<>();
         Map<String, List<String>> calls = new LinkedHashMap<>();
         new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
             @Override
@@ -842,13 +858,16 @@ class NameSyncClientWiringTest {
                         if (!INJECT_DESCRIPTOR.equals(annotation)) {
                             return null;
                         }
-                        Map<String, String> values = new LinkedHashMap<>();
-                        injections.put(name, values);
                         return new AnnotationVisitor(Opcodes.ASM9) {
+                            private final List<String> methods = new ArrayList<>();
+                            private final List<InjectionPoint> points = new ArrayList<>();
+                            // ASM 只返回显式值，省略时沿用注解的默认值。
+                            private int require = -1;
+
                             @Override
                             public void visit(String key, Object value) {
-                                if ("method".equals(key)) {
-                                    values.put("method", String.valueOf(value));
+                                if ("require".equals(key)) {
+                                    require = (Integer) value;
                                 }
                             }
 
@@ -858,7 +877,7 @@ class NameSyncClientWiringTest {
                                     return new AnnotationVisitor(Opcodes.ASM9) {
                                         @Override
                                         public void visit(String ignored, Object value) {
-                                            values.put("method", String.valueOf(value));
+                                            methods.add((String) value);
                                         }
                                     };
                                 }
@@ -873,15 +892,30 @@ class NameSyncClientWiringTest {
                                             return null;
                                         }
                                         return new AnnotationVisitor(Opcodes.ASM9) {
+                                            private String value;
+                                            private int ordinal = -1;
+
                                             @Override
                                             public void visit(String atKey, Object atValue) {
                                                 if ("value".equals(atKey)) {
-                                                    values.put("at", String.valueOf(atValue));
+                                                    value = (String) atValue;
+                                                } else if ("ordinal".equals(atKey)) {
+                                                    ordinal = (Integer) atValue;
                                                 }
+                                            }
+
+                                            @Override
+                                            public void visitEnd() {
+                                                points.add(new InjectionPoint(value, ordinal));
                                             }
                                         };
                                     }
                                 };
+                            }
+
+                            @Override
+                            public void visitEnd() {
+                                injections.put(name, new Injection(methods, points, require));
                             }
                         };
                     }
@@ -891,13 +925,32 @@ class NameSyncClientWiringTest {
         return new MixinBytecode(injections, calls);
     }
 
+    private record Injection(List<String> methods, List<InjectionPoint> points, int require) { }
+
+    private record InjectionPoint(String value, int ordinal) { }
+
     /** {@code readMixinBytecode} 的结果：注入目标与每个方法的调用表。 */
     private record MixinBytecode(
-        Map<String, Map<String, String>> injections,
+        Map<String, Injection> injections,
         Map<String, List<String>> calls
     ) {
         List<String> calls(String method) {
             return calls.getOrDefault(method, List.of());
+        }
+    }
+
+    private static void registerReaderWithoutChangingTickHandlers() throws ReflectiveOperationException {
+        // ManyLib 没有取消注册的接口。临时标记 tick 已注册，单独验证生产入口的 reader 分支。
+        Field tickRegistered = NameSyncClientWiring.class.getDeclaredField("tickHandlerRegistered");
+        tickRegistered.setAccessible(true);
+        synchronized (NameSyncClientWiring.class) {
+            boolean previous = tickRegistered.getBoolean(null);
+            tickRegistered.setBoolean(null, true);
+            try {
+                NameSyncClientWiring.registerReader();
+            } finally {
+                tickRegistered.setBoolean(null, previous);
+            }
         }
     }
 
