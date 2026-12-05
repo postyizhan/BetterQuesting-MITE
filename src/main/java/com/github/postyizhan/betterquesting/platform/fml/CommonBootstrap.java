@@ -80,6 +80,7 @@ public final class CommonBootstrap {
         QuestEditServerWiring.registerReader();
         StationEditServerWiring.registerReader();
         RewardClaimServerWiring.registerReader();
+        StandardChannelServerWiring.registerReaders();
         StandardTaskFactories.register();
         StandardRewardFactories.register();
         Handlers.PlayerEvent.register(new IPlayerEventListener() {

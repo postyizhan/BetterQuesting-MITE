@@ -64,4 +64,12 @@ public final class StandardChannelRules {
     public static boolean acceptsCheckboxClick(boolean questResolved, boolean taskIsCheckbox, int taskId) {
         return questResolved && taskIsCheckbox && taskId >= 0;
     }
+
+    public static CheckboxStatus checkboxDecision(boolean taskResolved, boolean taskIsCheckbox, int taskId,
+                                                   boolean clickable, boolean completed) {
+        if (!taskResolved) return CheckboxStatus.UNKNOWN_TASK;
+        if (!acceptsCheckboxClick(taskResolved, taskIsCheckbox, taskId)) return CheckboxStatus.NOT_CLICKABLE;
+        if (completed) return CheckboxStatus.ALREADY_COMPLETED;
+        return clickable ? CheckboxStatus.CHECKED : CheckboxStatus.NOT_CLICKABLE;
+    }
 }

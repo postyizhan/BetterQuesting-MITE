@@ -11,6 +11,7 @@ import com.github.postyizhan.betterquesting.core.storage.json.NbtJsonCodec;
 import com.github.postyizhan.betterquesting.core.storage.json.OversizedJsonDocumentException;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskRetrieval;
 import com.github.postyizhan.betterquesting.standard.tasks.base.TaskBase;
 import java.io.IOException;
@@ -35,7 +36,7 @@ public final class QuestProgressPersistence {
     public static final String DIRECTORY = "QuestProgress";
     public static final long MAX_DOCUMENT_BYTES = 8L * 1024L * 1024L;
     private static final String TASK_PROGRESS_FORMAT = "miteTaskProgressFormat";
-    private static final String RETRIEVAL_PROGRESS_VERSION = "1";
+    private static final String NATIVE_TASK_PROGRESS_VERSION = "1";
 
     private final QuestDatabase quests;
     private final JsonDocumentStore store;
@@ -179,11 +180,11 @@ public final class QuestProgressPersistence {
         NBTTagCompound root = new NBTTagCompound();
         NBTTagList records = quests.writeProgressToNBT(new NBTTagList(), List.of(uuid));
         if (quests.values().stream().anyMatch(quest -> quest != null && quest.getTasks().getEntries().stream()
-                .anyMatch(entry -> entry.getValue() instanceof TaskRetrieval))) {
+                .anyMatch(entry -> entry.getValue() instanceof TaskRetrieval || entry.getValue() instanceof TaskCheckbox))) {
             records = withoutEmptyTaskRecords(records);
             if (NbtCompat.elements(records).stream().anyMatch(record ->
                     NbtCompat.getListOrEmpty((NBTTagCompound) record, "tasks").tagCount() > 0)) {
-                root.setString(TASK_PROGRESS_FORMAT, RETRIEVAL_PROGRESS_VERSION);
+                root.setString(TASK_PROGRESS_FORMAT, NATIVE_TASK_PROGRESS_VERSION);
             }
         }
         root.setTag("questProgress", records);
@@ -241,8 +242,19 @@ public final class QuestProgressPersistence {
         store.save(pathFor(uuid), root, true);
         if (importer != null) {
             legacyManifestDirty.put(uuid, intendedOutput);
-            importer.refreshCompleteMarker(legacyManifestDirty);
+            try {
+                importer.refreshCompleteMarker(legacyManifestDirty);
+            } catch (IOException | RuntimeException failure) {
+                throw new ManifestRefreshException(failure);
+            }
             legacyManifestDirty.clear();
+        }
+    }
+
+    /** The player file was replaced and the migration manifest still needs to be refreshed. */
+    public static final class ManifestRefreshException extends IOException {
+        private ManifestRefreshException(Throwable cause) {
+            super("Saved player progress but could not refresh the legacy migration manifest", cause);
         }
     }
 
@@ -383,7 +395,7 @@ public final class QuestProgressPersistence {
             if (NbtCompat.getTagId(root, TASK_PROGRESS_FORMAT) != 8) {
                 return ValidationResult.invalid(TASK_PROGRESS_FORMAT + " must be a string");
             }
-            if (!RETRIEVAL_PROGRESS_VERSION.equals(root.getString(TASK_PROGRESS_FORMAT))) {
+            if (!NATIVE_TASK_PROGRESS_VERSION.equals(root.getString(TASK_PROGRESS_FORMAT))) {
                 return ValidationResult.blocked("unsupported " + TASK_PROGRESS_FORMAT + ": " + root.getString(TASK_PROGRESS_FORMAT));
             }
         }

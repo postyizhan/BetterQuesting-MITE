@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import moddedmite.rustedironcore.network.Network;
 import moddedmite.rustedironcore.network.Packet;
 import net.minecraft.EntityClientPlayerMP;
@@ -281,6 +282,12 @@ public final class LoginSyncClientWiring {
     /** Requests a fresh read-only settings snapshot for an established client connection. */
     public static boolean requestSettings(NetClientHandler handler) {
         return PRODUCTION.sendSettingsRequest(handler);
+    }
+
+    static UUID currentConnectionToken(Object handler) {
+        Binding binding = PRODUCTION.currentBinding(handler);
+        return binding != null && binding.session.state() == LoginSyncSession.State.PUBLISHED
+            ? binding.session.connectionToken().orElse(null) : null;
     }
 
     boolean sendSettingsRequest(Object handler) {

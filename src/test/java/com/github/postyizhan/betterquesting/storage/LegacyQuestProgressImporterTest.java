@@ -588,7 +588,7 @@ class LegacyQuestProgressImporterTest {
         assertEquals(QuestProgressPersistence.LoadStatus.LOADED, active.load().status());
         quests.get(QUEST).setClaimed(ALICE, 31L);
 
-        assertThrows(IOException.class, () -> active.savePlayer(ALICE));
+        assertThrows(QuestProgressPersistence.ManifestRefreshException.class, () -> active.savePlayer(ALICE));
         QuestDatabase blockedQuests = new QuestDatabase();
         blockedQuests.createNew(QUEST);
         blockedQuests.createNew(SECOND_QUEST);

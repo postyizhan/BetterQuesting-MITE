@@ -79,6 +79,19 @@ public final class QuestProgressLifecycle implements DirtyPlayerSink {
         return claims;
     }
 
+    /** Commits one player's current progress and retains a pending manifest refresh for world save. */
+    synchronized QuestProgressPersistence.ManifestRefreshException savePlayerNow(UUID player) throws IOException {
+        if (state() != State.WRITABLE) throw new IOException("Quest progress is not writable");
+        try {
+            persistence.savePlayer(player);
+        } catch (QuestProgressPersistence.ManifestRefreshException pending) {
+            dirtyPlayers.add(player);
+            return pending;
+        }
+        dirtyPlayers.remove(player);
+        return null;
+    }
+
     public void onWorldSave() throws IOException {
         onWorldSave(false);
     }

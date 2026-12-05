@@ -652,6 +652,29 @@ class QuestProgressPersistenceTest {
     }
 
     @Test
+    void checkboxProgressSurvivesReloadAlongsideMigratedCompletions() throws IOException {
+        Files.writeString(dataDirectory.resolve("QuestProgress.json"), completionOnlyLegacyDocument());
+        UUID checkboxQuest = new UUID(0, 258);
+        var checkbox = new TaskCheckbox();
+        quests.createNew(checkboxQuest).getTasks().add(2, checkbox);
+        assertEquals(QuestProgressPersistence.LoadStatus.LOADED, persistence.load().status());
+        checkbox.setComplete(ALICE);
+        persistence.savePlayer(ALICE);
+
+        var reloaded = new QuestDatabase();
+        var restored = new TaskCheckbox();
+        reloaded.createNew(QUEST);
+        reloaded.createNew(checkboxQuest).getTasks().add(2, restored);
+        var load = new QuestProgressPersistence(reloaded, new DirectoryWorldStorage(dataDirectory)).load();
+        assertEquals(QuestProgressPersistence.LoadStatus.LOADED, load.status(), load.issues().toString());
+        assertEquals(List.of(ALICE, BOB), load.loadedPlayers());
+        assertTrue(restored.isComplete(ALICE));
+        assertFalse(restored.isComplete(BOB));
+        assertTrue(reloaded.get(QUEST).isComplete(ALICE));
+        assertTrue(reloaded.get(QUEST).isComplete(BOB));
+    }
+
+    @Test
     void legacyMigrationRefusesToOverwriteExistingSplitProgress() throws IOException {
         byte[] legacy = completionOnlyLegacyDocument().getBytes(StandardCharsets.UTF_8);
         byte[] existing = playerDocument(ALICE).getBytes(StandardCharsets.UTF_8);

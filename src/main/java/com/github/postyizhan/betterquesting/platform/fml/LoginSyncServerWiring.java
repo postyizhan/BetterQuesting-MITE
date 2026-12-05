@@ -227,6 +227,7 @@ public final class LoginSyncServerWiring {
             if (firstHello) {
                 SettingSyncServerWiring.sendOnLogin(serverPlayer);
                 InviteSyncServerWiring.sendOnLogin(serverPlayer);
+                StandardChannelServerWiring.sendOnLogin(serverPlayer);
             }
         }
     }

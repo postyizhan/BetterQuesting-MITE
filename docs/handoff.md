@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+`score_sync` 与 `task_checkbox` 接线批次从干净副本的 **4160 / 0 / 0 / 0** 增至 **4183 / 0 / 0 / 0**，共 421 份 JUnit XML。协议、存档和反转证据见 §12.143。
+
 `station_edit` 批次从干净副本 `ac9cb20` 的 **4143 / 0 / 0 / 0** 增至 **4160 / 0 / 0 / 0**，离线全量重跑汇总 418 份 JUnit XML。接线及变异证据见 §12.142。
 
 `invite_sync` 真实通道批次从干净副本的 **4125 / 0 / 0 / 0** 增至 **4143 / 0 / 0 / 0**。离线全量重跑汇总 417 份 JUnit XML，专服与两个无头连接的往返证据见 §12.141。
@@ -3980,3 +3982,21 @@ RIC 双向注册 `betterquesting:invite_sync`。客户端用 `InviteSyncClientWi
 Linux aarch64 / Java 17 上以隔离存档运行 `./gradlew --offline runServer --args=nogui`。专服探针通过 MITE 放置入口放下两个队员提交站，再用真实 `NetServerHandler.handleCustomPayload`、RIC reader 和捕获发包的内存连接执行握手及编辑。队员收到拒绝，同队队长完成绑定。容器窗口属性依次发出 `[0, 1, 0]`，拒绝占用槽位的重置时原四件物品仍在输出槽，关闭区块保存时绑定回滚，恢复保存后同一 operation ID 可重试。`BIND_DISK_OK`、`RESET_DISK_OK` 和 `TWO_STATIONS_DISK_OK` 来自在全世界保存前直接读取 region NBT 的检查。正常停服后用同一存档重启，`RESTART_OK` 确认一站已绑定、一站解绑空槽，两站保留放置者 UUID。当前 TileEntity 的存档注册名是 `betterquesting:submit_station`。
 
 图形客户端的任务选择界面与实机验收待后续。Claude 烟测返回 `403 Insufficient account balance`，Gemini 两个已配置的模型路由均报告模型不存在，Antigravity CLI 返回 `403`。同一已配置审核网关的 `qwen3.8-flash` 进行了两轮只读补审。补充放置时的服务端身份回退后，复审确认空槽重置与权限逻辑符合要求，对保存路径给出目标平台条件通过。其不同 Minecraft 版本与自定义区块加载器的兼容性顾虑超出本批目标，1.6.4-MITE 的实际保存路径已由上述专服探针验证。指定的 Claude/Gemini 审核待补。
+
+### 12.143 `score_sync` 与 `task_checkbox` 接线
+
+- 两个频道均由 RIC 双向注册，使用有版本和方向的外层信封，沿用 §12.99 的 NBT 读数和点击字段。服务端按当前登录连接确认 token 与玩家身份。客户端只将回包应用到匹配连接的内存视图，断开时清空读数与操作结果。
+- `score_sync` 在握手回包之后推送，客户端也可主动刷新。读取玩家在原生显示槽及自己已解锁或完成的非隐藏任务中可见的已有分数。设为完成后可见的任务只在完成后纳入。Loom 重映射 jar 的 `javap -p -c` 核实 `Scoreboard.func_96510_d(name)` 查该玩家已有条目，缺失时返回一个未登记的空 map。分批按实际 modified UTF-8 字节数和条目数计算，覆盖恰好 32766 字节的回包，整行放不下的目标记限频日志。首包替换当前玩家完整视图，后续包合并，空视图可以清除旧读数。上游选人范围及 `merge` 依据见 `BetterQuesting-master/src/main/java/bq_standard/network/handlers/NetScoreSync.java:29–48`。内层分数格式见同一源码树的 `bq_standard/ScoreboardBQ.java:43–51` 和 `bq_standard/ScoreBQ.java:34–43`。
+- `task_checkbox` 用 `StandardChannelRules` 校验任务类型、可点击状态和完成状态。所属任务须对当前玩家解锁、可查看且尚未完成。首次点击写入该玩家的 `completeUsers`，复用 `miteTaskProgressFormat:8` 版本 `1` 原子替换该玩家进度文件。文件替换前的保存失败恢复点击前状态并回 `SAVE_FAILED`。玩家文件已替换而旧迁移清单刷新失败时回 `SAVE_PENDING`，保留内存完成状态并在世界保存时重试。会话缓存内重发已提交的 ID 回 `DUPLICATE`。新 ID 点已选项回 `ALREADY_COMPLETED`，其他拒绝包括 `FORBIDDEN`、`UNKNOWN_TASK`、`NOT_CLICKABLE`。一次点击只变更当前玩家。
+- 请求窗口为一秒。计分板每玩家 4 次、全局 40 次，checkbox 每玩家 8 次、全局 80 次。两频道共用既有拒绝日志上限，每十秒每玩家 3 条、全局 30 条。
+
+变异前定向 JUnit XML 为 **15 / 0 / 0 / 0**。两次均执行 `./gradlew --offline test --rerun-tasks --console=plain --tests '*StandardChannelServerWiringTest'`，核实源码 diff 和失败 XML 后恢复，校验和与变异前一致。
+
+| 临时变异 | XML 四元组 | 失败断言 |
+|---|---|---|
+| 用服务端当前 token 代替请求 token 校验 checkbox 归属 | 15 / 2 / 0 / 0 | `anotherConnectionsTokenCannotClick`、`bothChannelsLimitRequestsAndTheirRejectionLogsSharePlayerAndGlobalBudgets` 均期望 `FORBIDDEN`，实得 `CHECKED` |
+| 移除已完成 checkbox 的拒绝分支 | 15 / 1 / 0 / 0 | `completedCheckboxStaysCheckedAndReturnsAnExplicitResultForANewClick` 期望 `ALREADY_COMPLETED`，实得 `CHECKED` |
+
+`./gradlew --offline test --rerun-tasks --console=plain` 的 421 份 XML 汇总 **4183 / 0 / 0 / 0**。新增 23 项测试覆盖 RIC reader 往返、生产注册与生命周期调用点、只读可见性、计分板分批、限频、落盘重读及旧档迁移和重试。
+
+图形客户端的 checkbox 面板接入和真实联机验收待后续。Claude 烟测两次返回 `403 Insufficient account balance`，两个已配置的 Gemini 路由均返回 `model_not_found`。对 Qwen 补审提出的疑点逐项复核，确认索引查询由 `Map.get` 处理，空快照清理旧读数，含 NUL 与代理对的回包符合字节上限，客户端结果缓存保留较新的 ID，迁移清单刷新失败时保留已提交进度。Claude/Gemini 异源审核待补。

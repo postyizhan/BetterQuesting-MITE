@@ -62,6 +62,13 @@ public class QuestDatabase extends UuidDatabase<IQuest> implements IQuestDatabas
         return retiredQuestIds.contains(id);
     }
 
+    public synchronized boolean isUnlockedFor(QuestInstance quest, UUID player) {
+        return quest.isUnlocked(player, id -> {
+            IQuest prerequisite = get(id);
+            return prerequisite != null && prerequisite.isComplete(player);
+        });
+    }
+
     public synchronized Set<UUID> retiredQuestIds() {
         return Set.copyOf(retiredQuestIds);
     }
