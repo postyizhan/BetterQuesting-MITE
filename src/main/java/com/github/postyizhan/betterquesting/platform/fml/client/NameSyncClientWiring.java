@@ -15,7 +15,6 @@ import moddedmite.rustedironcore.network.Network;
 import moddedmite.rustedironcore.network.Packet;
 import net.minecraft.EntityPlayer;
 import net.minecraft.Minecraft;
-import net.minecraft.NetClientHandler;
 
 /**
  * 名称缓存同步（上游 {@code NetNameSync}）的客户端接线：登录时向服务端发一条全量
@@ -249,10 +248,12 @@ public final class NameSyncClientWiring {
     }
 
     /**
-     * 连接建立（含单人）时调用。{@code handler} 不用于绑定：客户端同一时刻只有一条连接，
-     * 重复调用按「重连」处理，先关掉旧会话。null 安全。
+     * 连接建立（含单人）时调用；重复调用按「重连」处理，先关掉旧会话。
+     *
+     * <p>不接收 {@code NetClientHandler}：客户端同一时刻只有一条连接，本接线不按 handler
+     * 绑定。带一个永远不会被读的参数只会让「传 null 也能过测试」掩盖真实的断线回归。</p>
      */
-    public static void onLogin(NetClientHandler handler) {
+    public static void onLogin() {
         try {
             entryPoint.login();
         } catch (RuntimeException | Error failure) {
@@ -260,8 +261,8 @@ public final class NameSyncClientWiring {
         }
     }
 
-    /** 断开连接时调用；幂等且 null 安全。 */
-    public static void onTerminal(NetClientHandler handler) {
+    /** 断开连接时调用；幂等，且不接收 {@code NetClientHandler}（理由见 {@link #onLogin()}）。 */
+    public static void onTerminal() {
         try {
             entryPoint.closeSession();
         } catch (RuntimeException | Error failure) {

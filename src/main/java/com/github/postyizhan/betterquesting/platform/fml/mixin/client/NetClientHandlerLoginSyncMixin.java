@@ -20,7 +20,7 @@ public abstract class NetClientHandlerLoginSyncMixin {
     private void betterquesting$onLogin(Packet1Login packet, CallbackInfo ci) {
         LoginSyncClientWiring.onLogin((NetClientHandler) (Object) this);
         QuestSyncClientWiring.onLogin((NetClientHandler) (Object) this);
-        NameSyncClientWiring.onLogin((NetClientHandler) (Object) this);
+        NameSyncClientWiring.onLogin();
     }
 
     @Inject(
@@ -61,6 +61,6 @@ public abstract class NetClientHandlerLoginSyncMixin {
     private void terminate() {
         LoginSyncClientWiring.onTerminal((NetClientHandler) (Object) this);
         QuestSyncClientWiring.onTerminal((NetClientHandler) (Object) this);
-        NameSyncClientWiring.onTerminal((NetClientHandler) (Object) this);
+        NameSyncClientWiring.onTerminal();
     }
 }

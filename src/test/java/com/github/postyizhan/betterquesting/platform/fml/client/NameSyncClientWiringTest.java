@@ -585,7 +585,7 @@ class NameSyncClientWiringTest {
         NameSyncClientWiring previous = NameSyncClientWiring.swapEntryPointForTest(wiring);
         try {
             // mixin 在 handleLogin 之后调用的登录入口
-            NameSyncClientWiring.onLogin(null);
+            NameSyncClientWiring.onLogin();
             NameSyncClientSession first = wiring.currentSession();
             INameCache firstCache = wiring.currentCache();
             assertNotNull(first, "登录入口必须建会话");
@@ -593,14 +593,14 @@ class NameSyncClientWiringTest {
             assertEquals(1, sent.size());
 
             // mixin 在各断线注入点调用的终止入口
-            NameSyncClientWiring.onTerminal(null);
+            NameSyncClientWiring.onTerminal();
             assertNull(wiring.currentSession(), "终止钩子必须释放会话引用");
             assertNull(wiring.currentCache(), "终止钩子必须丢弃会话缓存");
             assertTrue(first.isExpired(), "旧会话必须被关闭");
             // 一次断线可能命中多个注入点：重复触发必须无害
-            NameSyncClientWiring.onTerminal(null);
+            NameSyncClientWiring.onTerminal();
 
-            NameSyncClientWiring.onLogin(null);
+            NameSyncClientWiring.onLogin();
             NameSyncClientSession second = wiring.currentSession();
             INameCache secondCache = wiring.currentCache();
             assertNotNull(second, "重连必须新建会话");
@@ -626,10 +626,9 @@ class NameSyncClientWiringTest {
      * 16. 源码级锁：mixin 的登录/终止注入点确实调用上面那两个静态入口。
      *
      * <p>mixin 无法在单测里应用，这条断言固定「真实钩子路径」的上半段：注入点 → 静态入口。
-     * 只检查「文件里出现这串字符」不够——把调用注释掉仍会命中；所以先剥掉注释与字面量，
-     * 再按方法体定位：{@code handleLogin} 注入点直接调 {@code onLogin}，五个断线注入点
-     * 都必须调 {@code terminate()}，{@code terminate()} 体内调 {@code onTerminal}，
-     * 且整份源码只有一处 {@code onTerminal} 绑定。</p>
+     * 只检查「文件里出现这串字符」不够——把调用注释掉仍会命中；只统计全文件调用次数也不够
+     * ——把某个注入点的 {@code terminate()} 挪到另一个注入点，总数仍然是 5。所以先剥掉注释
+     * 与字面量（{@link #codeOnly}），再逐个注入点按方法体（{@link #methodBody}）断言。</p>
      */
     @Test
     void theMixinBindsTheLifecycleHooksToTheseEntryPoints() throws IOException {
@@ -638,16 +637,24 @@ class NameSyncClientWiringTest {
                 + "NetClientHandlerLoginSyncMixin.java")));
 
         assertTrue(methodBody(code, "betterquesting$onLogin(")
-                .contains("NameSyncClientWiring.onLogin((NetClientHandler) (Object) this)"),
-            "handleLogin 注入点必须调用 onLogin");
-        assertEquals(5, countOccurrences(code, "terminate();"),
-            "quitWithPacket/handleKickDisconnect/handleErrorMessage/disconnect/cleanup "
-                + "五个注入点都必须调用 terminate()");
+                .contains("NameSyncClientWiring.onLogin();"),
+            "handleLogin 注入点必须调用 onLogin()");
+        for (String injection : List.of(
+            "betterquesting$onQuit(",
+            "betterquesting$onKick(",
+            "betterquesting$onNetworkError(",
+            "betterquesting$onDisconnect(",
+            "betterquesting$onCleanup(")) {
+            assertTrue(methodBody(code, injection).contains("terminate();"),
+                injection + " 注入点必须调用 terminate()");
+        }
         assertTrue(methodBody(code, "private void terminate()")
-                .contains("NameSyncClientWiring.onTerminal((NetClientHandler) (Object) this)"),
-            "terminate() 必须调用 onTerminal");
+                .contains("NameSyncClientWiring.onTerminal();"),
+            "terminate() 必须调用 onTerminal()");
         assertEquals(1, countOccurrences(code, "NameSyncClientWiring.onTerminal("),
             "整份源码只应有一处 onTerminal 绑定（注释掉的重复不算）");
+        assertEquals(1, countOccurrences(code, "NameSyncClientWiring.onLogin("),
+            "整份源码只应有一处 onLogin 绑定");
     }
 
     /**
