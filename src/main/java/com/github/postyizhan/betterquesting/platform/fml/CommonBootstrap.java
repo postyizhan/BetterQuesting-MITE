@@ -7,6 +7,7 @@ import com.github.postyizhan.betterquesting.network.probe.ProbePackets;
 import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginNameSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
+import com.github.postyizhan.betterquesting.network.sync.LoginSettingsSnapshot;
 import com.github.postyizhan.betterquesting.platform.api.DirtyPlayerSink;
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentityResolution;
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentityService;
@@ -66,6 +67,7 @@ public final class CommonBootstrap {
         initialized = true;
         ProbePackets.register();
         LoginSyncServerWiring.registerReader();
+        SettingSyncServerWiring.registerReader();
         QuestSyncServerWiring.registerReader();
         NameSyncServerWiring.registerReader();
         PartySyncServerWiring.registerReader();
@@ -649,18 +651,37 @@ public final class CommonBootstrap {
             }
             QuestSettingsLifecycle lifecycle = new QuestSettingsLifecycle(
                 storage, QuestSettings.INSTANCE, currentBuild());
-            lifecycle.onServerStarted();
+            JsonDocumentStore.Outcome outcome = lifecycle.onServerStarted();
             questSettingsServer = server;
             questSettingsLifecycle = lifecycle;
-            BetterQuestingMod.LOGGER.info("Loaded BetterQuesting QuestSettings.json");
+            LoadLog log = questSettingsLoadLog(outcome);
+            if (log.warning()) {
+                BetterQuestingMod.LOGGER.warn(log.message());
+            } else {
+                BetterQuestingMod.LOGGER.info(log.message());
+            }
         } catch (IOException | RuntimeException failure) {
             questSettingsServer = null;
             questSettingsLifecycle = null;
             QuestSettings.INSTANCE.reset();
-            BetterQuestingMod.LOGGER.error(
-                "BetterQuesting QuestSettings.json could not be loaded; defaults remain active",
-                failure);
+            BetterQuestingMod.LOGGER.warn(
+                "BetterQuesting QuestSettings.json could not be loaded; using defaults ({})",
+                failure.getClass().getSimpleName());
         }
+    }
+
+    static LoadLog questSettingsLoadLog(JsonDocumentStore.Outcome outcome) {
+        return switch (outcome) {
+            case LOADED -> new LoadLog(false, "Loaded BetterQuesting QuestSettings.json");
+            case ABSENT -> new LoadLog(false, "BetterQuesting QuestSettings.json missing; using defaults");
+            case QUARANTINED -> new LoadLog(true,
+                "BetterQuesting QuestSettings.json corrupt or incompatible; quarantined, using defaults");
+        };
+    }
+
+    static LoginSettingsSnapshot captureQuestSettingsSnapshot(Object server) {
+        return server == questSettingsServer && questSettingsLifecycle != null
+            ? questSettingsLifecycle.captureSyncSnapshot() : QuestSettingsLifecycle.DEFAULT_SNAPSHOT;
     }
 
     public static void onWorldSave(MinecraftServer server) {

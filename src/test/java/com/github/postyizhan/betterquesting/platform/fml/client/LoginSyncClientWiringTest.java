@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -19,6 +20,7 @@ import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragmentCodec;
 import com.github.postyizhan.betterquesting.network.handshake.HandshakeCapabilities;
 import com.github.postyizhan.betterquesting.network.handshake.HandshakeHello;
+import com.github.postyizhan.betterquesting.network.settings.SettingSyncCodec;
 import com.github.postyizhan.betterquesting.network.sync.LoginBulkPayload;
 import com.github.postyizhan.betterquesting.network.sync.LoginBulkPayloadCodec;
 import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
@@ -33,6 +35,7 @@ import com.github.postyizhan.betterquesting.network.sync.LoginSyncProtocol;
 import com.github.postyizhan.betterquesting.network.sync.LoginSyncSession;
 import com.github.postyizhan.betterquesting.network.sync.LoginSyncTransportPackets;
 import com.github.postyizhan.betterquesting.storage.LifeDatabase;
+import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -40,11 +43,54 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import moddedmite.rustedironcore.network.Packet;
+import moddedmite.rustedironcore.network.PacketReader;
+import net.minecraft.NBTTagCompound;
 import org.junit.jupiter.api.Test;
 
 public class LoginSyncClientWiringTest {
     private static final UUID AUTHORITATIVE_ID =
         UUID.fromString("00000000-0000-0000-0000-000000000051");
+
+    @Test
+    void clientEntrypointRegistersTheExactSettingsChannel() {
+        new BetterQuestingClientMod().onInitializeClient();
+        assertNotNull(PacketReader.clientReaders.get("betterquesting:setting_sync"));
+    }
+
+    @Test
+    void settingsChannelRefreshesOnlyTheActiveConnectionsDisplayCache() {
+        ClientQuestSettingsState state = new ClientQuestSettingsState();
+        List<Packet> sent = new ArrayList<>();
+        LoginSyncClientWiring wiring = new LoginSyncClientWiring(state, () -> { }, sent::add);
+        Object first = new Object();
+        Object second = new Object();
+        NBTTagCompound persistedSettings = QuestSettings.INSTANCE.writeToNBT(new NBTTagCompound());
+        wiring.login(first);
+        UUID firstToken = wiring.outboundHello(first).orElseThrow().connectionToken();
+        var refresh = new SettingSyncCodec.Snapshot(firstToken, snapshot("refreshed"));
+
+        assertFalse(wiring.sendSettingsRequest(first));
+        wiring.receiveSettings(first, refresh);
+        assertTrue(state.current().isEmpty());
+
+        readyClient(wiring, first, "initial");
+        assertTrue(wiring.sendSettingsRequest(first));
+        var request = sent.get(1).toVanilla();
+        assertEquals("betterquesting:setting_sync", request.channel);
+        assertArrayEquals(new byte[] { 1, 1 }, request.data);
+        wiring.receiveSettings(first, refresh);
+        wiring.receive(first, LoginSyncFrame.settings(firstToken, snapshot("initial")));
+        assertEquals(snapshot("refreshed"), state.current().orElseThrow());
+
+        readyClient(wiring, second, "second server");
+        wiring.receiveSettings(first, refresh);
+        wiring.receiveSettings(second, refresh);
+        assertEquals(snapshot("second server"), state.current().orElseThrow());
+        assertFalse(wiring.sendSettingsRequest(first));
+        wiring.terminal(second);
+        assertTrue(state.current().isEmpty());
+        assertEquals(persistedSettings, QuestSettings.INSTANCE.writeToNBT(new NBTTagCompound()));
+    }
 
     @Test
     void productionStatePublishesOnlyAfterHandshakeAndTracksTheConnectionLease() {

@@ -1,6 +1,8 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
+import com.github.postyizhan.betterquesting.network.sync.LoginSettingsSnapshot;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import com.github.postyizhan.betterquesting.storage.QuestSettingsPersistence;
@@ -9,11 +11,14 @@ import java.util.Objects;
 
 /** Pure lifecycle seam used by the Minecraft event bridge and JVM tests. */
 public final class QuestSettingsLifecycle {
+    static final LoginSettingsSnapshot DEFAULT_SNAPSHOT = LoginSettingsSnapshot.capture(new QuestSettings());
+
     private final WorldStorage storage;
     private final QuestSettings settings;
     private final QuestSettingsPersistence persistence;
     private final String build;
     private boolean retryOnWorldSave;
+    private boolean snapshotFallbackLogged;
 
     public QuestSettingsLifecycle(WorldStorage storage, QuestSettings settings, String build) {
         this.storage = Objects.requireNonNull(storage, "storage");
@@ -25,7 +30,22 @@ public final class QuestSettingsLifecycle {
     }
 
     public JsonDocumentStore.Outcome onServerStarted() throws IOException {
+        snapshotFallbackLogged = false;
         return persistence.load();
+    }
+
+    LoginSettingsSnapshot captureSyncSnapshot() {
+        try {
+            return LoginSettingsSnapshot.capture(settings);
+        } catch (IllegalArgumentException invalid) {
+            if (!snapshotFallbackLogged) {
+                snapshotFallbackLogged = true;
+                BetterQuestingMod.LOGGER.warn(
+                    "BetterQuesting QuestSettings have invalid sync values; sending defaults ({})",
+                    invalid.getMessage());
+            }
+            return DEFAULT_SNAPSHOT;
+        }
     }
 
     public void onWorldSave() throws IOException {

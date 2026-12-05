@@ -56,7 +56,7 @@ public final class LoginSyncServerWiring {
             LoginSyncProtocol.CAPABILITIES,
             LoginSyncProtocol.LIMITS),
         (recipient, packet) -> Network.sendToClient((ServerPlayer) recipient, packet),
-        (serverOwner, handler, recipient) -> LoginSettingsSnapshot.capture(QuestSettings.INSTANCE),
+        (serverOwner, handler, recipient) -> CommonBootstrap.captureQuestSettingsSnapshot(serverOwner),
         (serverOwner, handler, recipient) -> List.of(),
         (serverOwner, handler, recipient) -> CommonBootstrap.captureLoginQuestSnapshot(
             serverOwner, handler, recipient).map(LoginBulkPayload::quest),
@@ -220,11 +220,13 @@ public final class LoginSyncServerWiring {
 
     private static void receiveFromRic(EntityPlayer player, LoginSyncFrame frame) {
         if (player instanceof ServerPlayer serverPlayer) {
-            PRODUCTION.receive(
-                serverPlayer.mcServer,
-                serverPlayer.playerNetServerHandler,
-                serverPlayer,
-                frame);
+            MinecraftServer server = serverPlayer.mcServer;
+            NetServerHandler handler = serverPlayer.playerNetServerHandler;
+            boolean firstHello = currentConnectionToken(server, handler).isEmpty();
+            PRODUCTION.receive(server, handler, serverPlayer, frame);
+            if (firstHello) {
+                SettingSyncServerWiring.sendOnLogin(serverPlayer);
+            }
         }
     }
 

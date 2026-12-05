@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.core.storage.DirectoryWorldStorage;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
+import com.github.postyizhan.betterquesting.network.sync.LoginSettingsSnapshot;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import com.github.postyizhan.betterquesting.storage.QuestSettingsPersistence;
@@ -30,7 +31,9 @@ class QuestSettingsLifecycleTest {
         FlushTrackingStorage storage = new FlushTrackingStorage(dataDirectory);
         QuestSettingsLifecycle lifecycle = new QuestSettingsLifecycle(storage, settings, "1.0.0");
 
+        settings.setProperty(NativeProps.PACK_NAME, "PreviousWorld");
         assertEquals(JsonDocumentStore.Outcome.ABSENT, lifecycle.onServerStarted());
+        assertEquals(LoginSettingsSnapshot.capture(new QuestSettings()), lifecycle.captureSyncSnapshot());
         settings.setProperty(NativeProps.PACK_NAME, "Lifecycle");
         lifecycle.onWorldSave();
 
@@ -107,6 +110,7 @@ class QuestSettingsLifecycleTest {
             assertEquals(JsonDocumentStore.Outcome.QUARANTINED,
                 lifecycle.onServerStarted());
             assertEquals("", settings.getProperty(NativeProps.PACK_NAME));
+            assertEquals(LoginSettingsSnapshot.capture(new QuestSettings()), lifecycle.captureSyncSnapshot());
             settings.setProperty(NativeProps.PACK_NAME, "DefaultsStayActive");
 
             lifecycle.onWorldSave();
@@ -118,6 +122,21 @@ class QuestSettingsLifecycleTest {
                 Files.readAllBytes(dataDirectory.resolve(QuestSettingsPersistence.PATH)));
             assertEquals("", settings.getProperty(NativeProps.PACK_NAME));
         }
+    }
+
+    @Test
+    void invalidPersistedValuesFallBackToDefaultsForSync() throws IOException {
+        QuestSettings settings = new QuestSettings();
+        QuestSettingsLifecycle lifecycle = new QuestSettingsLifecycle(
+            new DirectoryWorldStorage(dataDirectory), settings, "1.0.0");
+        settings.setProperty(NativeProps.PACK_NAME, "Broken pack");
+        settings.setProperty(NativeProps.PACK_VER, -1);
+        lifecycle.onWorldSave();
+
+        assertEquals(JsonDocumentStore.Outcome.LOADED, lifecycle.onServerStarted());
+        assertEquals(LoginSettingsSnapshot.capture(new QuestSettings()), lifecycle.captureSyncSnapshot());
+        assertEquals(-1, settings.getProperty(NativeProps.PACK_VER));
+        assertEquals("Broken pack", settings.getProperty(NativeProps.PACK_NAME));
     }
 
     @Test

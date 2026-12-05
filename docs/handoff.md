@@ -14,7 +14,7 @@
 
 ## 当前真实基线
 
-`party_sync` 本批实测 **4064 / 0 / 0 / 0**，接线与运行时证据见 §12.136。`feat/claim-wiring` 的基线见 §12.135。`fix/name-sync-mutation` 的基线见 §12.134。
+`party_sync` 本批实测 **4064 / 0 / 0 / 0**，接线与运行时证据见 §12.136；`setting_sync` 从干净副本的 4049 / 0 / 0 / 0 增至 **4060 / 0 / 0 / 0**，证据见 §12.137。`feat/claim-wiring` 的基线见 §12.135。`fix/name-sync-mutation` 的基线见 §12.134。
 
 本节数字由 2026-12-02 在 **Linux aarch64 载体**（`carrier`，仓库已从 Mac 迁到 `~/code/BetterQuesting-MITE`）实测，每条都给了复现命令。**接手后第一件事是重跑这些命令核对**，不要假设它们仍然成立。
 
@@ -2991,6 +2991,8 @@ plan.md 阶段 9「所有编辑请求经服务端权限、对象版本和字段�
 - 审核（真实执行）：glm-5.4 写 `SettingSync`，deepseek-v4.1-flash 写测试（GLM 那一轮渲染超时只写出主类）；`gemini-4-hydrogen-sonar` **一轮 `VERDICT: PASS`**，3 条非阻断全部采纳（补 `decide(op, null)` 用例、嵌套 compound 的编码/解码隔离各一条、类注释补 `decode` 一步）。
 - **未验证**：没有频道注册与调用方（`NetSettingSync`/`PacketSender`/`QuestSettings` 未接线）；专服未启动；无画面产出。
 
+只读频道的生产接线与后续验证见 §12.136。
+
 ### 12.95 任务增量同步报文的请求与合并策略（`QuestSyncRequest` / `QuestSyncRequestCodec` / `QuestSyncMerge`）
 
 上游 `betterquesting:quest_sync`（`NetQuestSync`）有两个方向：客户端 `requestSync` 请求一段任务数据，服务端 `sendSync` 回包并用 `merge`/`resetCompletion` 决定客户端如何应用。本片只做**请求面**与**合并布尔代数**，回包构造与客户端写入数据库留给平台层：
@@ -3821,3 +3823,26 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 | 每连接窗口配额由 2 改成 3 | `*PartySyncServerWiringTest.throttlesOneConnectionAndRestoresItsBudgetAfterTheWindow` | 第三次放行 `false` → `true` |
 
 异源审核待补。Claude 烟测返回 `403 Insufficient account balance`，已配置的两个 Gemini 模型路由均返回 `404 model_not_found`。
+
+### 12.137 `setting_sync` 只读频道接线
+
+FishModLoader 3.4.2 上通过 RIC 双向注册 `betterquesting:setting_sync`。首次完成 BQ 登录握手后，服务端向当前玩家推送快照。客户端可用 `LoginSyncClientWiring.requestSettings` 主动刷新。两条路径都使用当前世界 `QuestSettings` 中的 12 个 `LoginSettingsSnapshot` 字段。客户端以登录连接令牌校验回包，仅刷新 `ClientQuestSettingsState`。断线清理该连接的缓存。
+
+版本 1 报文以版本和类型各一字节开头。`READ`（1）总长两字节。`SNAPSHOT`（2）带登录连接 UUID 及最多 2048 字节的 `SettingSync` NBT `data` 信封。`WRITE`（3）只检查报文头并回复两字节 `READ_ONLY`（4）。所有已握手玩家的写入同样拒绝。警告每玩家每 60 秒最多一条，全局每 60 秒最多 20 条。主动读取每玩家每秒最多四次，全局每秒最多 40 次。
+
+`QuestSettings.json` 缺失或损坏时使用默认设置并分别记录 INFO 或 WARN。损坏原件与隔离副本保留原始字节。旧登录帧与新频道共用快照构建。已加载的值超出同步字段约束时，发送默认快照并在当前世界生命周期内记录一次 WARN。
+
+| 证据 | 实测 |
+|---|---|
+| 单测与接线测试 | `./gradlew --offline clean test --rerun-tasks --console=plain` 汇总 404 份 JUnit XML，得到 **4060 / 0 / 0 / 0**，较干净副本新增 11 项。首次全量发现引导测试注册的全局任务工厂干扰两条迁移测试。将该用例限定为注册设置 reader 后全量通过。 |
+| 专服进程启动 | Linux aarch64 / Java 17 的 MITE 专服启动日志出现 `BetterQuesting registered server channel betterquesting:setting_sync` 和 `Done (3.738s)!`。缺失、损坏两个独立存档分别出现 `QuestSettings.json missing; using defaults` 与 `QuestSettings.json corrupt or incompatible; quarantined, using defaults`。 |
+| 真实往返 | 无头客户端经本机 TCP 登录同一专服版本，使用生产客户端 reader 应用回包。正常、缺失、损坏三组均完成登录推送、主动读取和拒写后的再读。正常组收到 `Authoritative fixture` / `17`，另两组收到默认空包名 / `0`。每组三次写入均返回 `READ_ONLY`，专服各记录一条拒绝警告。客户端每次用真实回包覆盖缓存中的验证值，断线后缓存为空。损坏原件和隔离副本的 SHA-256 一致。 |
+
+每次反转只改一处，使用 `./gradlew --offline test --rerun-tasks --console=plain --tests '*<类名>'`，保存失败 XML 后还原源码，最终从全量 XML 复核。
+
+| 临时变异 | 失败用例 | XML 摘要 |
+|---|---|---|
+| 移除非法同步值的默认回退，重新抛出验证异常 | `QuestSettingsLifecycleTest.invalidPersistedValuesFallBackToDefaultsForSync` | 8 测试，1 失败，`IllegalArgumentException: packVersion must be non-negative` |
+| 跳过写入拒绝分支 | `SettingSyncServerWiringTest.authenticatedWritesReceiveAnExplicitRefusalAndOneLogPerWindow` | 3 测试，1 失败，首个窗口预期一条日志 `[0]`，实得 `[]` |
+
+图形客户端验证待补。Claude CLI 两次烟测均返回 `403 Insufficient account balance`，异源审核待通路恢复。

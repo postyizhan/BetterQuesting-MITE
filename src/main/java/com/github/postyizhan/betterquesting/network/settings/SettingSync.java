@@ -28,7 +28,8 @@ import net.minecraft.NBTTagCompound;
  *
  * <p>This class never touches {@code QuestSettings}, {@code MinecraftServer}, loggers, chat,
  * the save system or the network. Logging strings are returned as data; whether they are
- * actually emitted is up to the caller.</p>
+ * actually emitted is up to the caller. The live read-only channel uses the envelope but
+ * does not dispatch the upstream edit outcomes.</p>
  */
 public final class SettingSync {
 

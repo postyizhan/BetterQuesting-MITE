@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
+import com.github.postyizhan.betterquesting.network.settings.SettingSyncTransportPackets;
 import fi.dy.masa.malilib.event.InitializationHandler;
 import net.fabricmc.api.ClientModInitializer;
 
@@ -10,8 +11,8 @@ import net.fabricmc.api.ClientModInitializer;
  * <p>FishModLoader invokes {@code client} entrypoints only when the client starts; a dedicated
  * server never loads or calls this class. {@link QuestListHotkeys#register()} is handed to ManyLib
  * as an initialization handler, so the actual hotkey registration runs during ManyLib's handler
- * phase and not at entrypoint time. Register the quest-sync, name-sync, party-sync and claim readers here so
- * they can receive replies as soon as the client connects.</p>
+ * phase and not at entrypoint time. Register the quest-sync, name-sync, party-sync, setting-sync
+ * and claim readers here so they can receive replies as soon as the client connects.</p>
  */
 public final class BetterQuestingClientMod implements ClientModInitializer {
     @Override
@@ -19,6 +20,7 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
         QuestSyncClientWiring.registerReader();
         NameSyncClientWiring.registerReader();
         PartySyncClientWiring.registerReader();
+        SettingSyncTransportPackets.registerClient(LoginSyncClientWiring::receiveSettingsFromRic);
         RewardClaimClientWiring.registerReader();
         InitializationHandler.getInstance().registerInitializationHandler(QuestListHotkeys::register);
     }

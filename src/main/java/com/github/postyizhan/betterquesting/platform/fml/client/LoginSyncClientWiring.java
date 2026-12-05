@@ -8,6 +8,8 @@ import com.github.postyizhan.betterquesting.client.state.ClientQuestState;
 import com.github.postyizhan.betterquesting.client.state.ClientQuestSettingsState;
 import com.github.postyizhan.betterquesting.network.fragment.FragmentAssemblyLimits;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
+import com.github.postyizhan.betterquesting.network.settings.SettingSyncCodec;
+import com.github.postyizhan.betterquesting.network.settings.SettingSyncTransportPackets;
 import com.github.postyizhan.betterquesting.network.sync.LoginBulkPayload;
 import com.github.postyizhan.betterquesting.network.sync.LoginBulkPayloadCodec;
 import com.github.postyizhan.betterquesting.network.sync.LoginSettingsSnapshot;
@@ -73,6 +75,7 @@ public final class LoginSyncClientWiring {
     private final Sender sender;
     private final FragmentAssemblyLimits fragmentLimits;
     private final LoginSyncBulkSyncOrchestrator.PayloadPublication bulkPublication;
+    private final ClientQuestSettingsState settingsState;
     private final ClientQuestState questState;
     private final ClientChapterState chapterState;
     private final ClientLifeState lifeState;
@@ -127,6 +130,7 @@ public final class LoginSyncClientWiring {
             sender,
             fragmentLimits,
             null,
+            settingsState,
             Objects.requireNonNull(questState, "questState"),
             Objects.requireNonNull(chapterState, "chapterState"),
             Objects.requireNonNull(lifeState, "lifeState"),
@@ -160,6 +164,7 @@ public final class LoginSyncClientWiring {
             sender,
             fragmentLimits,
             null,
+            settingsState,
             new ClientQuestState(),
             new ClientChapterState(),
             Objects.requireNonNull(lifeState, "lifeState"),
@@ -180,6 +185,7 @@ public final class LoginSyncClientWiring {
             null,
             null,
             null,
+            null,
             null);
     }
 
@@ -191,7 +197,7 @@ public final class LoginSyncClientWiring {
         LoginSyncBulkSyncOrchestrator.PayloadPublication bulkPublication
     ) {
         this(owner, readerRegistration, sender, fragmentLimits, bulkPublication,
-            null, null, null, null);
+            null, null, null, null, null);
     }
 
     private LoginSyncClientWiring(
@@ -200,6 +206,7 @@ public final class LoginSyncClientWiring {
         Sender sender,
         FragmentAssemblyLimits fragmentLimits,
         LoginSyncBulkSyncOrchestrator.PayloadPublication bulkPublication,
+        ClientQuestSettingsState settingsState,
         ClientQuestState questState,
         ClientChapterState chapterState,
         ClientLifeState lifeState,
@@ -214,6 +221,7 @@ public final class LoginSyncClientWiring {
             throw new NullPointerException("bulkPublication");
         }
         this.bulkPublication = bulkPublication;
+        this.settingsState = settingsState;
         this.questState = questState;
         this.chapterState = chapterState;
         this.lifeState = lifeState;
@@ -261,6 +269,42 @@ public final class LoginSyncClientWiring {
     private static void receiveFromRic(EntityPlayer player, LoginSyncFrame frame) {
         if (player instanceof EntityClientPlayerMP clientPlayer) {
             PRODUCTION.receive(clientPlayer.sendQueue, frame);
+        }
+    }
+
+    static void receiveSettingsFromRic(EntityPlayer player, SettingSyncCodec.Snapshot snapshot) {
+        if (player instanceof EntityClientPlayerMP clientPlayer) {
+            PRODUCTION.receiveSettings(clientPlayer.sendQueue, snapshot);
+        }
+    }
+
+    /** Requests a fresh read-only settings snapshot for an established client connection. */
+    public static boolean requestSettings(NetClientHandler handler) {
+        return PRODUCTION.sendSettingsRequest(handler);
+    }
+
+    boolean sendSettingsRequest(Object handler) {
+        Binding binding = currentBinding(handler);
+        if (binding == null || binding.session.state() != LoginSyncSession.State.PUBLISHED) {
+            return false;
+        }
+        try {
+            sender.send(SettingSyncTransportPackets.readRequest());
+            return true;
+        } catch (RuntimeException failure) {
+            logFailure("request the current quest settings", failure);
+            return false;
+        }
+    }
+
+    void receiveSettings(Object handler, SettingSyncCodec.Snapshot snapshot) {
+        synchronized (lifecycleLock) {
+            Binding binding = currentBinding(handler);
+            if (settingsState != null && binding != null
+                && binding.session.state() == LoginSyncSession.State.PUBLISHED
+                && binding.session.connectionToken().filter(snapshot.connectionToken()::equals).isPresent()) {
+                settingsState.refresh(snapshot.settings());
+            }
         }
     }
 

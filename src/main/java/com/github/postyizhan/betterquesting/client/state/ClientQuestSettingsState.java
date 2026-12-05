@@ -4,7 +4,7 @@ import com.github.postyizhan.betterquesting.network.sync.LoginSettingsSnapshot;
 import java.util.Objects;
 import java.util.Optional;
 
-/** Client-owned read state for the settings published by the active login connection. */
+/** Client-owned read state for the settings published by the active connection. */
 public final class ClientQuestSettingsState {
     public static final ClientQuestSettingsState INSTANCE = new ClientQuestSettingsState();
 
@@ -27,8 +27,19 @@ public final class ClientQuestSettingsState {
         }
     }
 
+    /** Updates the display after the wiring matches the packet to the active login session. */
+    public void refresh(LoginSettingsSnapshot candidate) {
+        Objects.requireNonNull(candidate, "snapshot");
+        synchronized (lifecycleLock) {
+            if (publicationOwner != null && publicationOwner == newestLease) {
+                snapshot = candidate;
+            }
+        }
+    }
+
     public final class ConnectionLease implements AutoCloseable {
         private boolean closed;
+        private LoginSettingsSnapshot initialSnapshot;
 
         private ConnectionLease() {
         }
@@ -43,12 +54,13 @@ public final class ClientQuestSettingsState {
                     throw new IllegalStateException("client settings connection lease is stale");
                 }
                 if (publicationOwner == this) {
-                    if (!snapshot.equals(candidate)) {
+                    if (!initialSnapshot.equals(candidate)) {
                         throw new IllegalStateException(
                             "client settings connection lease has conflicting settings");
                     }
                     return;
                 }
+                initialSnapshot = candidate;
                 snapshot = candidate;
                 publicationOwner = this;
             }
@@ -61,6 +73,7 @@ public final class ClientQuestSettingsState {
                     return;
                 }
                 closed = true;
+                initialSnapshot = null;
                 if (newestLease == this) {
                     newestLease = null;
                 }
