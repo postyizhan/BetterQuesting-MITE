@@ -216,6 +216,21 @@ public final class CommonBootstrap {
             && lifecycle != null;
     }
 
+    /**
+     * 名称库是否真的可以为同步服务。{@code nameCacheServer} 与 {@code nameCacheLifecycle}
+     * 只在 {@link #loadNameCache} 成功路径上成对赋值；加载异常、存储不可用等失败分支都会把
+     * 两者置 null 并清空缓存，所以「server 相等 + lifecycle 非 null」等价于「本会话确实
+     * 加载成功」。加载失败时必须停止应答：否则全量回包会让客户端先清空本地名称缓存，
+     * 再得到一份空快照。
+     */
+    static boolean nameCacheActiveForSync(Object server) {
+        return nameCacheActive(server, nameCacheServer, nameCacheLifecycle);
+    }
+
+    static boolean nameCacheActive(Object server, Object activeServer, Object lifecycle) {
+        return server != null && server == activeServer && lifecycle != null;
+    }
+
     static Optional<LoginQuestSnapshot> captureLoginQuestSnapshot(
         Object serverOwner, Object handler, Object recipient
     ) {

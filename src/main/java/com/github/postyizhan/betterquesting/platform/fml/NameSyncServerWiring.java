@@ -19,11 +19,14 @@ import net.minecraft.ServerPlayer;
  * <p><b>Read-only.</b>This is the server half of upstream {@code NetNameSync.sendNames}: the reply
  * only carries name cache entries, nothing is written.</p>
  *
- * <p><b>No permission check and no gate.</b>Names are public, so every player gets the same answer,
- * matching upstream {@code NetNameSync.onServer}. There is no database gate here: the server name
- * cache is always available once the server is running (it is simply empty when nothing was loaded).
- * The request content (filter lists) still comes from the client and is untrusted, but it only
- * decides "how much" is answered.</p>
+ * <p><b>No permission check.</b>Names are public, so every player gets the same answer, matching
+ * upstream {@code NetNameSync.onServer}. The request content (filter lists) still comes from the
+ * client and is untrusted, but it only decides "how much" is answered.</p>
+ *
+ * <p><b>gate 的语义是「本会话的名称库确实加载成功」。</b>{@code NameCache.json} 加载失败或
+ * 存储不可用时缓存会被清空；若此时仍回包，全量回包（{@code merge = false}）会让客户端先
+ * 清空本地名称缓存，再得到一份空快照。所以 gate 不可用时一律不回包，与 quest_sync 的
+ * database gate 对齐。</p>
  *
  * <p><b>Every failure is contained.</b>RIC invokes {@code Packet.apply} straight from vanilla
  * packet handling, so any {@link RuntimeException} / {@link Error} is logged here and {@code receive}
@@ -36,17 +39,25 @@ import net.minecraft.ServerPlayer;
  * drains the read queue during tick, so packet handling is already on the server main thread.</p>
  */
 public final class NameSyncServerWiring {
+    @FunctionalInterface
+    interface NameCacheGate {
+        boolean available(Object serverOwner);
+    }
+
     private static final class Production {
         static final NameSyncServerWiring INSTANCE = new NameSyncServerWiring(
             new NameSyncResponder(
                 new NameCacheNameSyncSource(NameCache.INSTANCE),
-                (recipient, packet) -> Network.sendToClient((ServerPlayer) recipient, packet)));
+                (recipient, packet) -> Network.sendToClient((ServerPlayer) recipient, packet)),
+            CommonBootstrap::nameCacheActiveForSync);
     }
 
     private final NameSyncResponder responder;
+    private final NameCacheGate gate;
 
-    NameSyncServerWiring(NameSyncResponder responder) {
+    NameSyncServerWiring(NameSyncResponder responder, NameCacheGate gate) {
         this.responder = Objects.requireNonNull(responder, "responder");
+        this.gate = Objects.requireNonNull(gate, "gate");
     }
 
     /** Points the server reader of the C2S name-sync channel to this wiring. Never throws. */
@@ -61,7 +72,7 @@ public final class NameSyncServerWiring {
     private static void receiveFromRic(EntityPlayer player, NameSyncRequest request) {
         if (player instanceof ServerPlayer serverPlayer) {
             try {
-                Production.INSTANCE.receive(serverPlayer, request);
+                Production.INSTANCE.receive(serverPlayer.mcServer, serverPlayer, request);
             } catch (RuntimeException | Error failure) {
                 logFailure("start the production name-sync responder", failure);
             }
@@ -69,11 +80,22 @@ public final class NameSyncServerWiring {
     }
 
     /**
-     * Handles one request. Returns 0 without throwing when either argument is null or when handling
-     * raises a {@link RuntimeException} / {@link Error}.
+     * Handles one request. Returns 0 without throwing when either argument is null, when the name
+     * cache of this session did not load, or when handling raises a
+     * {@link RuntimeException} / {@link Error}.
      */
-    int receive(Object recipient, NameSyncRequest request) {
-        if (recipient == null || request == null) {
+    int receive(Object serverOwner, Object recipient, NameSyncRequest request) {
+        if (serverOwner == null || recipient == null || request == null) {
+            return 0;
+        }
+        boolean available;
+        try {
+            available = gate.available(serverOwner);
+        } catch (RuntimeException | Error failure) {
+            logFailure("check the name cache for a name-sync request", failure);
+            return 0;
+        }
+        if (!available) {
             return 0;
         }
         try {
