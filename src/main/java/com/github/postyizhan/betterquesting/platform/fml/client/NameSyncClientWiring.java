@@ -280,8 +280,23 @@ public final class NameSyncClientWiring {
         return previous;
     }
 
-    private static void receiveFromRic(EntityPlayer player, QuestingFragment fragment) {
-        PRODUCTION.receive(player, fragment);
+    /**
+     * RIC S2C reader 的入口：生产在 {@link #registerReader()} 里把它注册到
+     * {@code betterquesting:nname} 频道。
+     *
+     * <p>包级可见是为了让单测能直接钉住这一行转发：删掉 {@code entryPoint.receive}
+     * 后合法回包就进不了会话，而只测 {@code receive()} 的用例发现不了。</p>
+     */
+    static void receiveFromRic(EntityPlayer player, QuestingFragment fragment) {
+        entryPoint.receive(player, fragment);
+    }
+
+    /**
+     * 生产接线为一条连接创建的会话缓存；仅测试用来钉住
+     * 「生产工厂绝不返回 {@link NameCache#INSTANCE}」这条约束。
+     */
+    static INameCache newProductionSessionCache() {
+        return PRODUCTION.cacheFactory.create();
     }
 
     void login() {

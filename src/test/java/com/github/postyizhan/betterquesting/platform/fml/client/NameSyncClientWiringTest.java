@@ -632,9 +632,10 @@ class NameSyncClientWiringTest {
      */
     @Test
     void theMixinBindsTheLifecycleHooksToTheseEntryPoints() throws IOException {
-        String code = codeOnly(Files.readString(Path.of(
+        String source = Files.readString(Path.of(
             "src/main/java/com/github/postyizhan/betterquesting/platform/fml/mixin/client/"
-                + "NetClientHandlerLoginSyncMixin.java")));
+                + "NetClientHandlerLoginSyncMixin.java"));
+        String code = codeOnly(source);
 
         assertTrue(methodBody(code, "betterquesting$onLogin(")
                 .contains("NameSyncClientWiring.onLogin();"),
@@ -651,10 +652,68 @@ class NameSyncClientWiringTest {
         assertTrue(methodBody(code, "private void terminate()")
                 .contains("NameSyncClientWiring.onTerminal();"),
             "terminate() 必须调用 onTerminal()");
+
+        // 注入点挂在哪个原版方法上也是契约的一部分：方法体全对、但 @Inject 改绑到别的方法，
+        // 真实的断线路径就失去清理。目标签名逐个钉死，而不是只看方法体。
+        String[][] targets = {
+            {"betterquesting$onLogin", "handleLogin(Lnet/minecraft/Packet1Login;)V"},
+            {"betterquesting$onQuit", "quitWithPacket(Lnet/minecraft/Packet;)V"},
+            {"betterquesting$onKick",
+                "handleKickDisconnect(Lnet/minecraft/Packet255KickDisconnect;)V"},
+            {"betterquesting$onNetworkError",
+                "handleErrorMessage(Ljava/lang/String;[Ljava/lang/Object;)V"},
+            {"betterquesting$onDisconnect", "disconnect()V"},
+            {"betterquesting$onCleanup", "cleanup()V"},
+        };
+        for (String[] target : targets) {
+            assertEquals(target[1], injectTarget(source, target[0]),
+                target[0] + " 必须注入到 " + target[1]);
+        }
         assertEquals(1, countOccurrences(code, "NameSyncClientWiring.onTerminal("),
             "整份源码只应有一处 onTerminal 绑定（注释掉的重复不算）");
         assertEquals(1, countOccurrences(code, "NameSyncClientWiring.onLogin("),
             "整份源码只应有一处 onLogin 绑定");
+    }
+
+    /**
+     * 18. 生产 RIC 回调把分片转发给当前入口：走 {@code receiveFromRic} 而不是只测
+     * {@code receive()}。删掉这一行转发、或让它绕过入口，合法回包就进不了会话。
+     */
+    @Test
+    void theRicCallbackForwardsFragmentsToTheEntryPoint() {
+        NameSyncClientWiring wiring = new NameSyncClientWiring(
+            NameCache::new, () -> false, System::nanoTime, packet -> { });
+        NameSyncClientWiring previous = NameSyncClientWiring.swapEntryPointForTest(wiring);
+        try {
+            wiring.login();
+            INameCache cache = wiring.currentCache();
+            assertNotNull(cache, "专服登录必须建会话缓存");
+            NameCache serverCache = new NameCache();
+            serverCache.updateName(new UUID(11L, 1100L), "Alpha", false);
+            for (QuestingFragment fragment
+                : fragmentsOf(serverCache, NameSyncRequest.everything())) {
+                NameSyncClientWiring.receiveFromRic(null, fragment);
+            }
+
+            assertEquals(1, cache.size(), "RIC 回调必须把分片转发给当前入口");
+            assertEquals("Alpha", cache.getName(new UUID(11L, 1100L)));
+        } finally {
+            NameSyncClientWiring.swapEntryPointForTest(previous);
+        }
+    }
+
+    /**
+     * 19. 生产接线的会话缓存工厂：每条连接一份独立缓存，绝不是 {@code NameCache.INSTANCE}
+     * （单人存档的服务端缓存）。
+     */
+    @Test
+    void theProductionSessionCacheIsNeverTheSharedInstance() {
+        INameCache first = NameSyncClientWiring.newProductionSessionCache();
+        INameCache second = NameSyncClientWiring.newProductionSessionCache();
+
+        assertNotSame(NameCache.INSTANCE, first, "远程回包不得写进单机存档缓存");
+        assertNotSame(NameCache.INSTANCE, second, "远程回包不得写进单机存档缓存");
+        assertNotSame(first, second, "每条连接必须新建一份会话缓存");
     }
 
     /**
@@ -770,6 +829,24 @@ class NameSyncClientWiringTest {
             }
         }
         throw new AssertionError("方法体没有闭合: " + signature);
+    }
+
+    /**
+     * 读取 {@code injectionName} 方法前最近一个 {@code @Inject(method = "…")} 的目标签名；
+     * 注解里的字符串是契约本身，所以这一步用未剥离注释的原文。
+     */
+    private static String injectTarget(String source, String injectionName) {
+        int declaration = source.indexOf("void " + injectionName + "(");
+        assertTrue(declaration >= 0, "找不到注入方法: " + injectionName);
+        int inject = source.lastIndexOf("@Inject(", declaration);
+        assertTrue(inject >= 0, "找不到 @Inject 注解: " + injectionName);
+        String annotation = source.substring(inject, declaration);
+        int key = annotation.indexOf("method = \"");
+        assertTrue(key >= 0, "@Inject 没有 method 目标: " + injectionName);
+        int valueStart = key + "method = \"".length();
+        int valueEnd = annotation.indexOf('"', valueStart);
+        assertTrue(valueEnd > valueStart, "@Inject 的 method 目标没有闭合: " + injectionName);
+        return annotation.substring(valueStart, valueEnd);
     }
 
     private static int countOccurrences(String haystack, String needle) {
