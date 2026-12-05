@@ -123,6 +123,19 @@ public final class NameSyncClientWiring {
     /** 只注册一次 tick handler；重复调用不抛异常（ManyLib 侧不保证幂等）。 */
     private static boolean tickHandlerRegistered;
 
+    /**
+     * 静态入口（{@link #onLogin} / {@link #onTerminal}）当前委派的实例，生产恒为
+     * {@link #PRODUCTION}。
+     *
+     * <p>单元测试无法应用 mixin（{@code NetClientHandlerLoginSyncMixin} 需要真实
+     * {@code NetClientHandler} 与运行中的 Minecraft），也不能替换
+     * {@code private static final} 的 {@link #PRODUCTION}；因此用
+     * {@link #swapEntryPointForTest(NameSyncClientWiring)} 把这两个入口临时指向注入实例。
+     * 测试驱动的仍是 mixin 断线注入点真正调用的方法，而不是绕过入口直接调
+     * {@code closeSession()}。</p>
+     */
+    private static NameSyncClientWiring entryPoint = PRODUCTION;
+
     private final SessionCacheFactory cacheFactory;
     private final IntegratedServerFlag integratedServer;
     private final LongSupplier nanoClock;
@@ -241,7 +254,7 @@ public final class NameSyncClientWiring {
      */
     public static void onLogin(NetClientHandler handler) {
         try {
-            PRODUCTION.login();
+            entryPoint.login();
         } catch (RuntimeException | Error failure) {
             logFailure("start a client name-sync session", failure);
         }
@@ -250,10 +263,25 @@ public final class NameSyncClientWiring {
     /** 断开连接时调用；幂等且 null 安全。 */
     public static void onTerminal(NetClientHandler handler) {
         try {
-            PRODUCTION.closeSession();
+            entryPoint.closeSession();
         } catch (RuntimeException | Error failure) {
             logFailure("close a client name-sync session", failure);
         }
+    }
+
+    /**
+     * 把 {@link #onLogin} / {@link #onTerminal} 临时指向 {@code wiring}，返回原实例；
+     * 仅测试使用，必须在 {@code finally} 里用 {@link #restoreEntryPoint} 还原。
+     */
+    static NameSyncClientWiring swapEntryPointForTest(NameSyncClientWiring wiring) {
+        NameSyncClientWiring previous = entryPoint;
+        entryPoint = Objects.requireNonNull(wiring, "wiring");
+        return previous;
+    }
+
+    /** 还原 {@link #swapEntryPointForTest} 换下的实例；仅测试使用。 */
+    static void restoreEntryPoint(NameSyncClientWiring previous) {
+        entryPoint = Objects.requireNonNull(previous, "previous");
     }
 
     private static void receiveFromRic(EntityPlayer player, QuestingFragment fragment) {

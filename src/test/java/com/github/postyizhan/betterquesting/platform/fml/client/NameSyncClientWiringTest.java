@@ -17,6 +17,9 @@ import com.github.postyizhan.betterquesting.network.name.NameSyncRequest;
 import com.github.postyizhan.betterquesting.network.name.NameSyncResponder;
 import com.github.postyizhan.betterquesting.network.name.NameSyncTransportPackets;
 import com.github.postyizhan.betterquesting.storage.NameCache;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -563,38 +566,75 @@ class NameSyncClientWiringTest {
         assertEquals(7L, reports.get(4), "写失败的那条汇总必须带回下一次报告");
     }
 
-    /** 15. 断开释放会话与缓存引用；重连必须关闭旧会话并使用新会话。 */
+    /**
+     * 15. 断线走 mixin 终止钩子调用的静态入口：释放会话与缓存；重连新建会话与缓存并应用新回包。
+     *
+     * <p>{@code NetClientHandlerLoginSyncMixin} 需要真实 {@code NetClientHandler} 才能应用，
+     * 单测加载不到；这里调用的是它注入点真正调用的
+     * {@code NameSyncClientWiring.onLogin/onTerminal}，只把这两个入口指向注入实例。</p>
+     */
     @Test
-    void disconnectReleasesReferencesAndReconnectReplacesTheSession() {
+    void terminalHookReleasesReferencesAndReconnectReplacesTheSession() {
+        List<Packet> sent = new ArrayList<>();
         NameSyncClientWiring wiring = new NameSyncClientWiring(
-            NameCache::new, () -> false, System::nanoTime, packet -> { });
+            NameCache::new, () -> false, System::nanoTime, sent::add);
+        NameSyncClientWiring previous = NameSyncClientWiring.swapEntryPointForTest(wiring);
+        try {
+            // mixin 在 handleLogin 之后调用的登录入口
+            NameSyncClientWiring.onLogin(null);
+            NameSyncClientSession first = wiring.currentSession();
+            INameCache firstCache = wiring.currentCache();
+            assertNotNull(first, "登录入口必须建会话");
+            assertNotNull(firstCache, "登录入口必须建会话缓存");
+            assertEquals(1, sent.size());
 
-        wiring.login();
-        NameSyncClientSession first = wiring.currentSession();
-        INameCache firstCache = wiring.currentCache();
-        assertNotNull(first);
-        assertNotNull(firstCache);
+            // mixin 在各断线注入点调用的终止入口
+            NameSyncClientWiring.onTerminal(null);
+            assertNull(wiring.currentSession(), "终止钩子必须释放会话引用");
+            assertNull(wiring.currentCache(), "终止钩子必须丢弃会话缓存");
+            assertTrue(first.isExpired(), "旧会话必须被关闭");
+            // 一次断线可能命中多个注入点：重复触发必须无害
+            NameSyncClientWiring.onTerminal(null);
 
-        wiring.closeSession();
-        assertNull(wiring.currentSession(), "断开后必须释放会话引用");
-        assertNull(wiring.currentCache(), "断开后必须丢弃会话缓存");
-        assertTrue(first.isExpired(), "旧会话必须被关闭");
+            NameSyncClientWiring.onLogin(null);
+            NameSyncClientSession second = wiring.currentSession();
+            INameCache secondCache = wiring.currentCache();
+            assertNotNull(second, "重连必须新建会话");
+            assertNotSame(first, second, "重连必须新建会话");
+            assertNotSame(firstCache, secondCache, "重连必须新建缓存");
+            assertEquals(2, sent.size(), "重连必须重新发全量请求");
 
-        wiring.login();
-        NameSyncClientSession second = wiring.currentSession();
-        assertNotNull(second);
-        assertNotSame(first, second, "重连必须新建会话");
-        INameCache secondCache = wiring.currentCache();
-        assertNotSame(firstCache, secondCache, "重连必须新建缓存");
-
-        NameCache serverCache = new NameCache();
-        serverCache.updateName(new UUID(11L, 1100L), "Alpha", false);
-        for (QuestingFragment fragment : fragmentsOf(serverCache, NameSyncRequest.everything())) {
-            wiring.receive(null, fragment);
+            NameCache serverCache = new NameCache();
+            serverCache.updateName(new UUID(11L, 1100L), "Alpha", false);
+            for (QuestingFragment fragment : fragmentsOf(serverCache, NameSyncRequest.everything())) {
+                wiring.receive(null, fragment);
+            }
+            assertEquals(1, secondCache.size(), "重连后的新回包仍应正常应用");
+            assertEquals("Alpha", secondCache.getName(new UUID(11L, 1100L)));
+            assertNull(wiring.currentSession());
+            assertNull(wiring.currentCache(), "重连后的成功交付同样释放缓存引用");
+        } finally {
+            NameSyncClientWiring.restoreEntryPoint(previous);
         }
-        assertEquals(1, secondCache.size(), "重连后的新回包仍应正常应用");
-        assertNull(wiring.currentSession());
-        assertNull(wiring.currentCache(), "重连后的成功交付同样释放缓存引用");
+    }
+
+    /**
+     * 16. 源码级锁：mixin 的登录/终止注入点确实调用上面那两个静态入口。
+     *
+     * <p>mixin 无法在单测里应用，这条断言固定「真实钩子路径」的上半段：注入点 → 静态入口。
+     * 上半段一旦改名或改调 {@code closeSession()}，用例立即失败。</p>
+     */
+    @Test
+    void theMixinBindsTheLifecycleHooksToTheseEntryPoints() throws IOException {
+        String source = Files.readString(Path.of(
+            "src/main/java/com/github/postyizhan/betterquesting/platform/fml/mixin/client/"
+                + "NetClientHandlerLoginSyncMixin.java"));
+        assertTrue(source.contains(
+            "NameSyncClientWiring.onLogin((NetClientHandler) (Object) this)"),
+            "登录注入点必须调用 onLogin");
+        assertTrue(source.contains(
+            "NameSyncClientWiring.onTerminal((NetClientHandler) (Object) this)"),
+            "终止注入点必须调用 onTerminal");
     }
 
     /** 600 条 60 字符名称的条目：回包被切成多片。 */
