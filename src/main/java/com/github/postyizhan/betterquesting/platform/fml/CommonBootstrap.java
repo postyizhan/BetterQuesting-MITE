@@ -537,6 +537,23 @@ public final class CommonBootstrap {
         }
     }
 
+    /**
+     * 加载名称库并登记同步绑定：生产启动路径与测试共用这一个入口。
+     *
+     * @return 实际的加载结果；{@code QUARANTINED} 与异常由调用方决定日志，但绑定已清空
+     */
+    static JsonDocumentStore.Outcome loadNameCacheFrom(Object server, NameCacheLifecycle lifecycle)
+        throws IOException {
+        JsonDocumentStore.Outcome outcome = lifecycle.onServerStarted();
+        if (outcome == JsonDocumentStore.Outcome.QUARANTINED) {
+            NameCache.INSTANCE.reset();
+            clearNameCacheBinding();
+            return outcome;
+        }
+        bindNameCache(server, lifecycle, outcome);
+        return outcome;
+    }
+
     private static void loadNameCache(MinecraftServer server) {
         try {
             MiteWorldStorage storage = MiteWorldStorage.resolve(server);
@@ -545,15 +562,7 @@ public final class CommonBootstrap {
                     + storage.getDisabledReason().orElse("unknown reason"));
             }
             NameCacheLifecycle lifecycle = new NameCacheLifecycle(storage, NameCache.INSTANCE, currentBuild());
-            JsonDocumentStore.Outcome outcome = lifecycle.onServerStarted();
-            if (outcome == JsonDocumentStore.Outcome.QUARANTINED) {
-                // 隔离结果同样是「加载失败」：不能登记绑定，否则 merge=false 空快照会清客户端缓存
-                NameCache.INSTANCE.reset();
-                clearNameCacheBinding();
-                logIdentityDatabaseLoad(outcome, "NameCache.json", "name cache");
-                return;
-            }
-            bindNameCache(server, lifecycle, outcome);
+            JsonDocumentStore.Outcome outcome = loadNameCacheFrom(server, lifecycle);
             logIdentityDatabaseLoad(outcome, "NameCache.json", "name cache");
         } catch (IOException | RuntimeException failure) {
             clearNameCacheBinding();

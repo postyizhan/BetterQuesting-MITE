@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.postyizhan.betterquesting.core.storage.DirectoryWorldStorage;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
+import com.github.postyizhan.betterquesting.network.name.NameCacheNameSyncSource;
 import com.github.postyizhan.betterquesting.network.name.NameSyncEntry;
 import com.github.postyizhan.betterquesting.network.name.NameSyncPayload;
 import com.github.postyizhan.betterquesting.network.name.NameSyncRequest;
@@ -13,6 +14,8 @@ import com.github.postyizhan.betterquesting.network.name.NameSyncResponder;
 import com.github.postyizhan.betterquesting.network.name.NameSyncSource;
 import com.github.postyizhan.betterquesting.network.name.NameSyncTransportPackets;
 import com.github.postyizhan.betterquesting.storage.NameCache;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -193,6 +196,47 @@ class NameSyncServerWiringTest {
         assertEquals(0, wiring.receive(OWNER, new Object(), NameSyncRequest.everything()),
             "第 21 个连接必须被全服预算挡住");
         assertEquals(20, sourceCalls[0]);
+    }
+
+    /** 用真实文件驱动生产加载入口：缺失文件仍应答空全量快照，损坏文件隔离后停答。 */
+    @Test
+    void realLoadOutcomesDriveTheProductionGate(@TempDir Path tempDir) throws IOException {
+        Object server = new Object();
+        NameCache missingCache = new NameCache();
+        NameCacheLifecycle missing = new NameCacheLifecycle(
+            new DirectoryWorldStorage(tempDir.resolve("absent")), missingCache, "test");
+        try {
+            assertEquals(JsonDocumentStore.Outcome.ABSENT,
+                CommonBootstrap.loadNameCacheFrom(server, missing));
+            assertTrue(CommonBootstrap.nameCacheActiveForSync(server));
+            NameSyncPayload empty = new NameCacheNameSyncSource(missingCache)
+                .capture(NameSyncRequest.everything(), RECIPIENT);
+            assertFalse(empty.merge(), "新世界空库仍是 merge=false 的全量快照");
+            assertTrue(empty.entries().isEmpty());
+        } finally {
+            CommonBootstrap.clearNameCacheBinding();
+        }
+
+        Path corruptDirectory = tempDir.resolve("corrupt");
+        Files.createDirectories(corruptDirectory);
+        Files.writeString(corruptDirectory.resolve("NameCache.json"), "{\"unexpected\":true}");
+        NameCache corruptCache = new NameCache();
+        NameCacheLifecycle corrupt = new NameCacheLifecycle(
+            new DirectoryWorldStorage(corruptDirectory), corruptCache, "test");
+        List<Packet> sentPackets = new ArrayList<>();
+        NameSyncServerWiring wiring = new NameSyncServerWiring(
+            new NameSyncResponder(
+                new NameCacheNameSyncSource(corruptCache), recordingSender(sentPackets)),
+            CommonBootstrap::nameCacheActiveForSync);
+        try {
+            assertEquals(JsonDocumentStore.Outcome.QUARANTINED,
+                CommonBootstrap.loadNameCacheFrom(server, corrupt));
+            assertFalse(CommonBootstrap.nameCacheActiveForSync(server), "隔离后 gate 必须关闭");
+            assertEquals(0, wiring.receive(server, RECIPIENT, NameSyncRequest.everything()));
+            assertTrue(sentPackets.isEmpty(), "隔离时不得回空快照清客户端缓存");
+        } finally {
+            CommonBootstrap.clearNameCacheBinding();
+        }
     }
 
     /** 用真实加载结果驱动生产 gate：隔离时停答，ABSENT（新世界空库）仍可发全量回包。 */
