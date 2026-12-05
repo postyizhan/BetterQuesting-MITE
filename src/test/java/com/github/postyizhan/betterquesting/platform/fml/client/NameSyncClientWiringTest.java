@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,6 +30,10 @@ import org.junit.jupiter.api.Test;
  * <p>分片一律由服务端 {@link NameSyncResponder} + {@link NameCacheNameSyncSource} 对一条独立的
  * {@link NameCache} 真实生成，再经 {@code NameSyncTransportPackets.extractFragment} 取出，
  * 而不是手工拼 NBT。</p>
+ *
+ * <p>会话缓存由 {@link NameSyncClientWiring.SessionCacheFactory} 创建，测试通过
+ * {@code wiring.currentCache()} 拿到被应用的实例；生产实例永远不碰
+ * {@link NameCache#INSTANCE}（单机存档的服务端缓存）。</p>
  */
 class NameSyncClientWiringTest {
     private static final Object RECIPIENT = new Object();
@@ -38,7 +43,7 @@ class NameSyncClientWiringTest {
     void dedicatedLoginSendsExactlyOneFullRequest() {
         List<Packet> sent = new ArrayList<>();
         NameSyncClientWiring wiring = new NameSyncClientWiring(
-            new NameCache(), () -> false, System::nanoTime, sent::add);
+            NameCache::new, () -> false, System::nanoTime, sent::add);
 
         wiring.login();
 
@@ -52,62 +57,63 @@ class NameSyncClientWiringTest {
         assertTrue(request.names().isEmpty());
     }
 
-    /** 2. 单人登录：不发包、会话不建立，随后送来的合法分片不改变客户端缓存。 */
+    /** 2. 单人登录：不建缓存、不发包、不建会话，随后送来的合法分片也不改变任何缓存。 */
     @Test
     void integratedServerLoginSendsNothingAndBuildsNoSession() {
-        NameCache clientCache = new NameCache();
-        UUID local = UUID.randomUUID();
-        clientCache.updateName(local, "Local", false);
+        AtomicInteger caches = new AtomicInteger();
         List<Packet> sent = new ArrayList<>();
         NameSyncClientWiring wiring = new NameSyncClientWiring(
-            clientCache, () -> true, System::nanoTime, sent::add);
+            () -> {
+                caches.incrementAndGet();
+                return new NameCache();
+            },
+            () -> true, System::nanoTime, sent::add);
         NameCache serverCache = new NameCache();
         serverCache.updateName(new UUID(12L, 1200L), "ServerOnly", false);
 
         wiring.login();
-        // merge=false 的全量回包若被应用会先清库；本机条目还在，说明它根本没被处理
         wiring.receive(null, fragmentsOf(serverCache, NameSyncRequest.everything()).get(0));
 
         assertTrue(sent.isEmpty());
-        assertEquals(1, clientCache.size());
-        assertEquals("Local", clientCache.getName(local));
-        assertNull(clientCache.getUUID("ServerOnly"));
+        assertEquals(0, caches.get(), "单人下不应创建会话缓存");
+        assertNull(wiring.currentCache());
     }
 
-    /** 3. 服务端 responder 生成的分片送进 receive 后，客户端独立缓存出现同名条目（含 OP 旗标）。 */
+    /** 3. 服务端回包写进会话缓存，不是 NameCache.INSTANCE；合并旗标与 OP 字段都保留。 */
     @Test
-    void receiveAppliesResponderFragmentIntoClientCache() {
-        NameCache clientCache = new NameCache();
+    void receiveAppliesResponderFragmentIntoSessionCache() {
         UUID idA = new UUID(11L, 1100L);
         UUID idB = new UUID(12L, 1200L);
         NameCache serverCache = new NameCache();
         serverCache.updateName(idA, "Alpha", false);
         serverCache.updateName(idB, "Bravo", true);
+        int integratedBefore = NameCache.INSTANCE.size();
         NameSyncClientWiring wiring = new NameSyncClientWiring(
-            clientCache, () -> false, System::nanoTime, packet -> { });
+            NameCache::new, () -> false, System::nanoTime, packet -> { });
 
         wiring.login();
+        INameCache sessionCache = wiring.currentCache();
+        assertNotNull(sessionCache, "专服登录必须为这条连接建一份会话缓存");
+        assertNotSame(NameCache.INSTANCE, sessionCache, "会话缓存不能是单机存档用的单例");
         for (QuestingFragment fragment : fragmentsOf(serverCache, NameSyncRequest.everything())) {
             wiring.receive(null, fragment);
         }
 
-        assertEquals(2, clientCache.size());
-        assertEquals("Alpha", clientCache.getName(idA));
-        assertEquals("Bravo", clientCache.getName(idB));
-        assertTrue(clientCache.isOP(idB));
-        assertFalse(clientCache.isOP(idA));
+        assertEquals(2, sessionCache.size());
+        assertEquals("Alpha", sessionCache.getName(idA));
+        assertEquals("Bravo", sessionCache.getName(idB));
+        assertTrue(sessionCache.isOP(idB));
+        assertFalse(sessionCache.isOP(idA));
+        assertEquals(integratedBefore, NameCache.INSTANCE.size(),
+            "远程回包不得写进 NameCache.INSTANCE");
     }
 
-    /** 4. 关闭会话之后再送分片：不抛异常、缓存不变；会话确实被关闭；重复关闭无害。 */
+    /** 4. 关闭会话：会话缓存引用被释放；之后再送分片不抛异常、缓存不变；重复关闭无害。 */
     @Test
     void receiveAfterTerminalIsIgnored() {
-        NameCache clientCache = new NameCache();
-        UUID local = UUID.randomUUID();
-        clientCache.updateName(local, "Local", false);
         List<NameSyncClientSession> created = new ArrayList<>();
-
         NameSyncClientWiring wiring = new NameSyncClientWiring(
-            clientCache, () -> false, System::nanoTime, packet -> { },
+            NameCache::new, () -> false, System::nanoTime, packet -> { },
             (cache, clock) -> {
                 NameSyncClientSession session = new NameSyncClientSession(cache, clock);
                 created.add(session);
@@ -115,6 +121,8 @@ class NameSyncClientWiringTest {
             });
         wiring.login();
         NameSyncClientSession live = created.get(0);
+        INameCache sessionCache = wiring.currentCache();
+        assertNotNull(sessionCache);
         // 对照：关闭前多片回包的第一片是合法的，只 PENDING、不动缓存
         QuestingFragment first = largeTransfer().get(0);
         assertEquals(NameSyncClientSession.Outcome.PENDING, live.accept(first),
@@ -122,6 +130,7 @@ class NameSyncClientWiringTest {
         wiring.closeSession();
         wiring.closeSession();
 
+        assertNull(wiring.currentCache(), "断开后必须释放会话缓存引用");
         // 已关闭的会话把一切分片收敛成 REJECTED（NameSyncClientSession.accept 的既有语义）
         assertEquals(NameSyncClientSession.Outcome.REJECTED, live.accept(first),
             "关闭会话必须关闭当前会话");
@@ -130,29 +139,25 @@ class NameSyncClientWiringTest {
         serverCache.updateName(new UUID(12L, 1200L), "ServerOnly", false);
         assertDoesNotThrow(() -> wiring.receive(
             null, fragmentsOf(serverCache, NameSyncRequest.everything()).get(0)));
-        assertEquals(1, clientCache.size());
-        assertEquals("Local", clientCache.getName(local));
+        assertEquals(0, sessionCache.size(), "被释放的会话缓存不得再被写入");
     }
 
-    /** 5. sender 抛异常：不逃出 login，也不留下无人请求的会话。 */
+    /** 5. sender 抛异常：不逃出 login，也不留下无人请求的会话或缓存。 */
     @Test
     void senderFailureDoesNotEscapeLoginAndLeavesNoSession() {
-        NameCache clientCache = new NameCache();
-        UUID local = UUID.randomUUID();
-        clientCache.updateName(local, "Local", false);
         NameSyncClientWiring wiring = new NameSyncClientWiring(
-            clientCache, () -> false, System::nanoTime, packet -> {
+            NameCache::new, () -> false, System::nanoTime, packet -> {
                 throw new IllegalStateException("send failed");
             });
 
         assertDoesNotThrow(wiring::login);
 
+        assertNull(wiring.currentCache());
         // 若会话仍存在，这份 merge=false 的回包会先清库
         NameCache serverCache = new NameCache();
         serverCache.updateName(new UUID(12L, 1200L), "ServerOnly", false);
         wiring.receive(null, fragmentsOf(serverCache, NameSyncRequest.everything()).get(0));
-        assertEquals(1, clientCache.size());
-        assertEquals("Local", clientCache.getName(local));
+        assertNull(wiring.currentCache());
     }
 
     /** 6. receive 在应用阶段抛异常：被吞掉并关会话，不逃进包处理；后续分片不得再写缓存。 */
@@ -213,7 +218,7 @@ class NameSyncClientWiringTest {
         serverCache.updateName(new UUID(12L, 1200L), "ServerOnly", false);
         QuestingFragment fragment = fragmentsOf(serverCache, NameSyncRequest.everything()).get(0);
         NameSyncClientWiring wiring = new NameSyncClientWiring(
-            hostile, () -> false, System::nanoTime, packet -> { });
+            () -> hostile, () -> false, System::nanoTime, packet -> { });
         wiring.login();
 
         assertDoesNotThrow(() -> wiring.receive(null, fragment));
@@ -224,16 +229,16 @@ class NameSyncClientWiringTest {
         assertDoesNotThrow(() -> wiring.receive(null, second));
         assertEquals(1, reads.get(), "apply 失败后只应尝试应用一次");
         assertEquals(0, delegate.size(), "apply 失败后会话必须关闭，后续分片不得再写缓存");
+        assertNull(wiring.currentCache());
     }
 
     /** 调试日志的三个观测点按顺序各记一行。fixture 是两条名称的回包，只有一片。 */
     @Test
     void debugLogRecordsTheObservationPoints() {
-        NameCache clientCache = new NameCache();
         List<Packet> sent = new ArrayList<>();
         List<String> logs = new ArrayList<>();
         NameSyncClientWiring wiring = new NameSyncClientWiring(
-            clientCache, () -> false, System::nanoTime, sent::add,
+            NameCache::new, () -> false, System::nanoTime, sent::add,
             NameSyncClientSession::new, logs::add);
         NameCache serverCache = new NameCache();
         serverCache.updateName(new UUID(11L, 1100L), "Alpha", false);

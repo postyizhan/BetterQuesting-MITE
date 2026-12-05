@@ -24,13 +24,16 @@ import net.minecraft.NetClientHandler;
  * <p><b>只在客户端主线程调用。</b>RIC 在 tick 排空读包队列时调用 {@code Packet.apply}，
  * 与 {@code handleLogin} / tick handler 同在主线程，本类不做任何线程切换。</p>
  *
- * <p><b>单人/集成服务器同样早退：不建会话、不发请求。</b>与 quest_sync 的结论一致
- * （handoff §12.114）。单人下客户端与内置服务端共用同一个 {@code NameCache.INSTANCE}：
- * 服务端 {@code NameCacheNameSyncSource} 读它，客户端 {@code NameSyncApplier} 写它。
- * 全量请求的回包是 {@code merge=false}，应用时会先 {@code clear()} 再按同一份缓存的
- * NBT 序列化结果重灌——纯属自我拷贝，而且只会因序列化往返丢条目。登录同步已经带本机
- * 玩家自己的 {@code LoginNameSnapshot}，本机玩家的名称不缺。因此内置服务器在运行时
- * 本接线直接跳过。</p>
+ * <p><b>回包写进每次连接独立的会话缓存，不碰 {@code NameCache.INSTANCE}。</b>
+ * {@code NameCache.INSTANCE} 在单人/集成服务器下就是服务端的持久化缓存。若把远程回包写进去，
+ * 退出单人后仍在异步停服的旧服可能把它保存进旧存档；旧服加载/保存也可能清掉远程条目。
+ * 本类因此在登录时为这条连接新建一个 {@link NameCache}，会话只写它，断开即丢弃
+ * （{@link #closeSession()} 置空引用）。远程名称因此永远不会进入任何单机存档。</p>
+ *
+ * <p><b>单人/集成服务器仍然早退：不建会话、不发请求。</b>单人下没有「远程」名称来源：
+ * 客户端与内置服务端同进程，服务端 {@code NameCacheNameSyncSource} 读的就是本机存档的
+ * 权威缓存，本机玩家自己的名称也由登录快照（{@code LoginNameSnapshot}）携带。发一条
+ * 全量请求只会得到同一份数据的回环，没有新信息，所以登录时直接跳过。</p>
  *
  * <p><b>调试日志（默认关闭）。</b>系统属性 {@code -Dbq.debug.namesync=1}（或 {@code =true}）
  * 开启，见 {@link NameSyncDebug}。共三个观测点，全部走注入的 {@link DebugLog}：
@@ -54,6 +57,12 @@ public final class NameSyncClientWiring {
         void log(String message);
     }
 
+    /** 创建每次连接一份的会话缓存；抽成可注入是为了让测试能拿到应用后的缓存对象。 */
+    @FunctionalInterface
+    interface SessionCacheFactory {
+        INameCache create();
+    }
+
     /** 创建每个连接一份的 {@link NameSyncClientSession}；抽成可注入是为了让测试能拿到会话对象。 */
     @FunctionalInterface
     interface SessionFactory {
@@ -63,7 +72,7 @@ public final class NameSyncClientWiring {
     private static final int EXPIRE_INTERVAL_TICKS = 20;
 
     private static final NameSyncClientWiring PRODUCTION = new NameSyncClientWiring(
-        NameCache.INSTANCE,
+        NameCache::new,
         () -> {
             Minecraft minecraft = Minecraft.getMinecraft();
             return minecraft != null && minecraft.isIntegratedServerRunning();
@@ -76,43 +85,45 @@ public final class NameSyncClientWiring {
     /** 只注册一次 tick handler；重复调用不抛异常（ManyLib 侧不保证幂等）。 */
     private static boolean tickHandlerRegistered;
 
-    private final INameCache cache;
+    private final SessionCacheFactory cacheFactory;
     private final IntegratedServerFlag integratedServer;
     private final LongSupplier nanoClock;
     private final Sender sender;
     private final SessionFactory sessionFactory;
     private final DebugLog debugLog;
     private NameSyncClientSession session;
+    /** 当前会话独占的名称缓存；没有会话时为 null。断开时只丢引用，不写任何全局单例。 */
+    private INameCache sessionCache;
     private int ticksSinceExpire;
 
     NameSyncClientWiring(
-        INameCache cache,
+        SessionCacheFactory cacheFactory,
         IntegratedServerFlag integratedServer,
         LongSupplier nanoClock,
         Sender sender
     ) {
-        this(cache, integratedServer, nanoClock, sender, NameSyncClientSession::new);
+        this(cacheFactory, integratedServer, nanoClock, sender, NameSyncClientSession::new);
     }
 
     NameSyncClientWiring(
-        INameCache cache,
+        SessionCacheFactory cacheFactory,
         IntegratedServerFlag integratedServer,
         LongSupplier nanoClock,
         Sender sender,
         SessionFactory sessionFactory
     ) {
-        this(cache, integratedServer, nanoClock, sender, sessionFactory, NameSyncDebug::info);
+        this(cacheFactory, integratedServer, nanoClock, sender, sessionFactory, NameSyncDebug::info);
     }
 
     NameSyncClientWiring(
-        INameCache cache,
+        SessionCacheFactory cacheFactory,
         IntegratedServerFlag integratedServer,
         LongSupplier nanoClock,
         Sender sender,
         SessionFactory sessionFactory,
         DebugLog debugLog
     ) {
-        this.cache = Objects.requireNonNull(cache, "cache");
+        this.cacheFactory = Objects.requireNonNull(cacheFactory, "cacheFactory");
         this.integratedServer = Objects.requireNonNull(integratedServer, "integratedServer");
         this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
         this.sender = Objects.requireNonNull(sender, "sender");
@@ -172,11 +183,11 @@ public final class NameSyncClientWiring {
 
     void login() {
         closeSession();
-        // 单人/集成服务器早退：客户端与内置服共用同一个 NameCache.INSTANCE，全量回包 merge=false
-        // 会先 clear() 再按同一份缓存重灌，纯属自我拷贝且只会因序列化往返丢条目（见类 javadoc）
+        // 单人/集成服务器早退：没有远程名称来源，服务端读的就是本机存档的权威缓存
         if (integratedServer.integratedServerRunning()) {
             return;
         }
+        INameCache cache = cacheFactory.create();
         NameSyncClientSession created = sessionFactory.create(cache, nanoClock);
         NameSyncRequest request = NameSyncRequest.everything();
         Packet packet = NameSyncTransportPackets.c2s(request);
@@ -189,6 +200,7 @@ public final class NameSyncClientWiring {
             return;
         }
         session = created;
+        sessionCache = cache;
         try {
             sender.send(packet);
             debugLog.log("sent login request (everything)");
@@ -223,7 +235,9 @@ public final class NameSyncClientWiring {
             NameSyncClientSession.Outcome outcome = current.accept(fragment);
             if (outcome == NameSyncClientSession.Outcome.APPLIED) {
                 // 成功路径默认静默（需求：失败才 warn）；只有 -Dbq.debug.namesync=1 时才输出
-                debugLog.log("applied; the client name cache now holds " + cache.size() + " names");
+                INameCache cache = sessionCache;
+                debugLog.log("applied; the session name cache now holds "
+                    + (cache == null ? 0 : cache.size()) + " names");
             } else if (outcome == NameSyncClientSession.Outcome.REJECTED) {
                 BetterQuestingMod.LOGGER.warn(
                     "BetterQuesting rejected a name-sync fragment; the name cache is unchanged");
@@ -266,6 +280,8 @@ public final class NameSyncClientWiring {
     void closeSession() {
         NameSyncClientSession current = session;
         session = null;
+        // 会话缓存只属于这条连接：断开即丢引用，远程条目不会进入任何持久化缓存
+        sessionCache = null;
         if (current != null) {
             try {
                 current.close();
@@ -273,6 +289,11 @@ public final class NameSyncClientWiring {
                 logFailure("close a client name-sync session", failure);
             }
         }
+    }
+
+    /** 当前连接的会话缓存；没有会话时为 null。仅测试与调试日志使用。 */
+    INameCache currentCache() {
+        return sessionCache;
     }
 
     private static void logFailure(String operation, Throwable failure) {
