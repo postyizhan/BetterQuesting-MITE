@@ -63,6 +63,14 @@ public final class NbtUuid {
             return Optional.empty();
         }
 
+        public Optional<UUID> tryReadLongId(NBTTagCompound tag) {
+            if (tag != null && NbtCompat.getTagId(tag, highIdFieldName) == 4
+                && NbtCompat.getTagId(tag, lowIdFieldName) == 4) {
+                return Optional.of(readId(tag));
+            }
+            return Optional.empty();
+        }
+
         public UUID readId(NBTTagCompound tag) {
             return new UUID(tag.getLong(highIdFieldName), tag.getLong(lowIdFieldName));
         }

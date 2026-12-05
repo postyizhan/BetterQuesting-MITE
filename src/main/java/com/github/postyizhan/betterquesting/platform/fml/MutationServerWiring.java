@@ -257,6 +257,10 @@ public final class MutationServerWiring {
         return binding == null ? Optional.empty() : Optional.of(binding.session);
     }
 
+    static Optional<OperationDeduplicator.Session> currentProductionSession(Object serverOwner, Object handler) {
+        return PRODUCTION.currentSession(serverOwner, handler);
+    }
+
     private Binding currentBinding(Object serverOwner, Object handler) {
         if (serverOwner == null || handler == null) {
             return null;

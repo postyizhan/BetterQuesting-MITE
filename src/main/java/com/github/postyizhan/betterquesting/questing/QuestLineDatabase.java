@@ -37,6 +37,19 @@ public class QuestLineDatabase extends UuidDatabase<IQuestLine> implements IQues
         return line;
     }
 
+    /** Keeps the raw display order, including lines whose index has not been looked up yet. */
+    public synchronized QuestLineDatabase copyForDefinitionEdit() {
+        QuestLineDatabase copy = new QuestLineDatabase();
+        copy.replaceDefinitions(this);
+        return copy;
+    }
+
+    public synchronized void replaceDefinitions(QuestLineDatabase definitions) {
+        clear();
+        putAll(definitions);
+        lineOrder.addAll(definitions.lineOrder);
+    }
+
     @Override
     public void removeQuest(UUID questId) {
         // Null lines are a supported map state here, so guard the dereference. Upstream lacks this guard and

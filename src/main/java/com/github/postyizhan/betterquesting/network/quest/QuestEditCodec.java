@@ -15,10 +15,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * NBT codec for {@link QuestEditPayload}, matching the upstream
- * {@code NetQuestEdit} wire layout exactly (channel {@code betterquesting:quest_edit}).
+ * NBT codec for {@link QuestEditPayload} on {@code betterquesting:quest_edit}.
+ * Sort and the optional create line ID extend the original {@code NetQuestEdit} layout.
  *
- * <p>{@link #encode} produces exactly what the upstream client request methods
+ * <p>Without the extensions, {@link #encode} produces what the upstream client request methods
  * ({@code requestEdit}/{@code requestDelete}/{@code requestComplete}/
  * {@code requestCreate}) wrote, including the rule that a request with no
  * content is not sent at all (here: {@link Optional#empty()}).</p>
@@ -92,6 +92,8 @@ public final class QuestEditCodec {
      */
     private static final String ID_HIGH_FIELD = "questIDHigh";
     private static final String ID_LOW_FIELD = "questIDLow";
+    private static final String LINE_ID_HIGH_FIELD = "questLineIDHigh";
+    private static final String LINE_ID_LOW_FIELD = "questLineIDLow";
 
     private QuestEditCodec() {
         // static utility
@@ -103,13 +105,14 @@ public final class QuestEditCodec {
      * <p>Mirrors upstream's "nothing to send" rule: {@link Action#EDIT} and
      * {@link Action#CREATE} with no {@code entries} return
      * {@link Optional#empty()}, as do {@link Action#DELETE} and
-     * {@link Action#COMPLETE} with no {@code questIds}. A {@code null} payload
+     * {@link Action#COMPLETE} or {@link Action#SORT} with no {@code questIds}. A {@code null} payload
      * also returns empty.</p>
      *
      * <p>EDIT/CREATE write {@code "action"} and {@code "data"} only; DELETE/
      * COMPLETE write {@code "action"} and {@code "questIDs"} only, and
-     * COMPLETE additionally writes {@code "state"} as a byte. No other keys
-     * are written. Entry configs are deep-copied into the output.</p>
+     * COMPLETE additionally writes {@code "state"} as a byte. SORT uses the ID list
+     * and writes the target line UUID; CREATE writes the line UUID when supplied.
+     * Entry configs are deep-copied into the output.</p>
      *
      * @param payload the request to serialise, may be null
      * @return the wire compound, or empty when there is nothing to send
@@ -132,6 +135,7 @@ public final class QuestEditCodec {
                 break;
             }
             case DELETE:
+            case SORT:
             case COMPLETE: {
                 if (payload.questIds().isEmpty()) {
                     return Optional.empty();
@@ -147,6 +151,9 @@ public final class QuestEditCodec {
                 return Optional.empty();
             }
         }
+        if (payload.lineId() != null) {
+            NbtUuid.UuidValueType.QUEST_LINE.writeId(payload.lineId(), tag);
+        }
         return Optional.of(tag);
     }
 
@@ -156,7 +163,7 @@ public final class QuestEditCodec {
      * <p>Returns {@link Optional#empty()} when:</p>
      * <ul>
      *   <li>{@code payload} is null;</li>
-     *   <li>{@code "action"} is missing, non-numeric, or outside 0..3;</li>
+     *   <li>{@code "action"} is missing, non-numeric, or outside the known codes;</li>
      *   <li>for EDIT/CREATE, {@code "data"} is missing or not a list, any
      *       element is not a compound, or any present {@code "config"} is not
      *       a compound, or an element carries only one of the two id fields
@@ -164,8 +171,9 @@ public final class QuestEditCodec {
      *       id, which is the CREATE "assign a fresh id" shape);</li>
      *   <li>for DELETE/COMPLETE, {@code "questIDs"} is missing or not a list,
      *       any element is not a compound, or any element's
-     *       {@code questIDHigh}/{@code questIDLow} is missing or non-numeric;</li>
-     *   <li>for COMPLETE, {@code "state"} is missing or not a byte tag.</li>
+     *       {@code questIDHigh}/{@code questIDLow} is missing or not a long tag;</li>
+     *   <li>for COMPLETE, {@code "state"} is missing or not a byte tag;</li>
+     *   <li>for SORT, the ID list or line UUID is invalid, or CREATE supplies a malformed line UUID.</li>
      * </ul>
      *
      * <p>Empty {@code "data"} / {@code "questIDs"} lists are accepted and
@@ -187,20 +195,32 @@ public final class QuestEditCodec {
         if (!isNumeric(actionTagId)) {
             return Optional.empty();
         }
-        Action action = Action.fromWireCode(NbtNumbers.readAsInt(payload.getTag(TAG_ACTION))).orElse(null);
+        double actionCode = NbtNumbers.readAsDouble(payload.getTag(TAG_ACTION));
+        if (actionCode != (int) actionCode) {
+            return Optional.empty();
+        }
+        Action action = Action.fromWireCode((int) actionCode).orElse(null);
         if (action == null) {
             return Optional.empty();
         }
 
+        UUID lineId = null;
+        if (action == Action.SORT || (action == Action.CREATE
+                && (payload.hasKey(LINE_ID_HIGH_FIELD) || payload.hasKey(LINE_ID_LOW_FIELD)))) {
+            lineId = NbtUuid.UuidValueType.QUEST_LINE.tryReadLongId(payload).orElse(null);
+            if (lineId == null) return Optional.empty();
+        }
+        UUID targetLine = lineId;
         switch (action) {
             case EDIT:
             case CREATE: {
                 Optional<List<Entry>> entries = readEntries(payload);
-                return entries.map(list -> new QuestEditPayload(action, list, List.of(), false));
+                return entries.map(list -> new QuestEditPayload(action, list, List.of(), false, targetLine));
             }
-            case DELETE: {
+            case DELETE:
+            case SORT: {
                 Optional<List<UUID>> ids = readQuestIds(payload);
-                return ids.map(list -> new QuestEditPayload(action, List.of(), list, false));
+                return ids.map(list -> new QuestEditPayload(action, List.of(), list, false, targetLine));
             }
             case COMPLETE: {
                 if (NbtCompat.getTagId(payload, TAG_COMPLETE) != TAG_BYTE) {
@@ -263,7 +283,7 @@ public final class QuestEditCodec {
             if (noIdFields) {
                 questId = null;
             } else {
-                Optional<UUID> parsed = NbtUuid.UuidValueType.QUEST.tryReadId(entry);
+                Optional<UUID> parsed = NbtUuid.UuidValueType.QUEST.tryReadLongId(entry);
                 if (parsed.isEmpty()) {
                     return Optional.empty();
                 }
@@ -274,7 +294,7 @@ public final class QuestEditCodec {
                 return Optional.empty();
             }
             NBTTagCompound config = configTagId == TAG_COMPOUND
-                    ? (NBTTagCompound) entry.getTag(TAG_QUEST_CONFIG).copy()
+                    ? (NBTTagCompound) entry.getTag(TAG_QUEST_CONFIG)
                     : null;
             result.add(new Entry(questId, config));
         }
@@ -284,7 +304,7 @@ public final class QuestEditCodec {
     /**
      * Strictly reads the {@code "questIDs"} list; empty when the key is
      * missing, is not a list, or any element is not a compound carrying two
-     * numeric id fields.
+     * long id fields.
      */
     private static Optional<List<UUID>> readQuestIds(NBTTagCompound payload) {
         if (NbtCompat.getTagId(payload, TAG_QUEST_IDS) != TAG_LIST) {
@@ -298,7 +318,7 @@ public final class QuestEditCodec {
             if (element.getId() != TAG_COMPOUND) {
                 return Optional.empty();
             }
-            Optional<UUID> id = NbtUuid.UuidValueType.QUEST.tryReadId((NBTTagCompound) element);
+            Optional<UUID> id = NbtUuid.UuidValueType.QUEST.tryReadLongId((NBTTagCompound) element);
             if (id.isEmpty()) {
                 return Optional.empty();
             }

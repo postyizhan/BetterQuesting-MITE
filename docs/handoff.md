@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+`quest_edit` 服务端批次从干净副本的 **4102 / 0 / 0 / 0** 增至 **4125 / 0 / 0 / 0**。离线干净重跑汇总 415 份 JUnit XML，见 §12.140。
+
 `Loot Chest` 在干净的 `6e6c327` 上从 **4075 / 0 / 0 / 0** 增至 **4089 / 0 / 0 / 0**。方块、原生窗口、持久发放和取证记录见 §12.138。 提交站批次从干净副本的 **4075 / 0 / 0 / 0** 增至 **4088 / 0 / 0 / 0**，离线全量重跑并汇总 409 份 JUnit XML，见 §12.139。
 
 `party_sync` 本批实测 **4064 / 0 / 0 / 0**，接线与运行时证据见 §12.136；`setting_sync` 从干净副本的 4049 / 0 / 0 / 0 增至 **4060 / 0 / 0 / 0**，证据见 §12.137。`feat/claim-wiring` 的基线见 §12.135。`fix/name-sync-mutation` 的基线见 §12.134。
@@ -3900,3 +3902,23 @@ Linux aarch64 / Java 17 隔离专服用原版漏斗投入两颗钻石并完成�
 回归覆盖增加 7 项 TileEntity、2 项窗口帧及 4 项 Retrieval 进度持久化测试。`./gradlew --offline clean test --rerun-tasks --console=plain` 的最终 XML 为 **4088 / 0 / 0 / 0**。
 
 玩家在游戏内选择绑定目标、`station_edit` 的生产接线、流体和图形客户端实机验证待后续。Claude CLI 两次只读烟测均返回 `403 Insufficient account balance`，异源审核未能执行。
+
+### 12.140 `quest_edit` 服务端执行
+
+`CommonBootstrap` 注册 RIC 服务端频道 `betterquesting:quest_edit`。`QuestEditRequest` 在现有方向绑定的 mutation 帧中携带连接 token、operation ID 和有界 NBT，NBT 的 `revision` 为非负 long。处理器使用当前登录连接已有的去重会话，成功后缓存回复，拒绝或存档失败后同一 operation ID 可以重试。版本号针对整个任务库，每次成功持久化递增并随任务库保存。版本冲突会在聊天中给出当前版本，成功、拒绝和 I/O 失败也通过服务器聊天回送。
+
+- 集成服房主、原生 OP 和世界配置的管理员可编辑。Loom 重映射 jar 的 `javap -p -c` 显示 MITE 的 `ServerConfigurationManager.isPlayerOpped` 恒为 `false`，`DedicatedPlayerList.loadOpsList` 清空 OP 集合。`IntegratedPlayerList.allowUserToConnect` 会拒绝忽略大小写后匹配房主名的远程连接。专服管理员名单位于世界的 `betterquesting/QuestEditors.txt`，每行一个服务端解析出的标准小写 UUID，支持空行和 `#` 注释。名单在世界加载时读取，缺省为空。权限拒绝每次都回复玩家，日志由 `RejectionThrottle` 按身份及全局限频。RIC 1.5.0 的 `Packet250CustomPayLoadMixin` 将接收侧频道名长度放宽至 32767，包体仍遵循 32766 字节上限。
+- `CREATE=3` 可在服务端分配缺失的任务 ID，并用可选的线路 UUID 将整个创建批次加入现有任务线。`EDIT=0` 接受任务属性及前置列表的补丁，复用服务端已有的任务、奖励与玩家进度。`DELETE=1` 同时移除该任务的各线成员资格和其他任务对它的前置引用。`SORT=4` 使用目标线路 UUID 和该线全部已知任务 ID 的排列，排序与现有坐标一起存盘。`COMPLETE=2` 保留编解码并在服务端返回明确拒绝。原动作编号见 `BetterQuesting-master/src/main/java/betterquesting/network/handlers/NetQuestEdit.java:48`，上游的章节排序见同目录 `NetChapterEdit.java:169`。
+- 校验在工作副本完成。前置引用要求双方共享至少一条任务线，两个尚未归入任务线的任务也可以互相引用。批次中新创建的任务可以被同一批次引用。检测自环和经已有任务闭合的环，检查请求中的 UUID、重复项、字段白名单、类型、范围及长度。名称最多 128 个 UTF-16 单元，描述最多 4096 个，其他可编辑文本最多 256 个。已有任务和奖励表可原样随完整配置传回。
+- `QuestDatabasePersistence` 在持有任务库和任务线锁时发布工作副本，由原世界存档写入器替换 `QuestDatabase.json` 一次。保存失败会在放锁前恢复原对象、线路顺序和删除记录，版本也保留原值。删除 ID 随任务库写入，玩家进度加载只过滤明确删除的任务，迁移源文件仍参与原有校验。这处理了任务库写入成功后、玩家文件下一次保存前重启的情况，并防止复用旧 ID 时恢复历史进度。
+
+变异前定向 XML 为 **69 / 0 / 0 / 0**。两次分别执行 `./gradlew --offline test --rerun-tasks --console=plain --tests '*QuestEditTransactionTest' --tests '*QuestEditServerWiringTest' --tests '*QuestEditCodecTest'`，核对变异源码、失败 XML 和恢复后的文件 SHA-256。
+
+| 临时变异 | XML 四元组 | 失败用例与观察 |
+|---|---|---|
+| 去掉保存异常后的原数据库恢复 | 69 / 2 / 0 / 0 | `QuestEditTransactionTest.failedSaveRestoresBothDatabasesAndKeepsDirtyPlayersUnchanged`、`QuestEditServerWiringTest.realWriteFailureLeavesOriginalFileAndLiveStateAndRetryCanCommit` 均期望原任务，实得 `null` |
+| 去掉前置环检测调用 | 69 / 2 / 0 / 0 | `QuestEditTransactionTest.rejectsCycleThroughUneditedQuestsAndDiscardsTheWholeBatch`、`QuestEditTransactionTest.rejectsSelfCycleOnCreate` 均期望 `Rejected`，实际提交成功 |
+
+恢复源码后执行 `./gradlew --offline clean test --rerun-tasks --console=plain`，415 份 JUnit XML 合计 **4125 / 0 / 0 / 0**，基线为 **4102 / 0 / 0 / 0**。
+
+待接编辑器 GUI、客户端读取编辑版本与数据刷新、任务和奖励结构编辑，以及真实客户端对专服的联机验证。异源审核仍待补，Claude 烟测返回 `403 Insufficient account balance`，两个已配置的 Gemini 路由报告模型不存在，Gemini CLI 账户返回 `403`。

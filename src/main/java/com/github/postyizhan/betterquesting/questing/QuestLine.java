@@ -11,10 +11,14 @@ import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.NbtUuid.UuidValueType;
 import com.github.postyizhan.betterquesting.api.util.UuidConverter;
 import com.github.postyizhan.betterquesting.storage.PropertyContainer;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import net.minecraft.NBTBase;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
@@ -24,7 +28,9 @@ import net.minecraft.NBTTagList;
  * never read and would pull the unported API service locator into this data layer.
  */
 public class QuestLine extends UuidDatabase<IQuestLineEntry> implements IQuestLine {
+    private static final String ORDERED_QUESTS = "miteOrderedQuests";
     private final IPropertyContainer info = new PropertyContainer();
+    private final Map<UUID, Integer> questOrder = new HashMap<>();
 
     public QuestLine() {
         setupProps();
@@ -52,6 +58,41 @@ public class QuestLine extends UuidDatabase<IQuestLineEntry> implements IQuestLi
         IQuestLineEntry entry = new QuestLineEntry(0, 0, 24, 24);
         put(uuid, entry);
         return entry;
+    }
+
+    /** Copies membership and order for edits that leave the layout of existing entries intact. */
+    public QuestLine copyForDefinitionEdit() {
+        QuestLine copy = new QuestLine();
+        copy.info.readFromNBT(info.writeToNBT(new NBTTagCompound()));
+        copy.putAll(this);
+        copy.questOrder.putAll(questOrder);
+        return copy;
+    }
+
+    public void setQuestOrder(List<UUID> questIds) {
+        questOrder.clear();
+        for (int index = 0; index < questIds.size(); index++) {
+            questOrder.put(questIds.get(index), index);
+        }
+    }
+
+    @Override
+    public Stream<Map.Entry<UUID, IQuestLineEntry>> orderedEntries() {
+        var entries = super.orderedEntries();
+        return questOrder.isEmpty() ? entries : entries.sorted(Comparator.comparingInt(
+            entry -> questOrder.getOrDefault(entry.getKey(), Integer.MAX_VALUE)));
+    }
+
+    @Override
+    public void clear() {
+        super.clear();
+        questOrder.clear();
+    }
+
+    @Override
+    public IQuestLineEntry remove(Object key) {
+        questOrder.remove(key);
+        return super.remove(key);
     }
 
     @Override
@@ -116,6 +157,8 @@ public class QuestLine extends UuidDatabase<IQuestLineEntry> implements IQuestLi
                 quests.appendTag(quest);
             });
             nbt.setTag("quests", quests);
+            if (!questOrder.isEmpty()) nbt.setBoolean(ORDERED_QUESTS, true);
+            else nbt.removeTag(ORDERED_QUESTS);
         }
         return nbt;
     }
@@ -130,6 +173,7 @@ public class QuestLine extends UuidDatabase<IQuestLineEntry> implements IQuestLi
         // MITE throws when getTagList sees a present non-list tag; upstream treats that case as empty.
         if (nbt.hasKey("quests") && nbt.getTag("quests").getId() == 9) {
             NBTTagList quests = nbt.getTagList("quests");
+            List<UUID> loadedOrder = new ArrayList<>();
             for (int i = 0; i < quests.tagCount(); i++) {
                 NBTBase item = quests.tagAt(i);
                 if (item.getId() != 10) {
@@ -146,7 +190,9 @@ public class QuestLine extends UuidDatabase<IQuestLineEntry> implements IQuestLi
                     continue;
                 }
                 put(questId, new QuestLineEntry(quest));
+                loadedOrder.add(questId);
             }
+            if (nbt.getBoolean(ORDERED_QUESTS)) setQuestOrder(loadedOrder);
         }
         setupProps();
     }

@@ -16,8 +16,8 @@ import net.minecraft.ResourceLocation;
 /**
  * Direction-bound RustedIronCore transport for mutation frames.
  *
- * <p>Requests only ever arrive on {@link #C2S_CHANNEL} and results only leave on
- * {@link #S2C_CHANNEL}, and each channel decodes through the matching direction-bound codec method,
+ * <p>Requests arrive on {@link #C2S_CHANNEL} or a registered C2S extension channel. Results leave on
+ * {@link #S2C_CHANNEL}. Each reader decodes through the matching direction-bound codec method,
  * so an inbound frame carrying result bytes is refused before reaching the dispatcher.</p>
  *
  * <p>Channel names use the three-argument {@code ResourceLocation} constructor to skip resource
@@ -55,8 +55,12 @@ public final class MutationTransportPackets {
     }
 
     public static void registerServer(RequestReceiver receiver) {
+        registerServer(C2S_CHANNEL, receiver);
+    }
+
+    public static void registerServer(ResourceLocation channel, RequestReceiver receiver) {
         Objects.requireNonNull(receiver, "receiver");
-        PacketReader.registerServerPacketReader(C2S_CHANNEL, buffer -> readRequest(buffer, receiver));
+        PacketReader.registerServerPacketReader(channel, buffer -> readRequest(channel, buffer, receiver));
     }
 
     public static void registerClient(ResultReceiver receiver) {
@@ -65,17 +69,21 @@ public final class MutationTransportPackets {
     }
 
     public static Packet c2s(MutationRequest request) {
+        return c2s(C2S_CHANNEL, request);
+    }
+
+    public static Packet c2s(ResourceLocation channel, MutationRequest request) {
         if (request == null) {
-            return new RejectedPacket(C2S_CHANNEL);
+            return new RejectedPacket(channel);
         }
         try {
             byte[] encoded = MutationCodec.encodeRequest(request);
             if (encoded.length > PacketLimits.MAX_ENVELOPE_BYTES) {
-                return new RejectedPacket(C2S_CHANNEL);
+                return new RejectedPacket(channel);
             }
-            return new EncodedPacket(C2S_CHANNEL, encoded);
+            return new EncodedPacket(channel, encoded);
         } catch (RuntimeException invalid) {
-            return new RejectedPacket(C2S_CHANNEL);
+            return new RejectedPacket(channel);
         }
     }
 
@@ -112,14 +120,14 @@ public final class MutationTransportPackets {
         return MutationCodec.decodeResult(encoded.encoded);
     }
 
-    private static Packet readRequest(PacketByteBuf buffer, RequestReceiver receiver) {
+    private static Packet readRequest(ResourceLocation channel, PacketByteBuf buffer, RequestReceiver receiver) {
         byte[] encoded = readBytes(buffer, MutationCodec.MAX_ENCODED_REQUEST_BYTES);
         if (encoded == null) {
-            return new RejectedPacket(C2S_CHANNEL);
+            return new RejectedPacket(channel);
         }
         Optional<MutationRequest> decoded = MutationCodec.decodeRequest(encoded);
-        return decoded.<Packet>map(request -> new InboundRequestPacket(request, receiver))
-            .orElseGet(() -> new RejectedPacket(C2S_CHANNEL));
+        return decoded.<Packet>map(request -> new InboundRequestPacket(channel, request, receiver))
+            .orElseGet(() -> new RejectedPacket(channel));
     }
 
     private static Packet readResult(PacketByteBuf buffer, ResultReceiver receiver) {
@@ -191,10 +199,12 @@ public final class MutationTransportPackets {
     }
 
     private static final class InboundRequestPacket implements Packet {
+        private final ResourceLocation channel;
         private final MutationRequest request;
         private final RequestReceiver receiver;
 
-        private InboundRequestPacket(MutationRequest request, RequestReceiver receiver) {
+        private InboundRequestPacket(ResourceLocation channel, MutationRequest request, RequestReceiver receiver) {
+            this.channel = channel;
             this.request = request;
             this.receiver = receiver;
         }
@@ -214,7 +224,7 @@ public final class MutationTransportPackets {
 
         @Override
         public ResourceLocation getChannel() {
-            return C2S_CHANNEL;
+            return channel;
         }
     }
 

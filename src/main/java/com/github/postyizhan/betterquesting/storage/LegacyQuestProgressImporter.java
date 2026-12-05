@@ -813,7 +813,8 @@ final class LegacyQuestProgressImporter {
                     return Validation.invalid(sorted(users),
                         location + " duplicates quest record " + questId);
                 }
-                boolean unknownQuest = quests.get(questId) == null;
+                // The legacy source and its split plan stay byte-for-byte verifiable after a quest is retired.
+                boolean unknownQuest = quests.get(questId) == null && !quests.isQuestRetired(questId);
 
                 TypedMember completed = fields.get("completed");
                 if (completed == null || completed.type() != 9 || !completed.value().isJsonObject()) {

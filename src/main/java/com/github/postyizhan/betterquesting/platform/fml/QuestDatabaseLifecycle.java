@@ -1,21 +1,34 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
+import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Rejected;
+import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
 import com.github.postyizhan.betterquesting.storage.QuestDatabasePersistence;
+import com.github.postyizhan.betterquesting.storage.QuestDatabasePersistence.EditResult;
 import com.github.postyizhan.betterquesting.storage.migration.MigrationReport;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 /** Server lifecycle for the shared quest and quest-line document. */
 public final class QuestDatabaseLifecycle {
+    static final String EDITORS_PATH = "QuestEditors.txt";
+    private static final int MAX_EDITORS_BYTES = 16 * 1024;
     private final WorldStorage storage;
     private final QuestDatabasePersistence persistence;
     private final String build;
     private boolean retryOnWorldSave;
+    private boolean availableForEdit;
+    private Set<UUID> editors = Set.of();
 
     public QuestDatabaseLifecycle(
         WorldStorage storage,
@@ -33,7 +46,51 @@ public final class QuestDatabaseLifecycle {
     }
 
     public JsonDocumentStore.Outcome onServerStarted() throws IOException {
-        return persistence.load();
+        availableForEdit = false;
+        editors = Set.of();
+        JsonDocumentStore.Outcome outcome = persistence.load();
+        if (outcome != JsonDocumentStore.Outcome.QUARANTINED) {
+            try {
+                editors = storage.read(EDITORS_PATH, input -> {
+                    byte[] raw = input.readNBytes(MAX_EDITORS_BYTES + 1);
+                    if (raw.length > MAX_EDITORS_BYTES) throw new IOException("Editor list exceeds byte limit");
+                    return parseEditors(new String(raw, StandardCharsets.UTF_8));
+                }).orElseGet(Set::of);
+            } catch (IOException | RuntimeException failure) {
+                BetterQuestingMod.LOGGER.warn("Could not load BetterQuesting {}", EDITORS_PATH, failure);
+            }
+            availableForEdit = true;
+        }
+        return outcome;
+    }
+
+    private static Set<UUID> parseEditors(String text) throws IOException {
+        Set<UUID> ids = new HashSet<>();
+        for (String source : text.split("\\R")) {
+            String line = source.strip();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            try {
+                UUID id = UUID.fromString(line);
+                if (!id.toString().equals(line)) throw new IllegalArgumentException();
+                ids.add(id);
+            } catch (IllegalArgumentException malformed) {
+                throw new IOException("Editor list requires one canonical lowercase UUID per line", malformed);
+            }
+        }
+        return Set.copyOf(ids);
+    }
+
+    boolean isQuestEditor(UUID playerId) {
+        return availableForEdit && playerId != null && editors.contains(playerId);
+    }
+
+    EditResult editQuests(long expectedRevision, QuestEditPayload edit) throws IOException, Rejected {
+        if (!availableForEdit) throw new Rejected(Reason.DATABASE_UNAVAILABLE);
+        return persistence.edit(expectedRevision, edit, build);
+    }
+
+    long editRevision() {
+        return persistence.editRevision();
     }
 
     public void onWorldSave() throws IOException {
@@ -42,6 +99,7 @@ public final class QuestDatabaseLifecycle {
 
     public void onWorldSave(boolean worldBeingDeleted) throws IOException {
         if (worldBeingDeleted) {
+            availableForEdit = false;
             retryOnWorldSave = false;
             persistence.clearDatabases();
             return;
@@ -64,6 +122,7 @@ public final class QuestDatabaseLifecycle {
     }
 
     public void onServerStopping(boolean worldBeingDeleted) throws IOException {
+        availableForEdit = false;
         if (worldBeingDeleted || persistence.isWritesDisabled()) {
             retryOnWorldSave = false;
             persistence.clearDatabases();

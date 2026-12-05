@@ -39,9 +39,9 @@ import org.apache.logging.log4j.Logger;
 public class QuestInstance implements IQuest {
     private static final Logger LOGGER = LogManager.getLogger("BetterQuesting/QuestInstance");
 
-    private final TaskStorage tasks = new TaskStorage();
-    private final RewardStorage rewards = new RewardStorage();
-    private final Map<UUID, NBTTagCompound> completeUsers = new HashMap<>();
+    private final TaskStorage tasks;
+    private final RewardStorage rewards;
+    private final Map<UUID, NBTTagCompound> completeUsers;
     private Set<UUID> preRequisites = new HashSet<>();
     private final Map<UUID, RequirementType> prereqTypes = new HashMap<>();
     private final PropertyContainer qInfo = new PropertyContainer();
@@ -52,8 +52,30 @@ public class QuestInstance implements IQuest {
     }
 
     public QuestInstance(DirtyPlayerSink dirtyPlayers) {
+        tasks = new TaskStorage();
+        rewards = new RewardStorage();
+        completeUsers = new HashMap<>();
         this.dirtyPlayers = dirtyPlayers == null ? DirtyPlayerSink.NO_OP : dirtyPlayers;
         setupProps();
+    }
+
+    private QuestInstance(QuestInstance source) {
+        tasks = source.tasks;
+        rewards = source.rewards;
+        completeUsers = source.completeUsers;
+        dirtyPlayers = source.dirtyPlayers;
+        qInfo.readFromNBT(source.writeProperties());
+        preRequisites.addAll(source.preRequisites);
+        prereqTypes.putAll(source.prereqTypes);
+    }
+
+    /** Copies the fields that quest definition edits may change. Runtime progress and task/reward tables are shared. */
+    public QuestInstance copyForDefinitionEdit() {
+        return new QuestInstance(this);
+    }
+
+    public NBTTagCompound writeProperties() {
+        return qInfo.writeToNBT(new NBTTagCompound());
     }
 
     public void setDirtyPlayerSink(DirtyPlayerSink dirtyPlayers) {
@@ -617,7 +639,7 @@ public class QuestInstance implements IQuest {
 
     @Override
     public NBTTagCompound writeToNBT(NBTTagCompound nbt) {
-        nbt.setTag("properties", qInfo.writeToNBT(new NBTTagCompound()));
+        nbt.setTag("properties", writeProperties());
         nbt.setTag("tasks", tasks.writeToNBT(new NBTTagList(), null));
         nbt.setTag("rewards", rewards.writeToNBT(new NBTTagList(), null));
         NBTTagList requirements = new NBTTagList();

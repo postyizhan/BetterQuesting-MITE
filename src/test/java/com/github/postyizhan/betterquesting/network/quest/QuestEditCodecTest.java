@@ -25,6 +25,33 @@ class QuestEditCodecTest {
     private static final UUID ID_B = new UUID(2L, 1002L);
     private static final UUID ID_C = new UUID(3L, 1003L);
 
+    @Test
+    void sortCarriesOrderedQuestIdsAndItsLine() {
+        var sort = new QuestEditPayload(Action.SORT, null, List.of(ID_B, ID_A), false, ID_C);
+        NBTTagCompound raw = QuestEditCodec.encode(sort).orElseThrow();
+        assertEquals(4, raw.getInteger("action"));
+        assertEquals(ID_C, UuidValueType.QUEST_LINE.tryReadLongId(raw).orElseThrow());
+        var decoded = QuestEditCodec.decode(raw).orElseThrow();
+        assertEquals(Action.SORT, decoded.action());
+        assertEquals(ID_C, decoded.lineId());
+        assertEquals(List.of(ID_B, ID_A), decoded.questIds());
+        raw.removeTag("questLineIDLow");
+        assertTrue(QuestEditCodec.decode(raw).isEmpty());
+    }
+
+    @Test
+    void rejectsTruncatingActionCodesAndLossyUuidHalves() {
+        var edit = rawEdit(dataList(entryTag(ID_A, namedConfig("A"))));
+        edit.setLong("action", 1L << 32);
+        assertTrue(QuestEditCodec.decode(edit).isEmpty());
+        edit.setDouble("action", 0.75);
+        assertTrue(QuestEditCodec.decode(edit).isEmpty());
+
+        var id = UuidValueType.QUEST.writeId(ID_A);
+        id.setDouble("questIDLow", 1001.5);
+        assertTrue(QuestEditCodec.decode(rawDelete(dataList(id))).isEmpty());
+    }
+
     private static UUID id(int number) {
         return new UUID(number, 10_000L + number);
     }
@@ -297,7 +324,7 @@ class QuestEditCodecTest {
         void outOfRangeActionIsRejected() {
             // The payload carries a well-formed "data" list so only the action range check can reject it.
             NBTTagList validData = dataList(entryTag(ID_A, namedConfig("A")));
-            for (int action : new int[] {-1, 4, 99}) {
+            for (int action : new int[] {-1, 5, 99}) {
                 NBTTagCompound raw = rawEdit(validData);
                 raw.setInteger(QuestEditCodec.TAG_ACTION, action);
 

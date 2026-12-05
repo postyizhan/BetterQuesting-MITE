@@ -17,7 +17,9 @@ import java.util.UUID;
  *   <li>{@code entries} are meaningful only for {@link Action#EDIT} and
  *       {@link Action#CREATE};</li>
  *   <li>{@code questIds} are meaningful only for {@link Action#DELETE} and
- *       {@link Action#COMPLETE};</li>
+ *       {@link Action#COMPLETE} and {@link Action#SORT};</li>
+ *   <li>{@code lineId} selects the line for {@link Action#SORT} and may place
+ *       a batch of new quests in one line for {@link Action#CREATE};</li>
  *   <li>{@code complete} is meaningful only for {@link Action#COMPLETE}.</li>
  * </ul>
  *
@@ -38,9 +40,10 @@ public final class QuestEditPayload {
     private final List<Entry> entries;
     private final List<UUID> questIds;
     private final boolean complete;
+    private final UUID lineId;
 
     /**
-     * Sole constructor; normalizes the action-dependent fields so the
+     * Normalizes the action-dependent fields so the
      * documented invariants hold for every instance, and defensively copies
      * the lists so the payload owns its state.
      *
@@ -58,22 +61,31 @@ public final class QuestEditPayload {
      * @param entries  the edit/create entries; validated and copied only for
      *                 {@link Action#EDIT}/{@link Action#CREATE}, ignored
      *                 (even when {@code null}) for the other actions
-     * @param questIds the delete/complete target ids; validated and copied only
-     *                 for {@link Action#DELETE}/{@link Action#COMPLETE}, ignored
+     * @param questIds the delete/complete/sort target ids; validated and copied only
+     *                 for {@link Action#DELETE}/{@link Action#COMPLETE}/{@link Action#SORT}, ignored
      *                 (even when {@code null}) for the other actions
      * @param complete the completion flag, meaningful only for {@link Action#COMPLETE}
      * @throws NullPointerException if {@code action} is null, or if a list the
      *                              action actually uses is null or contains a null element
      */
     public QuestEditPayload(Action action, List<Entry> entries, List<UUID> questIds, boolean complete) {
+        this(action, entries, questIds, complete, null);
+    }
+
+    public QuestEditPayload(Action action, List<Entry> entries, List<UUID> questIds, boolean complete, UUID lineId) {
         this.action = Objects.requireNonNull(action, "action");
         boolean usesEntries = action == Action.EDIT || action == Action.CREATE;
-        boolean usesIds = action == Action.DELETE || action == Action.COMPLETE;
+        boolean usesIds = action == Action.DELETE || action == Action.COMPLETE || action == Action.SORT;
         this.entries = List.copyOf(
                 usesEntries ? Objects.requireNonNull(entries, "entries") : List.<Entry>of());
         this.questIds = List.copyOf(
                 usesIds ? Objects.requireNonNull(questIds, "questIds") : List.<UUID>of());
         this.complete = action == Action.COMPLETE && complete;
+        this.lineId = switch (action) {
+            case CREATE -> lineId;
+            case SORT -> Objects.requireNonNull(lineId, "lineId");
+            default -> null;
+        };
     }
 
     /**
@@ -91,7 +103,7 @@ public final class QuestEditPayload {
     }
 
     /**
-     * @return the delete/complete target ids, never null (empty when not applicable)
+     * @return the delete/complete/sort target ids, never null (empty when not applicable)
      */
     public List<UUID> questIds() {
         return questIds;
@@ -105,14 +117,19 @@ public final class QuestEditPayload {
         return complete;
     }
 
+    public UUID lineId() {
+        return lineId;
+    }
+
     /**
-     * The four quest edit actions carried by the upstream wire protocol.
+     * The original four wire codes followed by the port's line-scoped sort action.
      */
     public enum Action {
         EDIT(0),
         DELETE(1),
         COMPLETE(2),
-        CREATE(3);
+        CREATE(3),
+        SORT(4);
 
         private final int wireCode;
 
@@ -129,7 +146,7 @@ public final class QuestEditPayload {
 
         /**
          * @param code the raw {@code "action"} value
-         * @return the matching action, or empty for any code outside 0..3
+         * @return the matching action, or empty for an unknown code
          */
         public static Optional<Action> fromWireCode(int code) {
             for (Action action : values()) {

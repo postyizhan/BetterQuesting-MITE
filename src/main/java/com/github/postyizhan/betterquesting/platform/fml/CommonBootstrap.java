@@ -75,6 +75,7 @@ public final class CommonBootstrap {
         NameSyncServerWiring.registerReader();
         PartySyncServerWiring.registerReader();
         MutationServerWiring.registerReader();
+        QuestEditServerWiring.registerReader();
         RewardClaimServerWiring.registerReader();
         StandardTaskFactories.register();
         StandardRewardFactories.register();
@@ -224,6 +225,11 @@ public final class CommonBootstrap {
             && !questProgressWritesBlocked && !questDatabaseStopPending && progress != null
             && progress.state() == QuestProgressLifecycle.State.WRITABLE
             ? progress : null;
+    }
+
+    static QuestDatabaseLifecycle writableQuestDatabase(Object server) {
+        return questDatabaseActiveForSync(server) && !questProgressWritesBlocked && !questDatabaseStopPending
+            ? questDatabaseLifecycle : null;
     }
 
     static boolean partyManagerActiveForSync(MinecraftServer server) {

@@ -15,9 +15,13 @@ import java.util.Set;
 import java.util.UUID;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 public class QuestDatabase extends UuidDatabase<IQuest> implements IQuestDatabase {
+    private static final Logger LOGGER = LogManager.getLogger(QuestDatabase.class);
     public static final QuestDatabase INSTANCE = new QuestDatabase();
+    private final Set<UUID> retiredQuestIds = new HashSet<>();
     private DirtyPlayerSink dirtyPlayers;
 
     public QuestDatabase() {
@@ -33,6 +37,49 @@ public class QuestDatabase extends UuidDatabase<IQuest> implements IQuestDatabas
         values().forEach(quest -> {
             if (quest instanceof QuestInstance instance) instance.setDirtyPlayerSink(this.dirtyPlayers);
         });
+    }
+
+    public synchronized QuestDatabase copyForDefinitionEdit() {
+        QuestDatabase copy = new QuestDatabase();
+        copy.putAll(this);
+        copy.retiredQuestIds.addAll(retiredQuestIds);
+        return copy;
+    }
+
+    public synchronized void replaceDefinitions(QuestDatabase definitions) {
+        clear();
+        putAll(definitions);
+        retiredQuestIds.addAll(definitions.retiredQuestIds);
+        setDirtyPlayerSink(dirtyPlayers);
+    }
+
+    public synchronized void retireQuest(UUID id) {
+        super.remove(id);
+        retiredQuestIds.add(id);
+    }
+
+    public synchronized boolean isQuestRetired(UUID id) {
+        return retiredQuestIds.contains(id);
+    }
+
+    public synchronized Set<UUID> retiredQuestIds() {
+        return Set.copyOf(retiredQuestIds);
+    }
+
+    @Override
+    public synchronized void clear() {
+        super.clear();
+        retiredQuestIds.clear();
+    }
+
+    public void markDefinitionRemovalsDirty(Set<UUID> affectedPlayers) {
+        if (affectedPlayers.isEmpty()) return;
+        try {
+            dirtyPlayers.markDirty(affectedPlayers);
+        } catch (RuntimeException failure) {
+            // The edit is already saved. Retired IDs also cover stale progress at the next load.
+            LOGGER.warn("Could not mark quest deletion progress for saving", failure);
+        }
     }
 
     @Override

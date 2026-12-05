@@ -3,12 +3,19 @@ package com.github.postyizhan.betterquesting.storage;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonSchemaFields;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
+import com.github.postyizhan.betterquesting.api.util.NbtUuid.UuidValueType;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
+import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction;
+import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Rejected;
+import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
 import com.github.postyizhan.betterquesting.storage.migration.MigrationReport;
 import java.io.IOException;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import net.minecraft.NBTBase;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
@@ -23,6 +30,8 @@ import net.minecraft.NBTTagList;
  */
 public final class QuestDatabasePersistence {
     public static final String PATH = "QuestDatabase.json";
+    private static final String EDIT_REVISION = "miteQuestEditRevision";
+    private static final String RETIRED_QUESTS = "miteRetiredQuests";
 
     private final QuestDatabase quests;
     private final QuestLineDatabase questLines;
@@ -32,6 +41,7 @@ public final class QuestDatabasePersistence {
     private Optional<MigrationReport.Update> lastMigrationReport = Optional.empty();
     private boolean writesDisabled;
     private boolean sessionBlocked;
+    private long editRevision;
 
     public QuestDatabasePersistence(
         QuestDatabase quests,
@@ -56,6 +66,7 @@ public final class QuestDatabasePersistence {
     /** Loads both databases as one unit, clearing both whenever the document cannot be applied. */
     public synchronized JsonDocumentStore.Outcome load() throws IOException {
         writesDisabled = true;
+        editRevision = 0;
         if (sessionBlocked) {
             clearDatabases();
             return JsonDocumentStore.Outcome.QUARANTINED;
@@ -117,6 +128,10 @@ public final class QuestDatabasePersistence {
             clearDatabases();
             throw failure;
         }
+        if (!readRetiredQuests(result.root(), loadedQuests)) {
+            store.quarantine(PATH);
+            return JsonDocumentStore.Outcome.QUARANTINED;
+        }
         if (migrationReport != null) {
             try {
                 lastMigrationReport = migrationReport.recordUnresolvedTaskFactories(loadedQuests);
@@ -135,6 +150,7 @@ public final class QuestDatabasePersistence {
         }
         replaceDatabases(loadedQuests, loadedQuestLines);
         preservedEmbeddedQuestSettings = loadedEmbeddedQuestSettings;
+        if (result.root().hasKey(EDIT_REVISION)) editRevision = result.root().getLong(EDIT_REVISION);
         writesDisabled = false;
         return result.outcome();
     }
@@ -144,16 +160,44 @@ public final class QuestDatabasePersistence {
         if (writesDisabled) {
             return;
         }
+        save(build, editRevision);
+    }
+
+    /** Shares the writer and lock used by world saves. A failed save leaves the edit revision reusable. */
+    public synchronized EditResult edit(long expectedRevision, QuestEditPayload edit, String build)
+        throws IOException, Rejected {
+        if (writesDisabled || editRevision == Long.MAX_VALUE) throw new Rejected(Reason.DATABASE_UNAVAILABLE);
+        if (expectedRevision != editRevision) throw new Rejected(Reason.STALE_REVISION);
+        long nextRevision = editRevision + 1;
+        List<UUID> createdIds = QuestEditTransaction.apply(quests, questLines, edit, () -> {
+            save(build, nextRevision);
+            editRevision = nextRevision;
+        });
+        return new EditResult(nextRevision, createdIds);
+    }
+
+    public synchronized long editRevision() {
+        return editRevision;
+    }
+
+    public record EditResult(long revision, List<UUID> createdIds) {}
+
+    private void save(String build, long revision) throws IOException {
         NBTTagCompound root = new NBTTagCompound();
         synchronized (quests) {
             synchronized (questLines) {
                 root.setTag("questDatabase", quests.writeToNBT(new NBTTagList(), null));
                 root.setTag("questLines", questLines.writeToNBT(new NBTTagList(), null));
+                var retired = quests.retiredQuestIds();
+                if (!retired.isEmpty()) {
+                    root.setTag(RETIRED_QUESTS, UuidValueType.QUEST.writeIds(retired.stream().sorted().toList()));
+                }
             }
         }
         if (preservedEmbeddedQuestSettings != null) {
             root.setTag("questSettings", preservedEmbeddedQuestSettings.copy());
         }
+        if (revision > 0) root.setLong(EDIT_REVISION, revision);
         JsonSchemaFields.stamp(root, build);
         store.save(PATH, root, true);
     }
@@ -183,14 +227,26 @@ public final class QuestDatabasePersistence {
         return root.hasKey("questDatabase")
             && root.hasKey("questLines")
             && NbtCompat.getTagId(root, "questDatabase") == 9
-            && NbtCompat.getTagId(root, "questLines") == 9;
+            && NbtCompat.getTagId(root, "questLines") == 9
+            && (!root.hasKey(RETIRED_QUESTS) || NbtCompat.getTagId(root, RETIRED_QUESTS) == 9)
+            && (!root.hasKey(EDIT_REVISION)
+                || (NbtCompat.getTagId(root, EDIT_REVISION) == 4 && root.getLong(EDIT_REVISION) >= 0));
+    }
+
+    private boolean readRetiredQuests(NBTTagCompound root, QuestDatabase database) {
+        NBTTagList retired = NbtCompat.getListOrEmpty(root, RETIRED_QUESTS);
+        for (int index = 0; index < retired.tagCount(); index++) {
+            UUID id = UuidValueType.QUEST.tryReadLongId(NbtCompat.getCompoundAt(retired, index)).orElse(null);
+            if (id == null || database.containsKey(id) || database.isQuestRetired(id)) return false;
+            database.retireQuest(id);
+        }
+        return true;
     }
 
     private void replaceDatabases(QuestDatabase loadedQuests, QuestLineDatabase loadedQuestLines) {
         synchronized (quests) {
             synchronized (questLines) {
-                quests.clear();
-                quests.putAll(loadedQuests);
+                quests.replaceDefinitions(loadedQuests);
                 questLines.setOrderedEntries(loadedQuestLines.getOrderedEntries());
             }
         }

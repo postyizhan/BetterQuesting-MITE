@@ -96,6 +96,7 @@ public final class QuestProgressPersistence {
         boolean oversized = false;
         boolean invalid = false;
         boolean blocked = false;
+        Set<UUID> retiredQuests = quests.retiredQuestIds();
         for (String file : files) {
             Optional<UUID> pathUuid = parseCanonicalFileUuid(file);
             if (pathUuid.isEmpty()) {
@@ -111,6 +112,7 @@ public final class QuestProgressPersistence {
                 invalid |= !read.oversized();
                 continue;
             }
+            discardRetiredQuestProgress(read.root(), retiredQuests);
             ValidationResult validation = validatePlayerRoot(read.root(), uuid);
             if (validation.status() == ValidationStatus.INVALID) {
                 issues.add(DIRECTORY + "/" + file + ": " + validation.issue());
@@ -144,6 +146,21 @@ public final class QuestProgressPersistence {
         List<UUID> loaded = staged.stream().map(StagedPlayer::uuid).toList();
         return new LoadReport(loaded.isEmpty() ? LoadStatus.ABSENT : LoadStatus.LOADED,
             loaded, List.of(), legacyMigration);
+    }
+
+    /** A committed deletion may reach disk before the next player save. Keep all other IDs subject to validation. */
+    private static void discardRetiredQuestProgress(NBTTagCompound root, Set<UUID> retiredQuests) {
+        if (retiredQuests.isEmpty() || NbtCompat.getTagId(root, "questProgress") != 9) return;
+        NBTTagList records = root.getTagList("questProgress");
+        NBTTagList remaining = new NBTTagList();
+        for (var record : NbtCompat.elements(records)) {
+            if (record instanceof NBTTagCompound quest) {
+                UUID id = scanQuestId(quest, "questProgress").id();
+                if (id != null && retiredQuests.contains(id)) continue;
+            }
+            remaining.appendTag(record);
+        }
+        root.setTag("questProgress", remaining);
     }
 
     /** Saves exactly one player's progress using the upstream root shape and canonical UUID path. */
