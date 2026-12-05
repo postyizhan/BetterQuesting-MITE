@@ -618,7 +618,7 @@ class NameSyncClientWiringTest {
             assertNull(wiring.currentSession());
             assertNull(wiring.currentCache(), "重连后的成功交付同样释放缓存引用");
         } finally {
-            NameSyncClientWiring.restoreEntryPoint(previous);
+            NameSyncClientWiring.swapEntryPointForTest(previous);
         }
     }
 
@@ -626,19 +626,28 @@ class NameSyncClientWiringTest {
      * 16. 源码级锁：mixin 的登录/终止注入点确实调用上面那两个静态入口。
      *
      * <p>mixin 无法在单测里应用，这条断言固定「真实钩子路径」的上半段：注入点 → 静态入口。
-     * 上半段一旦改名或改调 {@code closeSession()}，用例立即失败。</p>
+     * 只检查「文件里出现这串字符」不够——把调用注释掉仍会命中；所以先剥掉注释与字面量，
+     * 再按方法体定位：{@code handleLogin} 注入点直接调 {@code onLogin}，五个断线注入点
+     * 都必须调 {@code terminate()}，{@code terminate()} 体内调 {@code onTerminal}，
+     * 且整份源码只有一处 {@code onTerminal} 绑定。</p>
      */
     @Test
     void theMixinBindsTheLifecycleHooksToTheseEntryPoints() throws IOException {
-        String source = Files.readString(Path.of(
+        String code = codeOnly(Files.readString(Path.of(
             "src/main/java/com/github/postyizhan/betterquesting/platform/fml/mixin/client/"
-                + "NetClientHandlerLoginSyncMixin.java"));
-        assertTrue(source.contains(
-            "NameSyncClientWiring.onLogin((NetClientHandler) (Object) this)"),
-            "登录注入点必须调用 onLogin");
-        assertTrue(source.contains(
-            "NameSyncClientWiring.onTerminal((NetClientHandler) (Object) this)"),
-            "终止注入点必须调用 onTerminal");
+                + "NetClientHandlerLoginSyncMixin.java")));
+
+        assertTrue(methodBody(code, "betterquesting$onLogin(")
+                .contains("NameSyncClientWiring.onLogin((NetClientHandler) (Object) this)"),
+            "handleLogin 注入点必须调用 onLogin");
+        assertEquals(5, countOccurrences(code, "terminate();"),
+            "quitWithPacket/handleKickDisconnect/handleErrorMessage/disconnect/cleanup "
+                + "五个注入点都必须调用 terminate()");
+        assertTrue(methodBody(code, "private void terminate()")
+                .contains("NameSyncClientWiring.onTerminal((NetClientHandler) (Object) this)"),
+            "terminate() 必须调用 onTerminal");
+        assertEquals(1, countOccurrences(code, "NameSyncClientWiring.onTerminal("),
+            "整份源码只应有一处 onTerminal 绑定（注释掉的重复不算）");
     }
 
     /**
@@ -678,6 +687,19 @@ class NameSyncClientWiringTest {
             assertNotNull(wiring.currentSession(), "整包被拒不等于会话失效，仍应等待合法回包");
             assertEquals(cache, wiring.currentCache());
         }
+
+        // 被拒之后会话仍可用：一条合法全量回包必须照常应用。
+        // 若解码失败分支错误地把会话置为已完成（却仍返回 REJECTED），这里会失败。
+        NameCache validSource = new NameCache();
+        UUID laterId = new UUID(13L, 1300L);
+        validSource.updateName(laterId, "Charlie", false);
+        for (QuestingFragment fragment : fragmentsOf(validSource, NameSyncRequest.everything())) {
+            wiring.receive(null, fragment);
+        }
+        assertEquals(1, cache.size(), "被拒后合法回包必须能应用");
+        assertEquals("Charlie", cache.getName(laterId));
+        assertNull(cache.getUUID("Alpha"), "merge=false 的合法回包替换缓存");
+        assertNull(wiring.currentSession());
     }
 
     private static NBTTagCompound entryTag(String uuid, String name) {
@@ -686,6 +708,71 @@ class NameSyncClientWiringTest {
         tag.setString(NameSyncPayloadCodec.TAG_NAME, name);
         tag.setBoolean(NameSyncPayloadCodec.TAG_IS_OP, false);
         return tag;
+    }
+
+    /** 去掉 Java 注释与字符串/字符字面量内容，只留代码骨架：注释掉的调用不再命中。 */
+    private static String codeOnly(String source) {
+        StringBuilder skeleton = new StringBuilder(source.length());
+        int index = 0;
+        while (index < source.length()) {
+            char current = source.charAt(index);
+            if (current == '/' && index + 1 < source.length()
+                && source.charAt(index + 1) == '/') {
+                while (index < source.length() && source.charAt(index) != '\n') {
+                    index++;
+                }
+            } else if (current == '/' && index + 1 < source.length()
+                && source.charAt(index + 1) == '*') {
+                index += 2;
+                while (index + 1 < source.length()
+                    && !(source.charAt(index) == '*' && source.charAt(index + 1) == '/')) {
+                    index++;
+                }
+                index = Math.min(index + 2, source.length());
+            } else if (current == '"' || current == '\'') {
+                char quote = current;
+                skeleton.append(' ');
+                index++;
+                while (index < source.length() && source.charAt(index) != quote) {
+                    index += source.charAt(index) == '\\' ? 2 : 1;
+                }
+                index++;
+            } else {
+                skeleton.append(current);
+                index++;
+            }
+        }
+        return skeleton.toString();
+    }
+
+    /** 截取 {@code signature} 之后第一对配对花括号内的正文，忽略字面量里的花括号。 */
+    private static String methodBody(String code, String signature) {
+        int start = code.indexOf(signature);
+        assertTrue(start >= 0, "找不到方法签名: " + signature);
+        int open = code.indexOf('{', start);
+        assertTrue(open > start, "找不到方法体: " + signature);
+        int depth = 0;
+        for (int index = open; index < code.length(); index++) {
+            if (code.charAt(index) == '{') {
+                depth++;
+            } else if (code.charAt(index) == '}') {
+                depth--;
+                if (depth == 0) {
+                    return code.substring(open + 1, index);
+                }
+            }
+        }
+        throw new AssertionError("方法体没有闭合: " + signature);
+    }
+
+    private static int countOccurrences(String haystack, String needle) {
+        int count = 0;
+        int index = haystack.indexOf(needle);
+        while (index >= 0) {
+            count++;
+            index = haystack.indexOf(needle, index + needle.length());
+        }
+        return count;
     }
 
     /** 600 条 60 字符名称的条目：回包被切成多片。 */

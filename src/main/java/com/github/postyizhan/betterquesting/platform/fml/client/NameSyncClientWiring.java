@@ -271,17 +271,12 @@ public final class NameSyncClientWiring {
 
     /**
      * 把 {@link #onLogin} / {@link #onTerminal} 临时指向 {@code wiring}，返回原实例；
-     * 仅测试使用，必须在 {@code finally} 里用 {@link #restoreEntryPoint} 还原。
+     * 仅测试使用，复原时把返回值再传进来一次（{@code finally} 里调用）。
      */
     static NameSyncClientWiring swapEntryPointForTest(NameSyncClientWiring wiring) {
         NameSyncClientWiring previous = entryPoint;
         entryPoint = Objects.requireNonNull(wiring, "wiring");
         return previous;
-    }
-
-    /** 还原 {@link #swapEntryPointForTest} 换下的实例；仅测试使用。 */
-    static void restoreEntryPoint(NameSyncClientWiring previous) {
-        entryPoint = Objects.requireNonNull(previous, "previous");
     }
 
     private static void receiveFromRic(EntityPlayer player, QuestingFragment fragment) {
@@ -354,7 +349,7 @@ public final class NameSyncClientWiring {
                 }
                 // 成功路径默认静默（需求：失败才 warn）；只有 -Dbq.debug.namesync=1 时才输出
                 try {
-                    debugLog.log("applied; the delivered name cache holds "
+                    debugLog.log("applied; the name cache holds "
                         + (cache == null ? 0 : cache.size()) + " names");
                 } catch (RuntimeException | Error ignored) {
                     // 观测钩子失败不影响已应用的结果
