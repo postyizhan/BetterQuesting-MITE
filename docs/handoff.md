@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+`loot_sync` 从干净副本 `0f2f7cb` 的 **4183 / 0 / 0 / 0** 增至 **4201 / 0 / 0 / 0**。全量离线重跑汇总 424 份 JUnit XML。接线、联机与变异证据见 §12.144。
+
 `score_sync` 与 `task_checkbox` 接线批次从干净副本的 **4160 / 0 / 0 / 0** 增至 **4183 / 0 / 0 / 0**，共 421 份 JUnit XML。协议、存档和反转证据见 §12.143。
 
 `station_edit` 批次从干净副本 `ac9cb20` 的 **4143 / 0 / 0 / 0** 增至 **4160 / 0 / 0 / 0**，离线全量重跑汇总 418 份 JUnit XML。接线及变异证据见 §12.142。
@@ -2930,6 +2932,8 @@ plan.md 阶段 9「所有编辑请求经服务端权限、对象版本和字段�
 - 审核（真实执行）：glm-5.4 写稿（`opencode` 1.19.6 + 本机 agent2api 网关），`gemini-4-hydrogen-sonar` R1 **`VERDICT: BLOCK`**——`decideDoesNotMutateRegistry` 断言的是一个从未传入被测方法的局部 `LootRegistry`，恒真；已删除该用例，并采纳其余 3 条非阻断（去掉重复断言、`Apply` 补 `NBTTagList` 型 `"data"`、`applyDoesNotMutatePayload` 改整串比较）与 2 条 javadoc 补充；R2 **`VERDICT: PASS`**，R2 的 2 条非阻断（`decideDoesNotMutatePayload` 加整串比较、空信封用例补消息断言）也已采纳。
 - **未验证**：没有频道注册与调用方（`NetLootSync`/`NetLootImport`/`PacketSender` 均未移植），`LootRegistry` 的真实收发未接线；专服未启动；无画面产出。
 
+只读生产频道及联机验证见 §12.144。
+
 ### 12.92 任务编辑报文的严格编解码（`QuestEditPayload` + `QuestEditCodec`）
 
 上游 `betterquesting:quest_edit`（`NetQuestEdit`）是编辑器的整条写路径：四个动作 `EDIT=0` / `DELETE=1` / `COMPLETE=2` / `CREATE=3`，三个键面 `"data"`（条目 list）、`"questIDs"`（id list）、`"state"`（布尔）。本片只做**线格式**，不做服务端执行（`editQuests`/`deleteQuests`/`completeQuests`/`createQuests` 的副作用仍在平台层）：
@@ -4000,3 +4004,22 @@ Linux aarch64 / Java 17 上以隔离存档运行 `./gradlew --offline runServer 
 `./gradlew --offline test --rerun-tasks --console=plain` 的 421 份 XML 汇总 **4183 / 0 / 0 / 0**。新增 23 项测试覆盖 RIC reader 往返、生产注册与生命周期调用点、只读可见性、计分板分批、限频、落盘重读及旧档迁移和重试。
 
 图形客户端的 checkbox 面板接入和真实联机验收待后续。Claude 烟测两次返回 `403 Insufficient account balance`，两个已配置的 Gemini 路由均返回 `model_not_found`。对 Qwen 补审提出的疑点逐项复核，确认索引查询由 `Map.get` 处理，空快照清理旧读数，含 NUL 与代理对的回包符合字节上限，客户端结果缓存保留较新的 ID，迁移清单刷新失败时保留已提交进度。Claude/Gemini 异源审核待补。
+
+### 12.144 `loot_sync` 战利品组清单接线
+
+- `betterquesting:loot_sync` 由两侧 RIC reader 注册。服务端从世界启动时加载的 `QuestLoot.json` 生成只读清单，每组包含 ID、原名称和奖励条目数。握手回包后推送首片，客户端也可主动刷新。有效空库返回 `AVAILABLE` 和空清单，缺失、不可读取或无法解析的库返回 `UNAVAILABLE`。
+- 读、续片、编辑和导入校验当前登录连接的 token。编辑和导入只读取请求头，每次有效请求回复 `READ_ONLY`，并共用每 60 秒每玩家 1 条、全局 20 条的拒绝日志预算。读和续片共用每秒每玩家 24 次、全局 480 次的请求预算。
+- 清单总长上限为 16 MiB，单片连同两层头部最多 32766 字节。Loom 重映射 jar 中 `TcpConnection.processReadPackets` 超过 2 MiB 的发送队列会触发 `disconnect.overflow`。客户端每收一片续取下一片，完整校验后替换视图，30 秒无进展时释放未完成的组装。客户端收到 `UNAVAILABLE` 即发布空清单，断开时清理连接内存中的清单和分片。
+
+Linux aarch64 / Java 17 专服与无头 TCP 探针通过生产 reader 往返。普通库返回两个组。缺失库和损坏库均完成登录并返回 `UNAVAILABLE`，有效空库完成登录并返回 `AVAILABLE`。四种场景都验证了主动刷新的结果和断开清理，每组 3 次编辑或导入均收到 `READ_ONLY`，专服各记录一条拒绝警告。另有 2,203,212 字节的回包经 68 片完整应用。四份存在的测试存档在运行前后的 SHA-256 一致，缺失的存档路径仍为空。
+
+两次变异均用 `./gradlew --offline test --rerun-tasks --console=plain --tests '*LootSync*Test'` 执行。定向基线为 **18 / 0 / 0 / 0**。核对源码和失败 XML 后恢复文件，两份源码校验和与变异前一致。
+
+| 临时变异 | XML 四元组 | 失败断言 |
+|---|---|---|
+| 断开时保留客户端视图 | 18 / 2 / 0 / 0 | `disconnectClearsTheAppliedSummaryAndPreventsLatePacketsFromRestoringIt`、`ignoresOldHandlersAndTokensAfterReconnect` 均仍可读到旧组 |
+| 让 `EDIT` 绕过拒绝分支 | 18 / 1 / 0 / 0 | `editsAndImportsAlwaysReturnReadOnlyAndShareTheWarningBudget` 中两次编辑实得 `AVAILABLE`，两次导入仍为 `READ_ONLY` |
+
+最终执行 `./gradlew --offline clean test --rerun-tasks --console=plain`，424 份 JUnit XML 汇总 **4201 / 0 / 0 / 0**，较开工基线新增 18 项。
+
+战利品浏览 GUI 待后续。Claude 两次烟测返回 `403 Insufficient account balance`，两个已配置 Gemini 路由均返回 `404 model_not_found`，指定异源审核待补。

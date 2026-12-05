@@ -228,6 +228,7 @@ public final class LoginSyncServerWiring {
                 SettingSyncServerWiring.sendOnLogin(serverPlayer);
                 InviteSyncServerWiring.sendOnLogin(serverPlayer);
                 StandardChannelServerWiring.sendOnLogin(serverPlayer);
+                LootSyncServerWiring.sendOnLogin(serverPlayer);
             }
         }
     }

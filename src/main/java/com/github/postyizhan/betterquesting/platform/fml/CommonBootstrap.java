@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.platform.fml;
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.core.BetterQuestingConstants;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
+import com.github.postyizhan.betterquesting.network.loot.LootSyncTransportPackets.Catalog;
 import com.github.postyizhan.betterquesting.network.probe.ProbePackets;
 import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginNameSnapshot;
@@ -59,6 +60,7 @@ public final class CommonBootstrap {
     private static Object questLootServer;
     private static QuestLootLifecycle questLootLifecycle;
     private static LootChestService lootChestService;
+    private static Catalog lootCatalog;
 
     private CommonBootstrap() {
     }
@@ -81,6 +83,7 @@ public final class CommonBootstrap {
         StationEditServerWiring.registerReader();
         RewardClaimServerWiring.registerReader();
         StandardChannelServerWiring.registerReaders();
+        LootSyncServerWiring.registerReader();
         StandardTaskFactories.register();
         StandardRewardFactories.register();
         Handlers.PlayerEvent.register(new IPlayerEventListener() {
@@ -362,17 +365,16 @@ public final class CommonBootstrap {
 
     private static void loadQuestLoot(MinecraftServer server) {
         if (server == questLootServer && lootChestService != null) return;
-        LootRegistry groups = new LootRegistry();
+        Optional<LootRegistry> loaded = Optional.empty();
         try {
             QuestLootPersistence persistence = new QuestLootPersistence(
                 MiteWorldStorage.resolveQuestLootRoot(server));
             QuestLootPersistence.AnalysisResult result =
                 startQuestLootLifecycle(server, new QuestLootLifecycle(persistence));
-            Optional<LootRegistry> loaded = persistence.loadGroups();
+            loaded = persistence.loadGroups();
             if (loaded.isPresent()) {
-                groups = loaded.get();
                 BetterQuestingMod.LOGGER.info("Loaded {} Loot Chest groups from read-only QuestLoot.json",
-                    groups.getEntries().size());
+                    loaded.orElseThrow().size());
             } else {
                 LoadLog decision = questLootLoadLog(result);
                 if (decision.warning()) {
@@ -387,12 +389,17 @@ public final class CommonBootstrap {
                 "BetterQuesting could not load QuestLoot.json. Unopened Loot Chests will be empty",
                 failure);
         }
-        lootChestService = new LootChestService(MiteWorldStorage.resolve(server), groups);
+        lootChestService = new LootChestService(MiteWorldStorage.resolve(server), loaded.orElseGet(LootRegistry::new));
+        lootCatalog = loaded.map(LootSyncServerWiring::capture).orElse(null);
         questLootServer = server;
     }
 
     static LootChestService lootChests(MinecraftServer server) {
         return server == questLootServer ? lootChestService : null;
+    }
+
+    static Catalog lootCatalog(Object server) {
+        return server == questLootServer ? lootCatalog : null;
     }
 
     static LoadLog questLootLoadLog(QuestLootPersistence.AnalysisResult result) {
@@ -764,6 +771,7 @@ public final class CommonBootstrap {
         questLootServer = null;
         questLootLifecycle = null;
         lootChestService = null;
+        lootCatalog = null;
     }
 
     private static void saveQuestSettings(MinecraftServer server, boolean worldBeingDeleted) {

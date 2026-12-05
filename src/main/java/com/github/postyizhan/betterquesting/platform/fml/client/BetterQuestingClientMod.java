@@ -25,6 +25,7 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
         SettingSyncTransportPackets.registerClient(LoginSyncClientWiring::receiveSettingsFromRic);
         RewardClaimClientWiring.registerReader();
         StandardChannelClientWiring.registerReaders();
+        LootSyncClientWiring.registerReader();
         SubmitStationWindow.registerClient(GuiSubmitStation::open);
         InitializationHandler.getInstance().registerInitializationHandler(QuestListHotkeys::register);
     }
