@@ -10,7 +10,7 @@ import net.fabricmc.api.ClientModInitializer;
  * <p>FishModLoader invokes {@code client} entrypoints only when the client starts; a dedicated
  * server never loads or calls this class. {@link QuestListHotkeys#register()} is handed to ManyLib
  * as an initialization handler, so the actual hotkey registration runs during ManyLib's handler
- * phase and not at entrypoint time. Register the quest-sync, name-sync and claim readers here so
+ * phase and not at entrypoint time. Register the quest-sync, name-sync, party-sync and claim readers here so
  * they can receive replies as soon as the client connects.</p>
  */
 public final class BetterQuestingClientMod implements ClientModInitializer {
@@ -18,6 +18,7 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
     public void onInitializeClient() {
         QuestSyncClientWiring.registerReader();
         NameSyncClientWiring.registerReader();
+        PartySyncClientWiring.registerReader();
         RewardClaimClientWiring.registerReader();
         InitializationHandler.getInstance().registerInitializationHandler(QuestListHotkeys::register);
     }

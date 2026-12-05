@@ -213,6 +213,12 @@ public class PartyInvitations {
         return Collections.unmodifiableList(sorted);
     }
 
+    /** Reads invitations valid at the current time without consuming or pruning them. */
+    public List<Invite> activeInvitesFor(UUID playerId) {
+        long now = clockMillis.getAsLong();
+        return invitesFor(playerId).stream().filter(invite -> invite.expiryMillis() > now).toList();
+    }
+
     /**
      * Drops every invitation whose deadline has passed.
      *

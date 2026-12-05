@@ -82,4 +82,8 @@ public final class PartyManagerLifecycle {
     public boolean isRetryOnWorldSave() {
         return retryOnWorldSave;
     }
+
+    boolean isAvailableForSync() {
+        return !persistence.isWritesDisabled() && !retryOnWorldSave;
+    }
 }

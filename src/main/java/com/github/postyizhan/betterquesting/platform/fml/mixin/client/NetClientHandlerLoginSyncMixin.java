@@ -2,6 +2,7 @@ package com.github.postyizhan.betterquesting.platform.fml.mixin.client;
 
 import com.github.postyizhan.betterquesting.platform.fml.client.LoginSyncClientWiring;
 import com.github.postyizhan.betterquesting.platform.fml.client.NameSyncClientWiring;
+import com.github.postyizhan.betterquesting.platform.fml.client.PartySyncClientWiring;
 import com.github.postyizhan.betterquesting.platform.fml.client.QuestSyncClientWiring;
 import net.minecraft.NetClientHandler;
 import net.minecraft.Packet;
@@ -21,6 +22,7 @@ public abstract class NetClientHandlerLoginSyncMixin {
         LoginSyncClientWiring.onLogin((NetClientHandler) (Object) this);
         QuestSyncClientWiring.onLogin((NetClientHandler) (Object) this);
         NameSyncClientWiring.onLogin();
+        PartySyncClientWiring.onLogin((NetClientHandler) (Object) this);
     }
 
     @Inject(
@@ -62,5 +64,6 @@ public abstract class NetClientHandlerLoginSyncMixin {
         LoginSyncClientWiring.onTerminal((NetClientHandler) (Object) this);
         QuestSyncClientWiring.onTerminal((NetClientHandler) (Object) this);
         NameSyncClientWiring.onTerminal();
+        PartySyncClientWiring.onTerminal((NetClientHandler) (Object) this);
     }
 }

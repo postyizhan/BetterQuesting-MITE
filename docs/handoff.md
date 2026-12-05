@@ -14,7 +14,7 @@
 
 ## 当前真实基线
 
-`feat/claim-wiring` 的实测基线与待验证项见 §12.135。`fix/name-sync-mutation` 的基线见 §12.134。
+`party_sync` 本批实测 **4064 / 0 / 0 / 0**，接线与运行时证据见 §12.136。`feat/claim-wiring` 的基线见 §12.135。`fix/name-sync-mutation` 的基线见 §12.134。
 
 本节数字由 2026-12-02 在 **Linux aarch64 载体**（`carrier`，仓库已从 Mac 迁到 `~/code/BetterQuesting-MITE`）实测，每条都给了复现命令。**接手后第一件事是重跑这些命令核对**，不要假设它们仍然成立。
 
@@ -3790,3 +3790,34 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 | 放行未就绪奖励 | `unresolvedRewardDoesNotReserveTheClaimOrIssueTheOtherRewards` | `NOT_CLAIMABLE` → `PARTIAL_FAILURE` |
 
 **待完成。** Mac 的分块传输已达到两端 SHA-256 一致，解包时报连接中断，随后隧道 6001 持续返回 `Connection refused`。Mac 全量测试、启动和请求处理日志待隧道恢复后分别取证。Claude 烟测返回 `403 Insufficient account balance`，异源审核尚未执行。原工作树的 `.git` 为只读，执行授权申请被拒绝。代码与本节保存在基于 `ae6579a` 的独立 `feat/claim-wiring` 分支。
+
+### 12.136 队伍只读同步的生产接线
+
+`betterquesting:party_sync` 通过 RIC 双向注册。生产服务端要求登录握手完成，以当前连接的 `ServerPlayer` 解析身份。复用 `RejectionThrottle`，每 10 秒每连接 2 个请求、全服 20 个。成员收到当前队伍的配置、成员角色及已完成任务数，按至少有一名本队成员留有完成记录的任务去重计数。受邀者只收到本人有效邀请对应的队伍 ID、名称和到期时间。邀请簿随 `PartyManager` 重置清空。进度库未就绪时省略完成摘要。
+
+传输层为现有 NBT 加上请求 ID 和回包结果，沿用原编解码器及 `PartySyncRules` 的合并判定。远程登录自动请求全量视图，`PartySyncClientWiring.view()` 与 `lastStatus()` 暴露连接内存中的快照和结果。断开时释放视图和未完成请求。单人世界直接持有本机权威队伍库。
+
+| 场景 | 结果 |
+|---|---|
+| 显式空 ID 列表 | 按规则跳过数据投影，额外回 `EMPTY_SELECTION` 确认，保留现有视图 |
+| 玩家无队伍或库为空 | 全量回 `NO_PARTY` 并替换视图，仍可包含本人的有效邀请 |
+| 请求的 ID 已失效或不可见 | 回 `STALE_SELECTION`，更新仍可见的选中项，从视图移除其余选中 ID。成员为空、队伍缺失、他人私有队伍和邀请过期共用该结果 |
+| 请求满 10 秒未完成 | 客户端报告 `EXPIRED` 并拒绝迟到的回包 |
+| 世界队伍库不可用或回包超界 | 回 `UNAVAILABLE` 或 `TOO_LARGE`，保留现有视图。单包上限为 32766 字节 |
+
+| 证据等级 | 实测 |
+|---|---|
+| 1. 单测与接线 | `./gradlew --offline test --rerun-tasks --console=plain`，JUnit XML 从 **4049 / 0 / 0 / 0** 到 **4064 / 0 / 0 / 0**，新增 15 个测试 |
+| 2. 进程启动 | Linux aarch64 上以隔离运行目录启动 `./gradlew --offline runServer --args=nogui`。20:05:07 注册 `betterquesting:party_sync`，20:05:13 到达 `Done (3.671s)!` 并加载合成队伍和两份玩家进度 |
+| 3. 真实请求往返 | 无头协议探针经 `127.0.0.1:25581` 完成 MITE 加密登录和 BetterQuesting 握手，以生产服务端进行 TCP 收发。生产客户端 reader 应用了 `SNAPSHOT`（仅队伍 17，2 名成员，1 项完成）和 `STALE_SELECTION`（请求不可见队伍 99），另一个连接收到 `NO_PARTY` 与 `EMPTY_SELECTION`。探针直接调用客户端生产登录与清理入口。图形客户端及其 Mixin 的运行时触发仍待实测 |
+
+四项变异各自以 `./gradlew --offline test --rerun-tasks --console=plain --tests '<过滤器>'` 执行。每份 JUnit XML 均为 **1 / 1 / 0 / 0**。逐项校验并恢复源码后全量复测。
+
+| 临时变异 | `--tests` 过滤器 | 断言期望 → 实得 |
+|---|---|---|
+| 删除断开时的视图清空 | `*PartySyncClientWiringTest.registeredReplyUpdatesOnlyTheRemoteViewAndDisconnectClearsIt` | 断开后的队伍 ID `[]` → `[1]` |
+| 全量请求返回整库 | `*PartySyncServerWiringTest.registeredReadersCarryFilteredSnapshotsAndExplicitOutcomes` | 当前玩家的队伍 ID `[1]` → `[1, 2, 3]` |
+| 超时判定由 `>=` 改成 `>` | `*PartySyncClientWiringTest.expiredReplyDoesNotPopulateTheViewAndARefreshCanSucceed` | 恰好 10 秒时 `EXPIRED` → `SNAPSHOT` |
+| 每连接窗口配额由 2 改成 3 | `*PartySyncServerWiringTest.throttlesOneConnectionAndRestoresItsBudgetAfterTheWindow` | 第三次放行 `false` → `true` |
+
+异源审核待补。Claude 烟测返回 `403 Insufficient account balance`，已配置的两个 Gemini 模型路由均返回 `404 model_not_found`。

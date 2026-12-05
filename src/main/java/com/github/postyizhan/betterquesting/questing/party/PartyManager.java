@@ -25,6 +25,12 @@ public class PartyManager extends SimpleDatabase<IParty> implements IPartyDataba
     public static final PartyManager INSTANCE = new PartyManager();
 
     private final HashMap<UUID, Integer> partyCache = new HashMap<>();
+    private final PartyInvitations invitations = new PartyInvitations(System::currentTimeMillis);
+
+    /** Pending invitations belong to the live server world. */
+    public PartyInvitations invitations() {
+        return invitations;
+    }
 
     @Override
     public synchronized IParty createNew(int id) {
@@ -104,5 +110,6 @@ public class PartyManager extends SimpleDatabase<IParty> implements IPartyDataba
     public synchronized void reset() {
         super.reset();
         partyCache.clear();
+        invitations.reset();
     }
 }
