@@ -18,8 +18,15 @@ public record BQTheme(
     int nodeHeight,
     int columnGap,
     int rowGap,
+    int controlNormal,
+    int controlHover,
+    int controlPressed,
     ResourceKey nineSliceTexture
 ) {
+    private static final int DEFAULT_CONTROL_NORMAL = 0xFF404040;
+    private static final int DEFAULT_CONTROL_HOVER = 0xFF536982;
+    private static final int DEFAULT_CONTROL_PRESSED = 0xFF354D6B;
+
     /** Emergency copy of the packaged default, used if the resource itself cannot be read. */
     public static final BQTheme DEFAULT = new BQTheme(
         CanvasPanelChrome.BACKGROUND_COLOR, CanvasPanelChrome.BORDER_COLOR,
@@ -34,6 +41,17 @@ public record BQTheme(
     ) {
         this(panelBackground, borderColor, titleBackground, titleText, contentBackground, accentColor,
             disabledColor, padding, borderWidth, titleHeight, 24, 12, 16, 8, nineSliceTexture);
+    }
+
+    /** Creates a theme with the default control colours. */
+    public BQTheme(
+        int panelBackground, int borderColor, int titleBackground, int titleText,
+        int contentBackground, int accentColor, int disabledColor, int padding, int borderWidth,
+        int titleHeight, int nodeWidth, int nodeHeight, int columnGap, int rowGap, ResourceKey nineSliceTexture
+    ) {
+        this(panelBackground, borderColor, titleBackground, titleText, contentBackground, accentColor,
+            disabledColor, padding, borderWidth, titleHeight, nodeWidth, nodeHeight, columnGap, rowGap,
+            DEFAULT_CONTROL_NORMAL, DEFAULT_CONTROL_HOVER, DEFAULT_CONTROL_PRESSED, nineSliceTexture);
     }
 
     public BQTheme {

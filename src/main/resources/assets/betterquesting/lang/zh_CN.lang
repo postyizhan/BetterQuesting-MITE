@@ -1,4 +1,7 @@
 tile.loot_chest.name=战利品箱
+betterquesting.gui.tab.quests=任务
+betterquesting.gui.tab.quest_lines=任务线
+betterquesting.gui.tab.bookmarks=书签
 betterquesting.title.submit_station=提交站
 betterquesting.submit_station.input=输入
 betterquesting.submit_station.output=输出

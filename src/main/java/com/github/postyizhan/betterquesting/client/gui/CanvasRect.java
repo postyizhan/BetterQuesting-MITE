@@ -18,6 +18,11 @@ public record CanvasRect(int x, int y, int width, int height) {
         }
     }
 
+    /** Tests a screen point against the same half-open bounds as a rectangle fill. */
+    public boolean contains(int px, int py) {
+        return px >= x && px < x + width && py >= y && py < y + height;
+    }
+
     /** Clips transformed edges before rounding to the bounded draw grid. */
     static CanvasRect clip(CanvasRect viewport, double left, double top, double right, double bottom) {
         left = Math.max(left, viewport.x());

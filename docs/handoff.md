@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+GUI 页签、按钮与鼠标命中从干净副本的 **4250 / 0 / 0 / 0** 增至 **4264 / 0 / 0 / 0**，离线干净重跑汇总 433 份 JUnit XML。接线、栅格和两次变异见 §12.148。
+
 GUI 任务线布局与滚动裁剪从干净副本的 **4235 / 0 / 0 / 0** 增至 **4250 / 0 / 0 / 0**，离线全量重跑汇总 431 份 JUnit XML。绘制入口、栅格和变异证据见 §12.147。
 
 GUI 主题与面板骨架从干净副本的 **4215 / 0 / 0 / 0** 增至 **4235 / 0 / 0 / 0**。`./gradlew --offline test --rerun-tasks --console=plain` 的全量结果来自 429 份 JUnit XML。资源接线、像素断言和三次反转见 §12.146。
@@ -4110,3 +4112,33 @@ Linux aarch64 / Java 17 隔离专服通过原版放置和 `onPlayerRightClickChe
 最终运行 `./gradlew --offline test --rerun-tasks --console=plain`。431 份 XML 汇总 **4250 / 0 / 0 / 0**，其中新增布局 6 项、无头栅格 7 项、主题注册 2 项。
 
 Claude 烟测返回 `403 Insufficient account balance`，两个已配置 Gemini 模型返回 `404 model_not_found`，Antigravity 返回 `403 PERMISSION_DENIED`。指定渠道的异源审核待补。Qwen `qwen3.8-flash` 对布局和裁剪的只读补审质疑逆后序和极端坐标取整，生产 diff 的整批补审输出截断。使用独立可达性算法穷举 65536 个四节点有向图（含自环），节点矩形和 WARN 次数均与实现一致。另以五个极端坐标用例验证正面积交集先于整数转换，超出视口的几何丢弃。
+
+### 12.148 阶段 5 第 3 片页签、按钮与鼠标命中
+
+`BqButton`、`BqTab` 和 `BqControls` 在缩放后的屏幕坐标中处理控件状态。控件按列表顺序绘制，`hitTest` 逆序找第一个启用且包含该点的控件。主键按下后，只有在同一控件上抬起才产生一次 action ID。移出时清除按下外观，按住移回可恢复。`initGui` 和 `onGuiClosed` 清除指针状态，同一屏幕实例重新初始化后仍保留页签选择。
+
+`QuestListPanelLayout` 生成任务、任务线与书签三个页签。任务列表和任务线屏幕分别选中对应页签，书签禁用。普通按钮可用同一个控件入口绘制和接收回调。生产 action 记录 DEBUG，页签切换只更新选中态。控件文案由 `I18n` 从当前语言表解析，`en_US` 和 `zh_CN` 均提供对应键。`CanvasTextCommand` 在各控件矩形内绘制文字。主题新增可选 `controlNormal`、`controlHover`、`controlPressed`，旧主题省略的字段各自取内置值。禁用与选中沿用 `disabledColor` 与 `accentColor`。选中页签悬停或按下时，底边保留一像素强调色。
+
+用 Loom 重映射中间 jar 的 `javap -p -s -c` 核对了 `GuiScreen.handleInput()` 对 `Mouse.next()` 的轮询，以及 `handleMouseInput()` 对 `mouseClicked(III)V` 和 `mouseMovedOrUp(III)V` 的分派。`MiteCanvasScreen` 对无按键号的事件使用同一缩放公式 `eventX * width / displayWidth`、`height - eventY * height / displayHeight - 1` 更新悬停。绘制回调读取控件状态。`I18n.getString(Ljava/lang/String;)Ljava/lang/String;` 已由同一 jar 核对。
+
+| 无头检查 | 断言 |
+|---|---|
+| 同一按钮中心 `(42,66)` | 普通 `FF404040`，悬停 `FF536982`，按下 `FF354D6B`，抬起回到 `FF536982` 并产生一次回调 |
+| 页签中心 `(29,46)`、`(55,46)` | 默认分别为 `FF779AC5`、`FF404040`。点按第二个页签并移开鼠标后交换。第二个页签悬停底边 `(55,50)` 为 `FF779AC5` |
+| 禁用按钮中心 `(42,66)` | `FF686868`，命中为空，点击无回调 |
+| 矩形 `[14,34) × [20,38)` | 左边 `(14,29)`、上边 `(24,20)` 和最后一个像素 `(33,37)` 命中。右边 `(34,29)`、下边 `(24,38)` 排除 |
+| 重叠点 `(42,66)` | 绘制为上层悬停色且只回调 `front`。模型用例另覆盖跳过禁用上层 |
+| 文案 | 英文、中文资源分别绘制任务页签的六个、两个码点。长文案在控件右边界裁剪 |
+
+两次变异分别运行 `./gradlew --offline test --rerun-tasks --console=plain --tests '*BqControlsTest' --tests '*MiteCanvasControlsRasterTest'`。每次核对变异源码与失败 XML 后恢复，两个源码文件均与变异前逐字节一致。
+
+| 临时变异 | XML 四元组（tests / failures / errors / skipped） | 失败用例及断言 |
+|---|---|---|
+| 右边界 `px < x + width` 改为 `px <= x + width` | 11 / 3 / 0 / 0 | `hitTestUsesHalfOpenScreenBounds` 的 `(34,29)` 从空变成 `button`。`zeroExtentControlsHaveNoHitArea` 误命中 `zeroWidth`。`releaseOnAnotherButtonOrWithAnotherMouseButtonCannotDispatch` 在右边界 `(60,66)` 松手时误触发 action |
+| 悬停填充改用 `controlNormal` | 11 / 2 / 0 / 0 | `buttonCenterShowsNormalHoverAndPressedUntilRelease` 和 `lastDrawnButtonReceivesTheClickInAnOverlap` 的 `(42,66)` 均期望 `FF536982`，实得 `FF404040` |
+
+最终运行 `./gradlew --offline clean test --rerun-tasks --console=plain`，433 份 XML 汇总 **4264 / 0 / 0 / 0**。新增控件模型 4 项、屏幕控件栅格 7 项、主题注册 2 项和中文页签栅格 1 项。
+
+Claude 烟测两次返回 `403 Insufficient account balance`，两个已配置 Gemini 路由返回 `model_not_found`，Antigravity 返回 `403 PERMISSION_DENIED`。指定渠道审核待补。Qwen `qwen3.8-flash` 对生产补丁的补审提出 Y 轴换算和重初始化后的选中态疑点。`GuiScreen` 字节码确认 Y 轴换算与平台公式一致，同一屏幕实例重调 `initGui` 的栅格断言确认选中态保留。Qwen 的后续定向复核确认了这两条路径。
+
+下一片可将滚轮缩放与拖拽平移接到任务线视口，按下时根据控件命中决定手势归属。图形客户端可验证多档 GUI scale 下的实际点击与文案裁剪。

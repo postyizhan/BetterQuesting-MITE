@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 import net.minecraft.GuiScreen;
 import org.junit.jupiter.api.Test;
 
@@ -143,7 +144,8 @@ class QuestLinePanelRasterTest {
         QuestLineLayout graph, double zoom, double panX, double panY, Set<UUID> completed
     ) throws ReflectiveOperationException {
         SoftwareCanvasDrawTarget raster = new SoftwareCanvasDrawTarget(WIDTH, HEIGHT);
-        MiteCanvasScreen screen = MiteCanvasScreen.forQuestLine(PANEL, graph, completed, zoom, panX, panY, raster);
+        MiteCanvasScreen screen = MiteCanvasScreen.forQuestLine(
+            PANEL, graph, completed, zoom, panX, panY, raster, UnaryOperator.identity());
         screen.width = WIDTH;
         screen.height = HEIGHT;
         var buttonList = GuiScreen.class.getDeclaredField("buttonList");

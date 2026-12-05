@@ -1,4 +1,7 @@
 tile.loot_chest.name=Loot Chest
+betterquesting.gui.tab.quests=Quests
+betterquesting.gui.tab.quest_lines=Lines
+betterquesting.gui.tab.bookmarks=Bookmarks
 betterquesting.title.submit_station=Submit Station
 betterquesting.submit_station.input=Input
 betterquesting.submit_station.output=Output

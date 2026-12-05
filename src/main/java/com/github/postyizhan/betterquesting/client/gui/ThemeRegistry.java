@@ -88,6 +88,9 @@ public final class ThemeRegistry {
             dimensionOrDefault(fields, "nodeHeight", BQTheme.DEFAULT.nodeHeight()),
             dimensionOrDefault(fields, "columnGap", BQTheme.DEFAULT.columnGap()),
             dimensionOrDefault(fields, "rowGap", BQTheme.DEFAULT.rowGap()),
+            colorOrDefault(fields, "controlNormal", BQTheme.DEFAULT.controlNormal()),
+            colorOrDefault(fields, "controlHover", BQTheme.DEFAULT.controlHover()),
+            colorOrDefault(fields, "controlPressed", BQTheme.DEFAULT.controlPressed()),
             texture(fields.get("nineSliceTexture")));
     }
 
@@ -101,8 +104,8 @@ public final class ThemeRegistry {
                 case "padding", "borderWidth", "titleHeight", "nodeWidth", "nodeHeight",
                     "columnGap", "rowGap" -> expected = JsonToken.NUMBER;
                 case "panelBackground", "borderColor", "titleBackground", "titleText",
-                    "contentBackground", "accentColor", "disabledColor", "nineSliceTexture" ->
-                    expected = JsonToken.STRING;
+                    "contentBackground", "accentColor", "disabledColor", "controlNormal", "controlHover",
+                    "controlPressed", "nineSliceTexture" -> expected = JsonToken.STRING;
                 default -> {
                     json.skipValue();
                     continue;
@@ -134,6 +137,10 @@ public final class ThemeRegistry {
             throw new IllegalArgumentException(field + " must be a #AARRGGBB colour");
         }
         return Integer.parseUnsignedInt(value.substring(1), 16);
+    }
+
+    private static int colorOrDefault(Map<String, String> fields, String field, int fallback) {
+        return fields.containsKey(field) ? color(fields, field) : fallback;
     }
 
     private static int dimension(Map<String, String> fields, String field) {

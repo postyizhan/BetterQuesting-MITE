@@ -20,12 +20,15 @@ import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -61,8 +64,10 @@ class QuestListPanelRasterTest {
         assertPixel(raster, 25, 22, 0xFFFFFFFF); // Title ink.
 
         assertPixel(raster, 19, 41, 0xFF779AC5);
-        assertPixel(raster, 45, 41, 0xFF686868);
+        assertPixel(raster, 45, 41, 0xFF404040);
         assertPixel(raster, 72, 41, 0xFF686868);
+        assertPixel(raster, 30, 41, 0xFFFFFFFF); // Last pixel of the six-code-point English tab label.
+        assertPixel(raster, 31, 41, 0xFF779AC5);
         assertPixel(raster, 39, 41, 0xE0101010);
         assertPixel(raster, 66, 41, 0xE0101010);
         assertPixel(raster, 19, 51, 0xE0101010);
@@ -100,6 +105,15 @@ class QuestListPanelRasterTest {
         assertNotEquals(render(null, EMPTY).pixel(42, 20), raster.pixel(42, 20));
         assertEquals(List.of(new ResourceKey("betterquesting", "textures/gui/panel-test.png")),
             raster.attemptedTextures());
+    }
+
+    @Test
+    void tabLabelUsesTheChineseLanguageAsset() throws Exception {
+        SoftwareCanvasDrawTarget raster = render(null, EMPTY, WIDTH, HEIGHT, "zh_CN");
+
+        assertPixel(raster, 25, 41, 0xFFFFFFFF);
+        assertPixel(raster, 26, 41, 0xFFFFFFFF);
+        assertPixel(raster, 27, 41, 0xFF779AC5);
     }
 
     @Test
@@ -171,15 +185,29 @@ class QuestListPanelRasterTest {
 
     private SoftwareCanvasDrawTarget render(String id, LoginQuestSnapshot snapshot, int width, int height)
         throws Exception {
+        return render(id, snapshot, width, height, "en_US");
+    }
+
+    private SoftwareCanvasDrawTarget render(String id, LoginQuestSnapshot snapshot, int width, int height, String lang)
+        throws Exception {
         SoftwareCanvasDrawTarget raster = new SoftwareCanvasDrawTarget(width, height);
         AtomicReference<GuiScreen> opened = new AtomicReference<>();
+        Properties translations = new Properties();
+        try (var asset = getClass().getResourceAsStream("/assets/betterquesting/lang/" + lang + ".lang")) {
+            assertNotNull(asset);
+            translations.load(new InputStreamReader(asset, StandardCharsets.UTF_8));
+        }
         try (ZipFile pack = new ZipFile(createThemePack().toFile())) {
             FallbackResourceManager resources = new FallbackResourceManager(new MetadataSerializer());
             resources.addResourcePack(new HeadlessZipPack(pack));
             ThemeRegistry registry = new ThemeRegistry(key -> MiteCanvasResources.open(resources, key));
             assertTrue(QuestListScreenOpener.themed(
                 () -> Optional.of(snapshot), () -> QuestListScreenOpener.panelBounds(width, height),
-                registry, id, raster, opened::set).open());
+                registry, id, raster, key -> {
+                    String label = translations.getProperty(key);
+                    assertNotNull(label, lang + " missing " + key);
+                    return label;
+                }, opened::set).open());
         }
         MiteCanvasScreen screen = assertInstanceOf(MiteCanvasScreen.class, opened.get());
         screen.width = width;

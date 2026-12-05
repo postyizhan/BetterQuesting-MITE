@@ -1,5 +1,8 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
+import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.client.gui.BqButton;
+import com.github.postyizhan.betterquesting.client.gui.BqControls;
 import com.github.postyizhan.betterquesting.client.gui.CanvasAdapterListener;
 import com.github.postyizhan.betterquesting.client.gui.CanvasDrawTarget;
 import com.github.postyizhan.betterquesting.client.gui.CanvasModel;
@@ -18,14 +21,17 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
+import net.minecraft.I18n;
 import org.lwjgl.input.Mouse;
 
 /**
  * Production MITE bridge for quest canvas screens.
  *
  * <p>The platform target is created once per screen. The inherited draw callback paints the
- * controller's published list projection or the prepared quest-line fills. The superclass owns
- * lifecycle ordering and input fallback.</p>
+ * controller's published list projection or the prepared quest-line fills. Screen-space controls
+ * paint over that content and take primary clicks before the inherited input path.</p>
  */
 public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
     /**
@@ -35,9 +41,17 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
      */
     public static final double CONTENT_UNITS_PER_WHEEL_NOTCH = 3 * QuestListCanvasModel.LINE_HEIGHT;
 
+    private static final int PRIMARY_BUTTON = 0;
+
     private final CanvasRenderAdapter renderer;
     private final CanvasModel chrome;
-    private final QuestListPanelLayout panelLayout;
+    private final Panel panel;
+
+    private record Panel(
+        QuestListPanelLayout layout, BqControls controls, UnaryOperator<String> translate, Consumer<String> action
+    ) {
+    }
+
     /**
      * The search session typed keys edit, or {@code null} when this screen takes no text input.
      * Only ever read and written on the client main thread, from {@link #keyTyped}; it is not
@@ -106,29 +120,47 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         CanvasModel model,
         PanelInteractionController controller,
         QuestListPanelLayout panelLayout,
-        CanvasDrawTarget target
+        CanvasDrawTarget target,
+        UnaryOperator<String> translate
+    ) {
+        this(model, controller, panelLayout, target, panelLayout.createControls(QuestListPanelLayout.QUESTS_TAB),
+            translate, MiteCanvasScreen::logControlAction);
+    }
+
+    MiteCanvasScreen(
+        CanvasModel model,
+        PanelInteractionController controller,
+        QuestListPanelLayout panelLayout,
+        CanvasDrawTarget target,
+        BqControls controls,
+        UnaryOperator<String> translate,
+        Consumer<String> action
     ) {
         this(model, controller, new CanvasRenderAdapter(target, controller, panelLayout.contentBounds()),
-            panelLayout.chrome(), panelLayout, null);
+            panelLayout.chrome(), new Panel(panelLayout, controls, translate, action), null);
     }
 
     /** Creates a read-only quest-line screen with the current theme and supplied view transform. */
     public static MiteCanvasScreen forQuestLine(
         CanvasRect panelBounds, QuestLineLayout layout, Set<UUID> completed, double zoom, double panX, double panY
     ) {
-        return forQuestLine(panelBounds, layout, completed, zoom, panX, panY, new MiteCanvasDrawTarget());
+        return forQuestLine(panelBounds, layout, completed, zoom, panX, panY,
+            new MiteCanvasDrawTarget(), I18n::getString);
     }
 
     static MiteCanvasScreen forQuestLine(
         CanvasRect panelBounds, QuestLineLayout layout, Set<UUID> completed, double zoom, double panX, double panY,
-        CanvasDrawTarget target
+        CanvasDrawTarget target, UnaryOperator<String> translate
     ) {
         QuestListPanelLayout panel = QuestListPanelLayout.of(panelBounds, layout.theme());
         QuestLineCanvasModel model = QuestLineCanvasModel.of(layout, panel.contentBounds(), zoom, panX, panY, completed);
-        return new MiteCanvasScreen(panel, model, new CanvasRenderAdapter(target));
+        return new MiteCanvasScreen(panel, model, new CanvasRenderAdapter(target), translate);
     }
 
-    private MiteCanvasScreen(QuestListPanelLayout panel, QuestLineCanvasModel model, CanvasRenderAdapter renderer) {
+    private MiteCanvasScreen(
+        QuestListPanelLayout layout, QuestLineCanvasModel model, CanvasRenderAdapter renderer,
+        UnaryOperator<String> translate
+    ) {
         super(CanvasModel.empty(), new CanvasAdapterListener() {
             @Override
             public void onDraw(CanvasModel ignored, int mouseX, int mouseY, float partialTicks) {
@@ -136,8 +168,9 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
             }
         });
         this.renderer = renderer;
-        this.chrome = panel.chrome();
-        this.panelLayout = panel;
+        this.chrome = layout.chrome();
+        this.panel = new Panel(layout, layout.createControls(QuestListPanelLayout.QUEST_LINES_TAB),
+            translate, MiteCanvasScreen::logControlAction);
     }
 
     private MiteCanvasScreen(
@@ -145,13 +178,13 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         PanelInteractionController controller,
         CanvasRenderAdapter renderer,
         CanvasModel chrome,
-        QuestListPanelLayout panelLayout,
+        Panel panel,
         QuestListQueryState queryState
     ) {
         super(model, Objects.requireNonNull(controller, "controller"), renderer);
         this.renderer = renderer;
         this.chrome = chrome;
-        this.panelLayout = panelLayout;
+        this.panel = panel;
         this.queryState = queryState;
     }
 
@@ -203,14 +236,67 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         super.keyTyped(character, keyCode);
     }
 
-    /** Paints the fixed panel before the superclass draws the content. */
+    @Override
+    public void initGui() {
+        if (panel != null) {
+            panel.controls().resetPointer();
+        }
+        super.initGui();
+    }
+
+    @Override
+    public void onGuiClosed() {
+        if (panel != null) {
+            panel.controls().resetPointer();
+        }
+        super.onGuiClosed();
+    }
+
+    /** Paints the current control state over the panel content. */
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
         renderer.draw(chrome);
-        if (panelLayout != null) {
-            renderer.draw(panelLayout.title(), panelLayout.titleBounds());
+        if (panel != null) {
+            renderer.draw(panel.layout().title(), panel.layout().titleBounds());
         }
         super.drawScreen(mouseX, mouseY, partialTicks);
+        if (panel != null) {
+            for (BqButton control : panel.controls().inPaintOrder()) {
+                String label = panel.translate().apply(control.labelKey());
+                renderer.draw(control.canvas(panel.layout().theme(), label), control.bounds());
+            }
+        }
+    }
+
+    @Override
+    protected void mouseClicked(int mouseX, int mouseY, int button) {
+        if (panel != null && button == PRIMARY_BUTTON && panel.controls().press(mouseX, mouseY)) {
+            return;
+        }
+        super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    protected void mouseMovedOrUp(int mouseX, int mouseY, int button) {
+        if (panel != null && button == PRIMARY_BUTTON) {
+            Optional<String> action = panel.controls().release(mouseX, mouseY);
+            if (action.isPresent()) {
+                panel.action().accept(action.get());
+                return;
+            }
+        }
+        super.mouseMovedOrUp(mouseX, mouseY, button);
+    }
+
+    private static void logControlAction(String id) {
+        BetterQuestingMod.LOGGER.debug("Released quest canvas control {}", id);
+    }
+
+    /** Converts a motion event to the same scaled, top-left coordinates as click callbacks. */
+    void movePointer(int eventX, int eventY, int displayWidth, int displayHeight) {
+        if (panel != null) {
+            panel.controls().move(eventX * width / displayWidth, height - eventY * height / displayHeight - 1);
+        }
     }
 
     /**
@@ -233,6 +319,9 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
     @Override
     public void handleMouseInput() {
         super.handleMouseInput();
+        if (panel != null && Mouse.getEventButton() == -1) {
+            movePointer(Mouse.getEventX(), Mouse.getEventY(), mc.displayWidth, mc.displayHeight);
+        }
         int wheel = Mouse.getEventDWheel();
         if (wheel != 0) {
             handleScroll(wheel > 0 ? -CONTENT_UNITS_PER_WHEEL_NOTCH : CONTENT_UNITS_PER_WHEEL_NOTCH);

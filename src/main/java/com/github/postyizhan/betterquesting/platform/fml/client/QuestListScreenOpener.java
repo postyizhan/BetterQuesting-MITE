@@ -14,7 +14,9 @@ import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiFunction;
+import java.util.function.UnaryOperator;
 import net.minecraft.GuiScreen;
+import net.minecraft.I18n;
 import net.minecraft.Minecraft;
 import net.minecraft.ScaledResolution;
 
@@ -147,14 +149,14 @@ public final class QuestListScreenOpener {
         return themed(
             ClientQuestState.INSTANCE::current,
             () -> scaledBounds(client),
-            themes, themeId, new MiteCanvasDrawTarget(),
+            themes, themeId, new MiteCanvasDrawTarget(), I18n::getString,
             client::displayGuiScreen
         ).open();
     }
 
     static QuestListScreenOpener themed(
         SnapshotSource snapshots, BoundsSource bounds, ThemeRegistry themes, String themeId,
-        CanvasDrawTarget target, ScreenSink sink
+        CanvasDrawTarget target, UnaryOperator<String> translate, ScreenSink sink
     ) {
         return new QuestListScreenOpener(snapshots, bounds, (snapshot, panelBounds) -> {
             if (panelBounds == null || panelBounds.width() == 0 || panelBounds.height() == 0) {
@@ -164,7 +166,7 @@ public final class QuestListScreenOpener {
             QuestListPanelLayout layout = QuestListPanelLayout.of(panelBounds, theme);
             QuestListScreenContent content = QuestListScreenContent.forPanel(snapshot, layout, theme);
             return new MiteCanvasScreen(content.canvas(),
-                new PanelInteractionController(content.state()), layout, target);
+                new PanelInteractionController(content.state()), layout, target, translate);
         }, sink);
     }
 

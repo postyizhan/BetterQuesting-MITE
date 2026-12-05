@@ -1,13 +1,18 @@
 package com.github.postyizhan.betterquesting.client.gui;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /** Resolved screen-space chrome and viewport for the quest-list panel. */
 public record QuestListPanelLayout(
     CanvasRect panelBounds, CanvasModel chrome, CanvasRect titleBounds, CanvasModel title,
-    CanvasRect contentBounds
+    CanvasRect tabsBounds, CanvasRect contentBounds, BQTheme theme
 ) {
-    private static final int TAB_COUNT = 3;
+    public static final String QUESTS_TAB = "quests";
+    public static final String QUEST_LINES_TAB = "quest_lines";
+    private static final String BOOKMARKS_TAB = "bookmarks";
+    private static final List<String> TAB_IDS = List.of(QUESTS_TAB, QUEST_LINES_TAB, BOOKMARKS_TAB);
     private static final int TAB_HEIGHT = QuestListCanvasModel.LINE_HEIGHT;
 
     public static QuestListPanelLayout of(CanvasRect panel, BQTheme theme) {
@@ -25,15 +30,15 @@ public record QuestListPanelLayout(
         CanvasRect titleBounds = new CanvasRect(x, y, width, titleHeight);
         int tabsTop = Math.min(y + titleHeight + padding, bottom);
         int tabsHeight = Math.min(TAB_HEIGHT, bottom - tabsTop);
+        CanvasRect tabsBounds = new CanvasRect(x, tabsTop, width, tabsHeight);
         int contentTop = Math.min(tabsTop + tabsHeight + padding, bottom);
         CanvasRect contentBounds = new CanvasRect(x, contentTop, width, bottom - contentTop);
 
         CanvasModel.Builder chrome = CanvasModel.builder()
             .addRectangle(panel, theme.panelBackground())
             .add(new CanvasNineSliceCommand(panel, theme.nineSliceTexture(), border, theme.borderColor()))
-            .addRectangle(titleBounds, theme.titleBackground());
-        addTabs(chrome, x, tabsTop, width, tabsHeight, theme);
-        chrome.addRectangle(contentBounds, theme.contentBackground());
+            .addRectangle(titleBounds, theme.titleBackground())
+            .addRectangle(contentBounds, theme.contentBackground());
 
         CanvasModel title = CanvasModel.empty();
         if (width > padding && titleHeight > 0) {
@@ -41,19 +46,31 @@ public record QuestListPanelLayout(
             title = CanvasModel.builder().addText(x + padding, textTop,
                 QuestListCanvasModel.DEFAULT_TITLE, theme.titleText()).build();
         }
-        return new QuestListPanelLayout(panel, chrome.build(), titleBounds, title, contentBounds);
+        return new QuestListPanelLayout(panel, chrome.build(), titleBounds, title, tabsBounds, contentBounds, theme);
     }
 
-    private static void addTabs(
-        CanvasModel.Builder chrome, int x, int y, int width, int height, BQTheme theme
-    ) {
-        int gap = Math.min(theme.padding(), Math.max(0, (width - TAB_COUNT) / (TAB_COUNT - 1)));
-        int usableWidth = width - (TAB_COUNT - 1) * gap;
-        for (int index = 0; index < TAB_COUNT; index++) {
-            int start = usableWidth * index / TAB_COUNT;
-            int end = usableWidth * (index + 1) / TAB_COUNT;
-            chrome.addRectangle(new CanvasRect(x + start + index * gap, y, end - start, height),
-                index == 0 ? theme.accentColor() : theme.disabledColor());
+    /** Creates a screen-local tab row. The bookmarks page is unavailable in this slice. */
+    public BqControls createControls(String selectedTab) {
+        int width = tabsBounds.width();
+        int height = tabsBounds.height();
+        if (width == 0 || height == 0) {
+            return new BqControls(List.of());
         }
+        int count = TAB_IDS.size();
+        int gap = Math.min(theme.padding(), Math.max(0, (width - count) / (count - 1)));
+        int usableWidth = width - (count - 1) * gap;
+        List<BqButton> controls = new ArrayList<>(count);
+        for (int index = 0; index < count; index++) {
+            int start = usableWidth * index / count;
+            int end = usableWidth * (index + 1) / count;
+            if (end > start) {
+                String id = TAB_IDS.get(index);
+                CanvasRect bounds = new CanvasRect(tabsBounds.x() + start + index * gap, tabsBounds.y(),
+                    end - start, height);
+                controls.add(new BqTab(id, bounds, "betterquesting.gui.tab." + id,
+                    !BOOKMARKS_TAB.equals(id), id.equals(selectedTab)));
+            }
+        }
+        return new BqControls(controls);
     }
 }

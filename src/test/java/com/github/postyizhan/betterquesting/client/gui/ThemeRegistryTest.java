@@ -51,6 +51,21 @@ class ThemeRegistryTest {
     }
 
     @Test
+    void readsOptionalControlColorsWithIndividualDefaults() throws IOException {
+        String custom = packagedDefault()
+            .replace("\"controlNormal\": \"#FF404040\"", "\"controlNormal\": \"#FF303846\"")
+            .replace("  \"controlHover\": \"#FF536982\",\n", "")
+            .replace("\"controlPressed\": \"#FF354D6B\"", "\"controlPressed\": \"#80553211\"");
+        List<String> warnings = new ArrayList<>();
+        BQTheme theme = new ThemeRegistry(key -> bytes(custom), warnings::add).resolve("custom");
+
+        assertEquals(0xFF303846, theme.controlNormal());
+        assertEquals(0xFF536982, theme.controlHover());
+        assertEquals(0x80553211, theme.controlPressed());
+        assertTrue(warnings.isEmpty());
+    }
+
+    @Test
     void missingThemeLoadsPackDefaultAndWarnsOnce() throws IOException {
         List<ResourceKey> paths = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
@@ -79,6 +94,7 @@ class ThemeRegistryTest {
         "\"borderWidth\": \"1\"",
         "\"borderWidth\": 1, \"borderWidth\": 2",
         "\"borderWidth\": 1, \"nodeHeight\": 12",
+        "\"borderWidth\": 1, \"controlHover\": \"#FF536982\"",
         "\"borderWidth\": 1, \"nineSliceTexture\": \"../panel.png\""
     })
     void malformedThemeFallsBackWithOneWarning(String invalid) throws IOException {
