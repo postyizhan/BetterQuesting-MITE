@@ -620,6 +620,33 @@ class NameSyncLinkTest {
         assertEquals(ID_A, serverCache.getUUID("RENAMED"));
     }
 
+    /** 21. 线上字节预算：超过预算的整条回包被拒发，低于预算的正常分片。 */
+    @Test
+    void replyWireBudgetRefusesOversizedReplies() {
+        List<NameSyncEntry> huge = new ArrayList<>();
+        for (int index = 0; index < 7_000; index++) {
+            huge.add(new NameSyncEntry(entry(
+                new UUID(0L, index).toString(), "n".repeat(200), false)));
+        }
+        assertTrue(NameSyncTransportPackets.s2c(NameSyncPayload.of(huge, false)).isEmpty(),
+            "超过线上预算的回包必须整条拒绝");
+
+        List<NameSyncEntry> small = new ArrayList<>();
+        for (int index = 0; index < 100; index++) {
+            small.add(new NameSyncEntry(entry(
+                new UUID(0L, index).toString(), "Small", false)));
+        }
+        List<Packet> packets = NameSyncTransportPackets.s2c(NameSyncPayload.of(small, false));
+        assertFalse(packets.isEmpty());
+        int wireBytes = 0;
+        for (Packet packet : packets) {
+            QuestingFragment fragment =
+                NameSyncTransportPackets.extractFragment(packet).orElseThrow();
+            wireBytes += NameSyncTransportPackets.FRAGMENT_CODEC.encode(fragment).length;
+        }
+        assertTrue(wireBytes <= NameSyncTransportPackets.MAX_REPLY_WIRE_BYTES);
+    }
+
     /** 17. transport：rejected 包与外来 Packet 对两个 extract 方法都是 empty。 */
     @Test
     void extractIgnoresRejectedAndForeignPackets() {

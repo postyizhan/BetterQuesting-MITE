@@ -72,6 +72,18 @@ public final class NameSyncTransportPackets {
     public static final int MAX_REQUEST_BYTES = PacketLimits.MAX_ENVELOPE_BYTES;
     /** 一次回包（分片之前的完整 NBT）的字节上限。 */
     public static final int MAX_TRANSFER_BYTES = 2 * 1024 * 1024;
+    /**
+     * MITE {@code TcpConnection} 的发送队列上限：{@code sendQueueByteLength > 2097152} 时
+     * 直接以 {@code disconnect.overflow} 断开（写入线程 {@code b()} 的字节码常量）。
+     */
+    public static final int SEND_QUEUE_LIMIT_BYTES = 2 * 1024 * 1024;
+    /**
+     * 单条回包允许占用的线上字节预算：队列上限减去 512 KiB 余量，留给登录快照、任务同步等在途数据。
+     * 分片头也计入预算。真正的「按连接剩余预算」需要读 {@code TcpConnection} 的私有
+     * {@code sendQueueByteLength}，RIC 与 MITE 都没有公开这个值；因此这里只保证一条名称回包
+     * 自己不可能把空队列顶到上限，更严格的跨通道预算留待服务端统一发送调度。
+     */
+    public static final int MAX_REPLY_WIRE_BYTES = SEND_QUEUE_LIMIT_BYTES - 512 * 1024;
     /** 单个分片的载荷上限：一包只装一片，包体 = 分片头 + 载荷，不能超过载荷上限。 */
     public static final int MAX_FRAGMENT_BYTES =
         PacketLimits.MAX_ENVELOPE_BYTES - QuestingFragmentCodec.HEADER_BYTES;
@@ -231,9 +243,15 @@ public final class NameSyncTransportPackets {
             List<QuestingFragment> fragments =
                 FRAGMENTER.split(NEXT_TRANSFER_ID.getAndIncrement(), encoded);
             List<Packet> packets = new ArrayList<Packet>(fragments.size());
+            int wireBytes = 0;
             for (QuestingFragment fragment : fragments) {
                 byte[] frame = FRAGMENT_CODEC.encode(fragment);
                 if (frame.length > PacketLimits.MAX_ENVELOPE_BYTES) {
+                    return List.of();
+                }
+                wireBytes += frame.length;
+                if (wireBytes > MAX_REPLY_WIRE_BYTES) {
+                    // 整条回包按线上字节（含分片头）封顶，避免一次把队列顶到 TcpConnection 上限
                     return List.of();
                 }
                 packets.add(new SyncPacket(S2C_CHANNEL, frame, null));
