@@ -5,10 +5,14 @@
   "target": "DEFAULT",
   "minVersion": "0.8.3",
   "mixins": [
+    "EntityListAccessor",
+    "ItemInWorldManagerQuestMixin",
     "LootChestContainerMixin",
     "MinecraftServerLifecycleMixin",
     "NetServerHandlerLoginSyncMixin",
-    "NetServerHandlerSubmitStationMixin"
+    "NetServerHandlerQuestEventMixin",
+    "NetServerHandlerSubmitStationMixin",
+    "ServerPlayerQuestDeathMixin"
   ],
   "client": [
     "FontRendererMixin",

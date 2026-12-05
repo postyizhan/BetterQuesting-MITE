@@ -7,6 +7,8 @@ import com.github.postyizhan.betterquesting.network.questsync.QuestSyncResponder
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncTransportPackets;
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentityService;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import moddedmite.rustedironcore.network.Network;
 import moddedmite.rustedironcore.network.Packet;
@@ -70,6 +72,12 @@ public final class QuestSyncServerWiring {
         }
     }
 
+    static void sendProgress(ServerPlayer player, Set<UUID> questIds) {
+        if (questIds.isEmpty() || LoginSyncServerWiring.currentConnectionToken(
+            player.mcServer, player.playerNetServerHandler).isEmpty()) return;
+        PRODUCTION.receive(player.mcServer, player, new QuestSyncRequest(false, true, List.copyOf(questIds)));
+    }
+
     /**
      * 处理一条请求。任一参数为 null、gate 不可用、或处理过程中抛出
      * {@link RuntimeException} / {@link Error} 时返回 0 且不抛出——RIC 直接从
@@ -103,7 +111,7 @@ public final class QuestSyncServerWiring {
      * 对「要进度但观看者解析不出」的请求会拒绝回包（fail-closed），而不是退回上游的
      * 「把全服进度广播给所有人」。
      */
-    private static UUID resolveViewer(Object recipient) {
+    static UUID resolveViewer(Object recipient) {
         if (!(recipient instanceof ServerPlayer player) || player.mcServer == null) {
             return null;
         }

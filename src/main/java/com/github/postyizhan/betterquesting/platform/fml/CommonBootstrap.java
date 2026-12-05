@@ -86,6 +86,7 @@ public final class CommonBootstrap {
         LootSyncServerWiring.registerReader();
         StandardTaskFactories.register();
         StandardRewardFactories.register();
+        MiteQuestEvents.register();
         Handlers.PlayerEvent.register(new IPlayerEventListener() {
             @Override
             public void onPlayerLoggedIn(PlayerLoggedInEvent event) {
@@ -121,6 +122,7 @@ public final class CommonBootstrap {
                 loadNameCache(server);
                 loadLifeDatabase(server);
                 loadQuestLoot(server);
+                MiteQuestEvents.onServerStarted(server);
             }
         });
     }
@@ -1037,6 +1039,7 @@ public final class CommonBootstrap {
 
     public static void onServerStopping(MinecraftServer server, boolean worldBeingDeleted) {
         BetterQuestingMod.LOGGER.info("Server stop probe observed");
+        MiteQuestEvents.onServerStopping(server);
         LoginSyncServerWiring.onServerStopping(server);
         MutationServerWiring.onServerStopping(server);
         onQuestServerStopping(server, worldBeingDeleted);

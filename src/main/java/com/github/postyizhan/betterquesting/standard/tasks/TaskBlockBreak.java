@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.IntPredicate;
+import java.util.function.Predicate;
 import net.minecraft.NBTBase;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
@@ -187,11 +189,15 @@ public class TaskBlockBreak extends TaskProgressableBase<int[]> {
      * or an empty spec list returns {@code false} and modifies nothing.
      */
     public boolean advance(int[] progress, String blockId, int meta, boolean oreDictMatch, NBTTagCompound tags) {
+        return advance(progress, index -> matchesSpec(index, blockId, meta, oreDictMatch, tags));
+    }
+
+    private boolean advance(int[] progress, IntPredicate matches) {
         if (progress == null || progress.length != blockTypes.size() || blockTypes.isEmpty()) {
             return false;
         }
         for (int i = 0; i < blockTypes.size(); i++) {
-            if (!matchesSpec(i, blockId, meta, oreDictMatch, tags)) {
+            if (!matches.test(i)) {
                 continue;
             }
             if (progress[i] >= blockTypes.get(i).amount) {
@@ -221,11 +227,23 @@ public class TaskBlockBreak extends TaskProgressableBase<int[]> {
      * {@link #advance} for the matching rule.
      */
     public boolean applyBlockBreak(UUID player, String blockId, int meta, boolean oreDictMatch, NBTTagCompound tags) {
+        return applyBlockBreak(player, progress -> advance(progress, blockId, meta, oreDictMatch, tags));
+    }
+
+    /** Applies one break whose registered name also has aliases in saved task definitions. */
+    public boolean applyBlockBreak(UUID player, int meta, NBTTagCompound tags, Predicate<String> matchesId) {
+        return applyBlockBreak(player, progress -> advance(progress, index -> {
+            String id = blockTypes.get(index).blockId;
+            return matchesId.test(id) && matchesSpec(index, id, meta, false, tags);
+        }));
+    }
+
+    private boolean applyBlockBreak(UUID player, Predicate<int[]> advanceProgress) {
         if (player == null || isComplete(player)) {
             return false;
         }
         int[] progress = getUsersProgress(player);
-        if (!advance(progress, blockId, meta, oreDictMatch, tags)) {
+        if (!advanceProgress.test(progress)) {
             return false;
         }
         setUserProgress(player, progress);

@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.storage;
 
 import com.github.postyizhan.betterquesting.api.questing.IQuest;
+import com.github.postyizhan.betterquesting.api.questing.tasks.ITask;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.NbtUuid.UuidValueType;
 import com.github.postyizhan.betterquesting.api.util.UuidConverter;
@@ -11,7 +12,10 @@ import com.github.postyizhan.betterquesting.core.storage.json.NbtJsonCodec;
 import com.github.postyizhan.betterquesting.core.storage.json.OversizedJsonDocumentException;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskBlockBreak;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskHunt;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskInteractItem;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskRetrieval;
 import com.github.postyizhan.betterquesting.standard.tasks.base.TaskBase;
 import java.io.IOException;
@@ -180,7 +184,7 @@ public final class QuestProgressPersistence {
         NBTTagCompound root = new NBTTagCompound();
         NBTTagList records = quests.writeProgressToNBT(new NBTTagList(), List.of(uuid));
         if (quests.values().stream().anyMatch(quest -> quest != null && quest.getTasks().getEntries().stream()
-                .anyMatch(entry -> entry.getValue() instanceof TaskRetrieval || entry.getValue() instanceof TaskCheckbox))) {
+                .anyMatch(entry -> entry.getValue() instanceof TaskCheckbox || counterTag(entry.getValue()) != 0))) {
             records = withoutEmptyTaskRecords(records);
             if (NbtCompat.elements(records).stream().anyMatch(record ->
                     NbtCompat.getListOrEmpty((NBTTagCompound) record, "tasks").tagCount() > 0)) {
@@ -446,14 +450,20 @@ public final class QuestProgressPersistence {
                 if (!(task instanceof TaskBase) || !task.getFactoryID().toString().equals(taskTag.getString("taskID"))) {
                     return ValidationResult.blocked("unsupported task progress for " + id + " at " + index);
                 }
-                ValidationResult validation = validateTaskRecord(taskTag, task instanceof TaskRetrieval, uuid);
+                ValidationResult validation = validateTaskRecord(taskTag, counterTag(task), uuid);
                 if (validation.status() != ValidationStatus.ACCEPTED) return validation;
             }
         }
         return ValidationResult.accepted();
     }
 
-    private static ValidationResult validateTaskRecord(NBTTagCompound tag, boolean retrieval, UUID uuid) {
+    private static int counterTag(ITask task) {
+        if (task instanceof TaskRetrieval || task instanceof TaskBlockBreak) return 11;
+        if (task instanceof TaskHunt || task instanceof TaskInteractItem) return 3;
+        return 0;
+    }
+
+    private static ValidationResult validateTaskRecord(NBTTagCompound tag, int counterTag, UUID uuid) {
         List<String> keys = NbtCompat.sortedKeys(tag);
         boolean hasCounters = keys.equals(List.of("completeUsers", "index", "taskID", "userProgress"));
         if (!hasCounters && !keys.equals(List.of("completeUsers", "index", "taskID"))) {
@@ -468,15 +478,23 @@ public final class QuestProgressPersistence {
             return ValidationResult.invalid("per-player task progress has multiple user entries");
         }
         if (progress.tagCount() == 0) return ValidationResult.accepted();
-        if (!retrieval) return ValidationResult.blocked("task counters are unsupported for " + tag.getString("taskID"));
+        String taskId = tag.getString("taskID");
+        if (counterTag == 0) return ValidationResult.blocked("task counters are unsupported for " + taskId);
+        boolean scalar = counterTag == 3;
+        String field = scalar ? "value" : "data";
+        List<String> fields = scalar ? List.of("uuid", "value") : List.of("data", "uuid");
         NBTTagCompound counter = NbtCompat.getCompoundAt(progress, 0);
-        if (counter == null || !NbtCompat.sortedKeys(counter).equals(List.of("data", "uuid"))
-            || NbtCompat.getTagId(counter, "uuid") != 8 || NbtCompat.getTagId(counter, "data") != 11
+        if (counter == null || !NbtCompat.sortedKeys(counter).equals(fields)
+            || NbtCompat.getTagId(counter, "uuid") != 8 || NbtCompat.getTagId(counter, field) != counterTag
             || !uuid.toString().equals(counter.getString("uuid"))) {
-            return ValidationResult.invalid("Retrieval counters must be an int array for the path UUID " + uuid);
+            return ValidationResult.invalid("invalid " + taskId + " counter for the path UUID " + uuid);
         }
-        for (int count : counter.getIntArray("data")) {
-            if (count < 0) return ValidationResult.invalid("negative Retrieval counter for " + uuid);
+        if (scalar) {
+            if (counter.getInteger(field) < 0) return ValidationResult.invalid("negative " + taskId + " counter for " + uuid);
+        } else {
+            for (int count : counter.getIntArray(field)) {
+                if (count < 0) return ValidationResult.invalid("negative " + taskId + " counter for " + uuid);
+            }
         }
         return ValidationResult.accepted();
     }

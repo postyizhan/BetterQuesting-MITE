@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+阶段 6 方块破坏、击杀和持物交互从干净副本 `c1f5716` 的 **4310 / 0 / 0 / 0** 增至 **4325 / 0 / 0 / 0**。离线全量重跑汇总 438 份 JUnit XML。事件入口、专服日志和两次反转见 §12.152。
+
 GUI 任务详情与领奖从干净副本 `8a04d8a` 的 **4294 / 0 / 0 / 0** 增至 **4310 / 0 / 0 / 0**，离线全量重跑汇总 437 份 JUnit XML。栅格、状态和三次变异见 §12.151。
 
 GUI 物品槽、图标与拖拽从干净副本 `78b1bf1` 的 **4274 / 0 / 0 / 0** 增至 **4294 / 0 / 0 / 0**，离线全量重跑汇总 436 份 JUnit XML。默认资源包验证、栅格断言和三次变异见 §12.150。
@@ -3567,11 +3569,11 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 | 需要的语义 | MITE 实际 API | 备注 |
 |---|---|---|
 | 方块破坏 | `ItemInWorldManager.tryHarvestBlock(int, int, int)` | 另有 `onBlockClicked(int, int, int, EnumFace)` 可拿点击事件 |
-| 物品/方块交互 | `ItemInWorldManager.XactivateBlockOrUseItem(EntityPlayer, World, ItemStack, int, int, int, EnumFace, float, float, float)` | 注意方法名带 `X` 前缀，是 MITE 自己的签名，不是 vanilla 的 `activateBlockOrUseItem` |
+| 物品/方块交互 | `NetServerHandler.handleRightClick(Packet81RightClick)` → `EntityPlayer.onPlayerRightClickChecked` | §12.152 复核发现 `XactivateBlockOrUseItem` 已是报错并返回 false 的旧入口 |
 | 经验变化 | `EntityPlayer.addExperience(int)` / `addExperience(int, boolean)` | 还有 `getExperienceLevel(int)` |
 | 合成产出 | `SlotCrafting`（`crafting_result` 字段 + `onCrafting` 族）、`InventoryCrafting`、`CraftingManager` | 与 vanilla 1.6.4 同构 |
 
-**RIC/FishModLoader 没有游戏玩法事件。** `net.xiaoyu233.fml.reload.event` 里只有注册/重载类事件：`BlockRegistryEvent`、`ItemRegistryEvent`、`EntityRegisterEvent`、`CommandRegisterEvent`、`PacketRegisterEvent`、`RecipeRegistryEvent`、`PlayerLoggedInEvent`、`HandleChatCommandEvent`、`LanguageResourceReloadEvent` 等。**没有 BlockBreak/Interact/Craft/XP 事件**——所以阶段 6 的事件桥只能走 mixin 挂上表里的方法，不能等平台事件。
+`net.xiaoyu233.fml.reload.event` 主要提供注册、重载和登录类事件。§12.152 复核 RIC 1.5.0 的实际依赖，确认 `Handlers.EntityEvent` 提供 `onDeath`。方块成功移除和点击使用 Mixin，实体死亡优先使用 RIC 回调。
 
 **阶段 8 需要的容器/方块实体 API（全部存在）：** `TileEntity` 及 `TileEntityChest` / `TileEntityAnvil` / `TileEntityDispenser` / `TileEntityDropper` / `TileEntityBrewingStand` / `TileEntityBeacon` / `TileEntityCommandBlock` …；容器侧有 `Container`、`ContainerChest`、`ContainerHopper`、`ContainerDispenser`、`ContainerWorkbench`、`ContainerRepair`，槽位有 `Slot` / `SlotCrafting` / `SlotArmor` 等，还有 `IInventory` 与 **`ISidedInventory`**。也就是说 MITE 保留了 1.6.4 的容器体系，`ContainerBridge` 不需要发明新接口。
 
@@ -4236,3 +4238,38 @@ Claude 两次烟测返回 `403 Insufficient account balance`，两个已配置�
 Claude 烟测两次返回 `403 Insufficient account balance`。两个 Gemini 路由返回 `model_not_found`，Antigravity 返回 `PERMISSION_DENIED`。指定渠道审核待补。GLM 5.4 定向补审确认了领取与查询分流、持久状态读取和回包配对，并建议将两种请求长度分别纳入传输边界，已采纳。界面复审核对了按钮命中和发送入口的双重门槛，以及内置服任务库与远程副本的隔离。缺少详情时，界面显示本地化文案并在客户端 tick 重试读取。栅格组覆盖了定义迟到后更新已选节点的详情。
 
 下一片可接章节选择、画布平移与缩放，再用真实客户端验证任务线与详情在不同 GUI scale 下的画面。
+
+### 12.152 阶段 6 方块破坏、击杀和持物交互
+
+| 服务端入口 | 任务入口和采样 |
+|---|---|
+| `ItemInWorldManager.tryHarvestBlock` 内的 `removeBlock(III)Z` | 移除前采集方块 ID、元数据、TileEntity NBT。移除成功时交给 `TaskBlockBreak.applyBlockBreak`。每个服务端 tick 的维度与坐标只计一次。递归伐木对每个位置独立采样。 |
+| RIC `Handlers.EntityEvent.onDeath`，以及 `ServerPlayer.onDeath` | `TaskHunt.applyKill` 接收致死伤害的责任实体和伤害类型。被动、敌对生物按注册 ID 和任务的 `subtypes` 匹配。玩家目标使用 `Player`。`ServerPlayer.onDeath` 不调用父类钩子，单独接入。 |
+| `ItemInWorldManager.onBlockClicked`，以及 `NetServerHandler.handleRightClick` 内的 `onPlayerRightClickChecked` | `TaskInteractItem.applyInteract` 接收服务器的持有物与命中方块。左键走 `onHit`，右键按服务端执行结果和取消标记决定是否计入。实体交互留给独立任务。`XactivateBlockOrUseItem` 在平台字节码中会报错并返回 false。 |
+
+桥接只在当前世界会话的服务端线程运行。操作者须存活、有相同世界的在线连接并能解析身份，模式须为生存或冒险，同时排除 MITE ghost。去重状态随服务端会话更换。当前队伍名册决定共享范围，成员各自检查前置和 `LOCKED_PROGRESS`。事件分发完毕后用 `isTaskLogicSatisfied` 与 `setComplete` 结算。同一次事件只分发给发生当时符合进度条件的任务。进度经 `QuestProgressLifecycle.markDirty` 保存，已有 `qsync` 给在线观看者发送增量，GLOBAL 完成经观看者标记传播。
+
+命名的方块使用 RIC 注册键，并支持从 `tile.*` 派生的常见 `minecraft:*` 名称、数字 ID 和 `mite:` 数字 ID。多个别名同时匹配时，维持方块任务第一个匹配条目的语义。Forge 矿物词典以及完整的旧版方块改名映射待补。
+
+原生每玩家进度格式 `miteTaskProgressFormat:8 = "1"` 沿用现有存档校验。`BlockBreak` 的 `data` 是 int 数组，`Hunt` 和 `InteractItem` 的 `value` 是 int。保存和加载继续核对任务索引、factory ID、路径 UUID 和计数类型。旧单文件的 completion-only 迁移边界沿用原校验。
+
+两次变异均运行 `./gradlew --offline test --rerun-tasks --console=plain --tests '*QuestEventBridgeTest'`。确认实际变异源码和失败 XML 后逐字节恢复。
+
+| 临时变异 | XML 四元组 | 唯一失败 |
+|---|---|---|
+| 放行同 tick 的重复坐标 | 15 / 1 / 0 / 0 | `repeatedBreakInSameTickCountsOnceEvenWithAnInterleavedBreak`。重复事件返回实际推进 1 人，预期 0 人。 |
+| 移除创造模式过滤 | 15 / 1 / 0 / 0 | `creativePlayerCannotAdvanceBlockTasks`。创造模式实际推进 1 人，预期 0 人。 |
+
+恢复后运行 `./gradlew --offline clean test --rerun-tasks --console=plain`。438 份 XML 合计 **4325 / 0 / 0 / 0**。
+
+Mac 取证使用 `~/.hermes/scripts/bq-mac.sh` 的隔离目录，运行 FishModLoader 3.4.2 / MITE R196 专服。临时取证代码创建 `minecraft:dirt` 任务及其后续任务，TCP 客户端登录并握手后发送原生 `Packet85SimpleSignal` 挖掘包。临时探针只读回计数、完成和脏标记。实际事件使用生产 Mixin 和进度服务。
+
+```text
+[02:59:16] [Server thread/INFO] (STDOUT) Done (13.152s)! For help, type "help" or "?"
+[03:00:43] [Server thread/INFO] (betterquesting) [event-runtime] ready block=minecraft:dirt registry=tile.dirt at (255,70,619) mode=SURVIVAL count=0 unlocked=false
+[03:00:43] [Server thread/DEBUG] (betterquesting) BetterQuesting BlockBreak bridged tile.dirt at BlockPosition[dimension=0, x=255, y=70, z=619] for 1 player(s)
+[03:00:43] [Server thread/INFO] (betterquesting) [event-runtime] BlockBreak count 0 -> 1 at (255,70,619); questComplete=true nextUnlocked=true dirty=true
+[event-tcp] received quest progress sync fragment (446 bytes)
+```
+
+专服正常停止后，该取证玩家的进度文件记录了 `bq_standard:block_break` 和 `"data:11": [1]`。击杀和持物交互计数的实机行为待验证。Claude 烟测返回 `403 Insufficient account balance`，两个已配置的 Gemini 模型返回模型不存在，Antigravity 账户已禁用。指定渠道的异源审核待补。

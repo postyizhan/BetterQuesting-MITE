@@ -30,15 +30,17 @@ public final class MiteItemLookup {
         Item found = null;
         for (Item item : Item.itemsList) {
             if (item == null) continue;
-            String name = item.getUnlocalizedName();
-            if (name == null || !(name.startsWith("item.") || name.startsWith("tile."))) continue;
-            String key = CAMEL_CASE.matcher(name.substring(5)).replaceAll("$1_$2").toLowerCase(Locale.ROOT);
-            if (path.equals(key)) {
+            if (path.equals(legacyPath(item.getUnlocalizedName()))) {
                 if (found != null) return null;
                 found = item;
             }
         }
         return found;
+    }
+
+    static String legacyPath(String name) {
+        if (name == null || !(name.startsWith("item.") || name.startsWith("tile."))) return null;
+        return CAMEL_CASE.matcher(name.substring(5)).replaceAll("$1_$2").toLowerCase(Locale.ROOT);
     }
 
     private static Item findNumberedItem(String value) {
