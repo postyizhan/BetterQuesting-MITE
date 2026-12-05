@@ -142,6 +142,23 @@ class PartyInvitationsTest {
     }
 
     @Test
+    void activeSnapshotUsesTheServerClockWithoutConsumingExpiredInvites() {
+        invitations.postInvite(ALICE, 7, 5_000L, NOT_A_MEMBER);
+        invitations.postInvite(ALICE, 8, 6_000L, NOT_A_MEMBER);
+        invitations.postInvite(BOB, 9, 6_000L, NOT_A_MEMBER);
+        now.set(1_005_000L);
+
+        var remote = new PartyInvitations(now::get);
+        remote.readFromNBT(invitations.writeActiveInbox(ALICE), false);
+        assertEquals(List.of(8), partyIds(remote.invitesFor(ALICE)));
+        assertTrue(remote.invitesFor(BOB).isEmpty());
+        assertEquals(PartyInvitations.Status.EXPIRED, invitations.statusOf(ALICE, 7));
+        assertEquals(PartyInvitations.Status.EXPIRED, invitations.consumeInvite(ALICE, 7));
+        assertEquals(PartyInvitations.Status.MISSING, invitations.statusOf(ALICE, 7));
+        assertEquals(PartyInvitations.Status.PENDING, invitations.consumeInvite(ALICE, 8));
+    }
+
+    @Test
     void acceptingUnknownInviteFails() {
         assertFalse(invitations.acceptInvite(ALICE, 7));
         assertFalse(invitations.acceptInvite(null, 7));

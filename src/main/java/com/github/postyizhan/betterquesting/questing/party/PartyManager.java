@@ -11,6 +11,7 @@ import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.LongSupplier;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
 
@@ -25,7 +26,15 @@ public class PartyManager extends SimpleDatabase<IParty> implements IPartyDataba
     public static final PartyManager INSTANCE = new PartyManager();
 
     private final HashMap<UUID, Integer> partyCache = new HashMap<>();
-    private final PartyInvitations invitations = new PartyInvitations(System::currentTimeMillis);
+    private final PartyInvitations invitations;
+
+    public PartyManager() {
+        this(System::currentTimeMillis);
+    }
+
+    public PartyManager(LongSupplier invitationClock) {
+        invitations = new PartyInvitations(invitationClock);
+    }
 
     /** Pending invitations belong to the live server world. */
     public PartyInvitations invitations() {

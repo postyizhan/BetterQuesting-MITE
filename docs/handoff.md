@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+`invite_sync` 真实通道批次从干净副本的 **4125 / 0 / 0 / 0** 增至 **4143 / 0 / 0 / 0**。离线全量重跑汇总 417 份 JUnit XML，专服与两个无头连接的往返证据见 §12.141。
+
 `quest_edit` 服务端批次从干净副本的 **4102 / 0 / 0 / 0** 增至 **4125 / 0 / 0 / 0**。离线干净重跑汇总 415 份 JUnit XML，见 §12.140。
 
 `Loot Chest` 在干净的 `6e6c327` 上从 **4075 / 0 / 0 / 0** 增至 **4089 / 0 / 0 / 0**。方块、原生窗口、持久发放和取证记录见 §12.138。 提交站批次从干净副本的 **4075 / 0 / 0 / 0** 增至 **4088 / 0 / 0 / 0**，离线全量重跑并汇总 409 份 JUnit XML，见 §12.139。
@@ -3922,3 +3924,36 @@ Linux aarch64 / Java 17 隔离专服用原版漏斗投入两颗钻石并完成�
 恢复源码后执行 `./gradlew --offline clean test --rerun-tasks --console=plain`，415 份 JUnit XML 合计 **4125 / 0 / 0 / 0**，基线为 **4102 / 0 / 0 / 0**。
 
 待接编辑器 GUI、客户端读取编辑版本与数据刷新、任务和奖励结构编辑，以及真实客户端对专服的联机验证。异源审核仍待补，Claude 烟测返回 `403 Insufficient account balance`，两个已配置的 Gemini 路由报告模型不存在，Gemini CLI 账户返回 `403`。
+
+### 12.141 `invite_sync` 真实通道
+
+RIC 双向注册 `betterquesting:invite_sync`。客户端用 `InviteSyncClientWiring.invite`、`accept`、`decline` 发请求。服务端从当前握手连接解析玩家身份，复用现有连接的 operation ID 去重。S2C 的收件箱和撤销沿用 §12.97 编解码器。客户端应用到连接内存视图后才回 ACK，服务端只确认同一连接的投递 ID。退出会清理客户端视图、结果和服务端投递记录，重连会收到该玩家仍有效的邀请。
+
+| 路径 | 行为 |
+|---|---|
+| `POST` | 检查世界队伍设置、队伍存在性、邀请者角色、在线目标、MITE 玩家封禁名单和目标队伍成员关系。服务端入簿后向受邀连接推送 `INBOX`，向邀请者回 `SENT`。请求可提交最长五分钟的相对时长，绝对期限由服务端时钟计算。收件箱的 512 条上限用于约束同步包，现有队伍模型为不限人数。 |
+| `DECLINE` | 消耗请求连接所属玩家的邀请，同时回 `DECLINED` 并撤销客户端条目。 |
+| `ACCEPT` | 再查请求者当前队伍和邀请有效性。接受只提交 `MEMBER` 和消耗邀请，成员资格走既有世界保存周期。请求者收到 `ACCEPTED` 和撤销推送。 |
+| 过期 | `expiry <= now`。服务端每 20 tick 清理并推送 `EXPIRED`。同一连接在清理后才提交的近期请求也回 `EXPIRED`。 |
+
+`PartyInvitations.acceptInvite` 保留既有布尔契约。新增的 `statusOf` 与 `consumeInvite` 区分缺失、有效、过期，`writeActiveInbox` 只序列化指定玩家当前有效的邀请。拒绝日志按连接和全局限频，业务结果仍逐请求回送。
+
+| 证据等级 | 实测 |
+|---|---|
+| 1. 单测与接线 | `./gradlew --offline clean test --rerun-tasks --console=plain`。417 份 JUnit XML 合计 **4143 / 0 / 0 / 0**，相比干净基线新增 18 个测试。 |
+| 2. 进程启动 | Linux aarch64 / Java 17 上以隔离运行目录执行 `./gradlew --offline runServer --args=nogui`。22:40:07 注册频道，22:40:10 到达 `Done (1.665s)!` 并加载合成队伍存档。 |
+| 3. 真实请求往返 | 两个无头连接经 `127.0.0.1:25583` 完成 MITE 加密登录和 BetterQuesting 握手。实测 `OFFLINE`、`SENT`、目标连接收到 `INBOX` 后回 ACK、旁路连接收到 `UNKNOWN_DELIVERY`、主动拒绝和服务端过期。重连恢复相同期限，接受后既有 `party_sync` 回报队伍 17 的两名成员。无头探针调用生产客户端 reader 和连接钩子，图形客户端中的 Mixin 自动触发待实测。 |
+
+两项变异各自执行以下命令，核对失败 XML 后逐项恢复，两个源码文件的 SHA-256 与变异前一致。
+
+```sh
+./gradlew --offline test --rerun-tasks --console=plain \
+    --tests '*InviteSync*' --tests '*PartyInvitationsTest' --tests '*PartySync*'
+```
+
+| 临时变异 | XML 四元组 | 用例与断言期望 → 实得 |
+|---|---|---|
+| 离线目标改用用户名派生身份继续入簿 | 189 / 1 / 0 / 0 | `InviteSyncServerWiringTest.offlineTargetGetsNoBookEntryAndSenderGetsAnExplicitResult`，`OFFLINE` → `SENT`，`[]` → 队伍 17 的邀请 |
+| `statusOf` 跳过服务端过期判断 | 189 / 4 / 0 / 0 | `InviteSyncServerWiringTest.acceptAtDeadlineReturnsExpiredWithoutJoining`，`EXPIRED` → `ACCEPTED`。`PartyInvitationsTest.activeSnapshotUsesTheServerClockWithoutConsumingExpiredInvites`，`EXPIRED` → `PENDING`。`expiredInviteIsStillConsumed`、`nonNumericExpiryIsStoredAsExpiredAndCleaned`，`false` → `true`。 |
+
+异源审核待补。Claude 烟测返回 `403 Insufficient account balance`，已配置的 `gemini-4-hydrogen-sonar` 与 `gemini-4-carbon` 均返回 `404 model_not_found`。

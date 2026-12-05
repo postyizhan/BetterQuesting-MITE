@@ -32,6 +32,7 @@ import moddedmite.rustedironcore.api.event.events.PlayerLoggedInEvent;
 import moddedmite.rustedironcore.api.event.events.PlayerLoggedOutEvent;
 import moddedmite.rustedironcore.api.event.listener.IInitializationListener;
 import moddedmite.rustedironcore.api.event.listener.IPlayerEventListener;
+import moddedmite.rustedironcore.api.event.listener.ITickListener;
 import net.minecraft.NetServerHandler;
 import net.minecraft.ServerPlayer;
 import net.minecraft.server.MinecraftServer;
@@ -74,6 +75,7 @@ public final class CommonBootstrap {
         QuestSyncServerWiring.registerReader();
         NameSyncServerWiring.registerReader();
         PartySyncServerWiring.registerReader();
+        InviteSyncServerWiring.registerReader();
         MutationServerWiring.registerReader();
         QuestEditServerWiring.registerReader();
         RewardClaimServerWiring.registerReader();
@@ -88,8 +90,15 @@ public final class CommonBootstrap {
 
             @Override
             public void onPlayerLoggedOut(PlayerLoggedOutEvent event) {
+                InviteSyncServerWiring.onPlayerLoggedOut(event.player());
                 LoginSyncServerWiring.onPlayerLoggedOut(event.player());
                 MutationServerWiring.onPlayerLoggedOut(event.player());
+            }
+        });
+        Handlers.Tick.register(new ITickListener() {
+            @Override
+            public void onServerTick(MinecraftServer server) {
+                InviteSyncServerWiring.onServerTick(server);
             }
         });
         Handlers.Initialization.register(new IInitializationListener() {
@@ -102,6 +111,7 @@ public final class CommonBootstrap {
                 loadQuestProgress(server);
                 RewardClaimServerWiring.resetAttempts();
                 PartySyncServerWiring.resetRequests();
+                InviteSyncServerWiring.resetConnections();
                 loadParties(server);
                 loadNameCache(server);
                 loadLifeDatabase(server);
@@ -932,6 +942,7 @@ public final class CommonBootstrap {
     private static void saveParties(MinecraftServer server, boolean worldBeingDeleted) {
         if (server != partyManagerServer || partyManagerLifecycle == null) return;
         if (worldBeingDeleted) {
+            InviteSyncServerWiring.resetConnections();
             try {
                 partyManagerLifecycle.onWorldSave(true);
             } catch (IOException | RuntimeException failure) {
@@ -1035,6 +1046,7 @@ public final class CommonBootstrap {
             }
         }
         if (server == partyManagerServer && partyManagerLifecycle != null) {
+            InviteSyncServerWiring.resetConnections();
             try {
                 partyManagerLifecycle.onServerStopping(worldBeingDeleted);
                 partyManagerServer = null;

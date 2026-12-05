@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.LongPredicate;
 import java.util.function.LongSupplier;
 import net.minecraft.NBTBase;
 import net.minecraft.NBTTagCompound;
@@ -82,6 +83,8 @@ public class PartyInvitations {
     public record Invite(UUID playerId, int partyId, long expiryMillis) {
     }
 
+    public enum Status { MISSING, PENDING, EXPIRED }
+
     private final LongSupplier clockMillis;
     private final HashMap<UUID, HashMap<Integer, Long>> invites = new HashMap<>();
 
@@ -143,23 +146,22 @@ public class PartyInvitations {
      * @return {@code true} only if an invitation existed and {@code expiry > now}
      */
     public boolean acceptInvite(UUID playerId, int partyId) {
-        if (playerId == null) {
-            return false;
-        }
+        return consumeInvite(playerId, partyId) == Status.PENDING;
+    }
 
+    /** Checks a single invitation against the server clock without changing the inbox. */
+    public Status statusOf(UUID playerId, int partyId) {
         HashMap<Integer, Long> playerInvites = invites.get(playerId);
-        if (playerInvites == null) {
-            return false;
-        }
+        Long expiry = playerInvites == null ? null : playerInvites.get(partyId);
+        if (expiry == null) return Status.MISSING;
+        return expiry > clockMillis.getAsLong() ? Status.PENDING : Status.EXPIRED;
+    }
 
-        Long expiry = playerInvites.get(partyId);
-        if (expiry == null) {
-            return false;
-        }
-
-        boolean valid = expiry > clockMillis.getAsLong();
-        remove(playerId, partyId);
-        return valid;
+    /** Removes a pending or expired invitation and returns the status at the time of removal. */
+    public Status consumeInvite(UUID playerId, int partyId) {
+        Status status = statusOf(playerId, partyId);
+        if (status != Status.MISSING) remove(playerId, partyId);
+        return status;
     }
 
     /**
@@ -286,25 +288,36 @@ public class PartyInvitations {
         players.sort(Comparator.comparing(UUID::toString));
 
         for (UUID playerId : players) {
-            NBTTagCompound playerTag = new NBTTagCompound();
-            playerTag.setString(TAG_PLAYER_ID, playerId.toString());
-
-            HashMap<Integer, Long> playerInvites = invites.get(playerId);
-            NBTTagList invitesTagList = new NBTTagList();
-            if (playerInvites != null) {
-                TreeMap<Integer, Long> sortedInvites = new TreeMap<>(playerInvites);
-                for (Map.Entry<Integer, Long> inviteEntry : sortedInvites.entrySet()) {
-                    NBTTagCompound inviteTag = new NBTTagCompound();
-                    inviteTag.setInteger(TAG_INVITE_PARTY_ID, inviteEntry.getKey());
-                    inviteTag.setLong(TAG_INVITE_EXPIRY, inviteEntry.getValue());
-                    invitesTagList.appendTag(inviteTag);
-                }
-            }
-
-            playerTag.setTag(TAG_PLAYER_INVITES, invitesTagList);
-            nbt.appendTag(playerTag);
+            appendInbox(nbt, playerId, expiry -> true);
         }
         return nbt;
+    }
+
+    /** Serializes only the recipient's current invitations without consuming expired entries. */
+    public NBTTagList writeActiveInbox(UUID playerId) {
+        long now = clockMillis.getAsLong();
+        NBTTagList nbt = new NBTTagList();
+        appendInbox(nbt, playerId, expiry -> expiry > now);
+        return nbt;
+    }
+
+    private void appendInbox(NBTTagList nbt, UUID playerId, LongPredicate include) {
+        NBTTagCompound playerTag = new NBTTagCompound();
+        playerTag.setString(TAG_PLAYER_ID, playerId.toString());
+
+        var playerInvites = invites.get(playerId);
+        NBTTagList inviteTags = new NBTTagList();
+        if (playerInvites != null) {
+            for (var entry : new TreeMap<>(playerInvites).entrySet()) {
+                if (!include.test(entry.getValue())) continue;
+                NBTTagCompound inviteTag = new NBTTagCompound();
+                inviteTag.setInteger(TAG_INVITE_PARTY_ID, entry.getKey());
+                inviteTag.setLong(TAG_INVITE_EXPIRY, entry.getValue());
+                inviteTags.appendTag(inviteTag);
+            }
+        }
+        playerTag.setTag(TAG_PLAYER_INVITES, inviteTags);
+        nbt.appendTag(playerTag);
     }
 
     /**
