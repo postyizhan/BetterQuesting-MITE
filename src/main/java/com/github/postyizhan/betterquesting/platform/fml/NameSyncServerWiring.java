@@ -5,8 +5,10 @@ import com.github.postyizhan.betterquesting.network.name.NameCacheNameSyncSource
 import com.github.postyizhan.betterquesting.network.name.NameSyncRequest;
 import com.github.postyizhan.betterquesting.network.name.NameSyncResponder;
 import com.github.postyizhan.betterquesting.network.name.NameSyncTransportPackets;
+import com.github.postyizhan.betterquesting.network.operation.RejectionThrottle;
 import com.github.postyizhan.betterquesting.storage.NameCache;
 import java.util.Objects;
+import java.util.function.LongSupplier;
 import moddedmite.rustedironcore.network.Network;
 import moddedmite.rustedironcore.network.Packet;
 import net.minecraft.EntityPlayer;
@@ -52,12 +54,28 @@ public final class NameSyncServerWiring {
             CommonBootstrap::nameCacheActiveForSync);
     }
 
+    /** 请求限频窗口与配额：登录只发一条请求，正常玩家远低于此；重复请求不得拖慢整服。 */
+    private static final long RATE_WINDOW_NANOS = 10_000_000_000L;
+    private static final int MAX_REQUESTS_PER_CONNECTION = 2;
+    private static final int MAX_REQUESTS_GLOBAL = 20;
+    private static final int MAX_TRACKED_CONNECTIONS = 256;
+
     private final NameSyncResponder responder;
     private final NameCacheGate gate;
+    private final LongSupplier nanoClock;
+    private final RejectionThrottle requestThrottle;
 
     NameSyncServerWiring(NameSyncResponder responder, NameCacheGate gate) {
+        this(responder, gate, System::nanoTime);
+    }
+
+    NameSyncServerWiring(NameSyncResponder responder, NameCacheGate gate, LongSupplier nanoClock) {
         this.responder = Objects.requireNonNull(responder, "responder");
         this.gate = Objects.requireNonNull(gate, "gate");
+        this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
+        this.requestThrottle = new RejectionThrottle(
+            RATE_WINDOW_NANOS, MAX_REQUESTS_PER_CONNECTION, MAX_REQUESTS_GLOBAL,
+            MAX_TRACKED_CONNECTIONS);
     }
 
     /** Points the server reader of the C2S name-sync channel to this wiring. Never throws. */
@@ -98,12 +116,22 @@ public final class NameSyncServerWiring {
         if (!available) {
             return 0;
         }
+        if (!requestThrottle.onRejection(
+                connectionKey(recipient), nanoClock.getAsLong()).shouldReport()) {
+            // 超频请求直接丢弃：不发包也不构造回包
+            return 0;
+        }
         try {
             return responder.receive(recipient, request);
         } catch (RuntimeException | Error failure) {
             logFailure("answer a name-sync request", failure);
             return 0;
         }
+    }
+
+    /** 按连接分桶；用身份哈希而不是玩家名，避免把名称带进日志或受客户端文本影响。 */
+    private static String connectionKey(Object recipient) {
+        return "name-sync:" + Integer.toHexString(System.identityHashCode(recipient));
     }
 
     private static void logFailure(String operation, Throwable failure) {

@@ -587,6 +587,39 @@ class NameSyncLinkTest {
         assertTrue(payload.entries().isEmpty());
     }
 
+    /** 19. source 去重与歧义：重复 uuid/名称只查一次、只回一条；同名多 UUID 不命中。 */
+    @Test
+    void sourceDeduplicatesSelectionAndKeepsAmbiguitySemantics() {
+        serverCache.updateName(ID_A, "Alpha", false);
+        NameCacheNameSyncSource source = new NameCacheNameSyncSource(serverCache);
+
+        NameSyncPayload byId = source.capture(
+            NameSyncRequest.byIds(List.of(ID_A, ID_A, ID_A)), RECIPIENT);
+        assertTrue(byId.merge());
+        assertEquals(1, byId.entries().size());
+
+        NameSyncPayload byName = source.capture(
+            NameSyncRequest.byNames(List.of("Alpha", "alpha", "ALPHA")), RECIPIENT);
+        assertTrue(byName.merge());
+        assertEquals(1, byName.entries().size());
+
+        serverCache.updateName(ID_B, "Alpha", false);
+        NameSyncPayload ambiguous = source.capture(
+            NameSyncRequest.byNames(List.of("Alpha")), RECIPIENT);
+        assertTrue(ambiguous.merge(), "有筛选但查不到仍是 merge=true 的空回包");
+        assertTrue(ambiguous.entries().isEmpty(), "同名多 UUID 必须按歧义跳过");
+    }
+
+    /** 20. NameCache 名称索引：更新后必须失效，否则旧名字会命中已改名的 UUID。 */
+    @Test
+    void nameIndexIsInvalidatedByUpdates() {
+        serverCache.updateName(ID_A, "Alpha", false);
+        assertEquals(ID_A, serverCache.getUUID("alpha"), "大小写不敏感命中");
+        serverCache.updateName(ID_A, "Renamed", false);
+        assertNull(serverCache.getUUID("Alpha"));
+        assertEquals(ID_A, serverCache.getUUID("RENAMED"));
+    }
+
     /** 17. transport：rejected 包与外来 Packet 对两个 extract 方法都是 empty。 */
     @Test
     void extractIgnoresRejectedAndForeignPackets() {

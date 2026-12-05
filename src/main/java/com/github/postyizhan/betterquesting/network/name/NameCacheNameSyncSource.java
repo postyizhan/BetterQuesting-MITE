@@ -2,8 +2,11 @@ package com.github.postyizhan.betterquesting.network.name;
 
 import com.github.postyizhan.betterquesting.storage.NameCache;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
@@ -63,14 +66,20 @@ public final class NameCacheNameSyncSource implements NameSyncSource {
             request.uuidsSpecified(), request.namesSpecified());
         // 只有「没有筛选」才是 null（= 不过滤）；有筛选但查无结果时保持非 null 空列表
         List<UUID> idList = hasSelection ? new ArrayList<>() : null;
-        if (request.uuidsSpecified()) {
-            idList.addAll(request.uuids());
-        }
-        if (request.namesSpecified()) {
-            for (String name : request.names()) {
-                UUID id = cache.getUUID(name);
-                if (id != null) {
-                    idList.add(id);
+        if (hasSelection) {
+            // 去重：客户端可以把同一 UUID / 同一名称重复塞进请求，重复项不应重复查索引或重复回包
+            Set<UUID> ids = new HashSet<>();
+            if (request.uuidsSpecified()) {
+                for (UUID id : request.uuids()) {
+                    if (ids.add(id)) idList.add(id);
+                }
+            }
+            if (request.namesSpecified()) {
+                Set<String> seenNames = new HashSet<>();
+                for (String name : request.names()) {
+                    if (!seenNames.add(name.toLowerCase(Locale.ROOT))) continue;
+                    UUID id = cache.getUUID(name);
+                    if (id != null && ids.add(id)) idList.add(id);
                 }
             }
         }

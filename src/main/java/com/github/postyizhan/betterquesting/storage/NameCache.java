@@ -5,10 +5,14 @@ import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
@@ -18,6 +22,8 @@ public final class NameCache implements INameCache {
 
     private final Map<UUID, Entry> cache = new LinkedHashMap<>();
     private List<String> allNames;
+    /** 规范化名称 → UUID 的惰性索引；值为 null 表示该名称对应多个 UUID（歧义）。 */
+    private Map<String, UUID> nameIndex;
 
     @Override
     public synchronized boolean updateName(UUID uuid, String name, boolean operator) {
@@ -29,6 +35,7 @@ public final class NameCache implements INameCache {
         }
         cache.put(uuid, new Entry(name, operator));
         allNames = null;
+        nameIndex = null;
         return true;
     }
 
@@ -42,13 +49,24 @@ public final class NameCache implements INameCache {
     @Override
     public synchronized UUID getUUID(String name) {
         Objects.requireNonNull(name, "name");
-        UUID match = null;
+        if (nameIndex == null) nameIndex = buildNameIndex();
+        return nameIndex.get(name.toLowerCase(Locale.ROOT));
+    }
+
+    private Map<String, UUID> buildNameIndex() {
+        Map<String, UUID> index = new HashMap<>();
+        Set<String> ambiguous = new HashSet<>();
         for (Map.Entry<UUID, Entry> entry : cache.entrySet()) {
-            if (!entry.getValue().name.equalsIgnoreCase(name)) continue;
-            if (match != null && !match.equals(entry.getKey())) return null;
-            match = entry.getKey();
+            String key = entry.getValue().name.toLowerCase(Locale.ROOT);
+            if (ambiguous.contains(key)) continue;
+            UUID previous = index.put(key, entry.getKey());
+            if (previous != null && !previous.equals(entry.getKey())) {
+                // 大小写不敏感地重名：与逐个遍历时的「歧义返回 null」保持一致
+                index.remove(key);
+                ambiguous.add(key);
+            }
         }
-        return match;
+        return index;
     }
 
     @Override
@@ -76,8 +94,10 @@ public final class NameCache implements INameCache {
     public synchronized NBTTagList writeToNBT(NBTTagList nbt, List<UUID> users) {
         List<Map.Entry<UUID, Entry>> entries = new ArrayList<>(cache.entrySet());
         entries.sort(Map.Entry.comparingByKey(Comparator.comparing(UUID::toString)));
+        // 筛选集合建一次哈希表：逐项 contains 在长列表上会退化成 O(n*m)
+        Set<UUID> selected = users == null ? null : new HashSet<>(users);
         for (Map.Entry<UUID, Entry> entry : entries) {
-            if (users != null && !users.contains(entry.getKey())) continue;
+            if (selected != null && !selected.contains(entry.getKey())) continue;
             NBTTagCompound serialized = new NBTTagCompound();
             serialized.setString("uuid", entry.getKey().toString());
             serialized.setString("name", entry.getValue().name);
@@ -100,12 +120,14 @@ public final class NameCache implements INameCache {
             }
         }
         allNames = null;
+        nameIndex = null;
     }
 
     @Override
     public synchronized void reset() {
         cache.clear();
         allNames = null;
+        nameIndex = null;
     }
 
     private static final class Entry {

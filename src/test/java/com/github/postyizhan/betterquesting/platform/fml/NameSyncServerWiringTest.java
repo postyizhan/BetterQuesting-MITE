@@ -147,6 +147,54 @@ class NameSyncServerWiringTest {
         assertTrue(sent >= 0 && sent < produced, "sent=" + sent + " produced=" + produced);
     }
 
+    /** 连接级限频：同一连接 10s 内超过 2 条请求被丢弃，窗口滚动后恢复。 */
+    @Test
+    void perConnectionRateLimitDropsRepeatedRequests() {
+        long[] clock = {1_000L};
+        List<Packet> sentPackets = new ArrayList<>();
+        int[] sourceCalls = {0};
+        NameSyncSource counting = (request, recipient) -> {
+            sourceCalls[0]++;
+            return twoEntryPayload();
+        };
+        NameSyncServerWiring wiring = new NameSyncServerWiring(
+            new NameSyncResponder(counting, recordingSender(sentPackets)),
+            availableGate(), () -> clock[0]);
+
+        assertTrue(wiring.receive(OWNER, RECIPIENT, NameSyncRequest.everything()) > 0);
+        assertTrue(wiring.receive(OWNER, RECIPIENT, NameSyncRequest.everything()) > 0);
+        assertEquals(0, wiring.receive(OWNER, RECIPIENT, NameSyncRequest.everything()),
+            "同一窗口第 3 条请求必须被丢弃");
+        assertEquals(2, sourceCalls[0], "被限频的请求不得读取名称缓存");
+
+        clock[0] += 10_000_000_000L;
+        assertTrue(wiring.receive(OWNER, RECIPIENT, NameSyncRequest.everything()) > 0,
+            "窗口滚动后应恢复");
+        assertEquals(3, sourceCalls[0]);
+    }
+
+    /** 全服限频：连接轮换也不能突破全服窗口预算。 */
+    @Test
+    void globalRateLimitDropsRequestsBeyondTheServerBudget() {
+        long[] clock = {1_000L};
+        List<Packet> sentPackets = new ArrayList<>();
+        int[] sourceCalls = {0};
+        NameSyncSource counting = (request, recipient) -> {
+            sourceCalls[0]++;
+            return twoEntryPayload();
+        };
+        NameSyncServerWiring wiring = new NameSyncServerWiring(
+            new NameSyncResponder(counting, recordingSender(sentPackets)),
+            availableGate(), () -> clock[0]);
+
+        for (int index = 0; index < 20; index++) {
+            assertTrue(wiring.receive(OWNER, new Object(), NameSyncRequest.everything()) > 0);
+        }
+        assertEquals(0, wiring.receive(OWNER, new Object(), NameSyncRequest.everything()),
+            "第 21 个连接必须被全服预算挡住");
+        assertEquals(20, sourceCalls[0]);
+    }
+
     /** 用真实加载结果驱动生产 gate：隔离时停答，ABSENT（新世界空库）仍可发全量回包。 */
     @Test
     void quarantinedLoadKeepsTheProductionGateClosed(@TempDir Path tempDir) {
