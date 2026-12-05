@@ -4,6 +4,7 @@ import com.github.postyizhan.betterquesting.core.BetterQuestingConstants;
 import net.minecraft.BlockConstants;
 import net.minecraft.BlockContainer;
 import net.minecraft.CreativeTabs;
+import net.minecraft.Entity;
 import net.minecraft.EntityItem;
 import net.minecraft.EntityPlayer;
 import net.minecraft.EnumFace;
@@ -28,6 +29,20 @@ final class BlockSubmitStation extends BlockContainer {
     @Override
     public TileEntity createNewTileEntity(World world) {
         return new TileSubmitStation();
+    }
+
+    @Override
+    public boolean onBlockPlacedMITE(World world, int x, int y, int z, int metadata, Entity placer, boolean checkOnly) {
+        boolean placed = super.onBlockPlacedMITE(world, x, y, z, metadata, placer, checkOnly);
+        if (placed && !checkOnly && !world.isRemote && placer instanceof ServerPlayer player
+            && world.getBlockTileEntity(x, y, z) instanceof TileSubmitStation station) {
+            MutationServerWiring.currentProductionSession(player.mcServer, player.playerNetServerHandler)
+                .map(session -> session.playerIdentity())
+                .or(() -> ServerIdentityContext.current(player.mcServer)
+                    .flatMap(identities -> new MitePlayerIdentityAdapter(identities).resolve(player).identity()))
+                .ifPresent(identity -> station.recordPlacement(identity.id()));
+        }
+        return placed;
     }
 
     @Override

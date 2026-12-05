@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+`station_edit` 批次从干净副本 `ac9cb20` 的 **4143 / 0 / 0 / 0** 增至 **4160 / 0 / 0 / 0**，离线全量重跑汇总 418 份 JUnit XML。接线及变异证据见 §12.142。
+
 `invite_sync` 真实通道批次从干净副本的 **4125 / 0 / 0 / 0** 增至 **4143 / 0 / 0 / 0**。离线全量重跑汇总 417 份 JUnit XML，专服与两个无头连接的往返证据见 §12.141。
 
 `quest_edit` 服务端批次从干净副本的 **4102 / 0 / 0 / 0** 增至 **4125 / 0 / 0 / 0**。离线干净重跑汇总 415 份 JUnit XML，见 §12.140。
@@ -3903,7 +3905,7 @@ Linux aarch64 / Java 17 隔离专服用原版漏斗投入两颗钻石并完成�
 
 回归覆盖增加 7 项 TileEntity、2 项窗口帧及 4 项 Retrieval 进度持久化测试。`./gradlew --offline clean test --rerun-tasks --console=plain` 的最终 XML 为 **4088 / 0 / 0 / 0**。
 
-玩家在游戏内选择绑定目标、`station_edit` 的生产接线、流体和图形客户端实机验证待后续。Claude CLI 两次只读烟测均返回 `403 Insufficient account balance`，异源审核未能执行。
+`station_edit` 的生产接线见 §12.142。玩家在游戏内选择绑定目标、流体和图形客户端实机验证待后续。Claude CLI 两次只读烟测均返回 `403 Insufficient account balance`，异源审核未能执行。
 
 ### 12.140 `quest_edit` 服务端执行
 
@@ -3957,3 +3959,24 @@ RIC 双向注册 `betterquesting:invite_sync`。客户端用 `InviteSyncClientWi
 | `statusOf` 跳过服务端过期判断 | 189 / 4 / 0 / 0 | `InviteSyncServerWiringTest.acceptAtDeadlineReturnsExpiredWithoutJoining`，`EXPIRED` → `ACCEPTED`。`PartyInvitationsTest.activeSnapshotUsesTheServerClockWithoutConsumingExpiredInvites`，`EXPIRED` → `PENDING`。`expiredInviteIsStillConsumed`、`nonNumericExpiryIsStoredAsExpiredAndCleaned`，`false` → `true`。 |
 
 异源审核待补。Claude 烟测返回 `403 Insufficient account balance`，已配置的 `gemini-4-hydrogen-sonar` 与 `gemini-4-carbon` 均返回 `404 model_not_found`。
+
+### 12.142 `station_edit` 提交站编辑通道
+
+`CommonBootstrap` 注册 RIC C2S 频道 `betterquesting:station_edit`。`StationEditRequest` 复用 §12.93 的字段编解码，外层使用有界 mutation 帧、当前登录连接 token 与会话内 operation ID。服务器通过聊天返回结果，拒绝日志按玩家和全局限频。上游动作编号以及 `SETUP` 绑定发送者的依据见 `BetterQuesting-master/src/main/java/betterquesting/network/handlers/NetStationEdit.java:28–62`、`:65–94`。已解析但尚未解锁或完成的任务仍可绑定，按 `StationEditRouter` 的判定记录 `SuspiciousPackets` 警告。
+
+- 复用 §12.140 的任务编辑权限。放置时写入服务端确认的 `stationOwner` UUID，队长权限根据该玩家在本世界的当前队伍判定。该 UUID 在解绑后仍保存在区块中，旧版已绑定提交站从旧 `owner` 恢复归属。无归属的提交站首次绑定需要任务编辑权限。提交进度的 `owner` 仍取发起绑定的玩家。
+- 目标限定为发送者当前世界和交互距离内已加载的提交站方块。核对区块内方块类型、TileEntity 实例的世界及三个绝对坐标。映射 jar 的 `Chunk.getChunkBlockTileEntity` 可在读时创建 TileEntity，所以编辑查询直接读它使用的区块坐标键。目标缺失、坐标不符、无权限、两个槽任一有物品或 `SETUP` 的任务不存在都会在写入前收到拒绝。槽位检查也覆盖保留的旧档物品 NBT。空槽提交站可重置已失效的绑定。
+- 请求成功路径通过当前区块加载器同步生成该区块的 Anvil NBT，然后交给原生写入队列。`javap -p -c` 核对了 `AnvilChunkLoader.saveChunk` 调用 `writeChunkToNBT` 和 `addChunkToPending` 的顺序，以及公共入口吞掉同步序列化异常的行为。编辑直接调用这两个方法并检查世界保存锁。入队前抛出的保存异常恢复原绑定。MITE 的区块 `Level.TileEntities` 是校验值，列表字段为 `Level.TileEntityData`。
+
+定向基线为 **58 / 0 / 0 / 0**。两次反转各执行 `./gradlew --offline test --rerun-tasks --console=plain --tests '*StationEdit*' --tests '*TileSubmitStationTest' --tests '*SubmitStationWindowTest'`。核对失败 XML 与变异源码后逐次恢复，校验源码与各实验前字节一致。
+
+| 临时变异 | XML 四元组 | 失败用例与断言 |
+|---|---|---|
+| 移除槽位占用检查 | 58 / 3 / 0 / 0 | `occupiedSlotRejectsBothActionsWithoutChangingInventoryOrBinding` 的输入、输出用例均误返回绑定成功。`opaqueSavedItemAlsoPreventsReset` 误返回重置成功。 |
+| 移除 TileEntity 三轴坐标比对 | 58 / 3 / 0 / 0 | `mismatchedTileCoordinatesRejectTheEdit` 的 X、Y、Z 三个用例均误返回绑定成功。 |
+
+恢复后全量执行 `./gradlew --offline clean test --rerun-tasks --console=plain`，418 份 JUnit XML 合计 **4160 / 0 / 0 / 0**。17 项新增回归覆盖注册、权限、旧档归属、拒绝原子性、绑定和重置 NBT 往返、会话去重及保存失败重试。
+
+Linux aarch64 / Java 17 上以隔离存档运行 `./gradlew --offline runServer --args=nogui`。专服探针通过 MITE 放置入口放下两个队员提交站，再用真实 `NetServerHandler.handleCustomPayload`、RIC reader 和捕获发包的内存连接执行握手及编辑。队员收到拒绝，同队队长完成绑定。容器窗口属性依次发出 `[0, 1, 0]`，拒绝占用槽位的重置时原四件物品仍在输出槽，关闭区块保存时绑定回滚，恢复保存后同一 operation ID 可重试。`BIND_DISK_OK`、`RESET_DISK_OK` 和 `TWO_STATIONS_DISK_OK` 来自在全世界保存前直接读取 region NBT 的检查。正常停服后用同一存档重启，`RESTART_OK` 确认一站已绑定、一站解绑空槽，两站保留放置者 UUID。当前 TileEntity 的存档注册名是 `betterquesting:submit_station`。
+
+图形客户端的任务选择界面与实机验收待后续。Claude 烟测返回 `403 Insufficient account balance`，Gemini 两个已配置的模型路由均报告模型不存在，Antigravity CLI 返回 `403`。同一已配置审核网关的 `qwen3.8-flash` 进行了两轮只读补审。补充放置时的服务端身份回退后，复审确认空槽重置与权限逻辑符合要求，对保存路径给出目标平台条件通过。其不同 Minecraft 版本与自定义区块加载器的兼容性顾虑超出本批目标，1.6.4-MITE 的实际保存路径已由上述专服探针验证。指定的 Claude/Gemini 审核待补。

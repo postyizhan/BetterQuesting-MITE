@@ -13,10 +13,9 @@ import com.github.postyizhan.betterquesting.network.station.StationEditPayload.A
  * touches a world, a player or the quest database. Everything that needs
  * those lives in the caller, which must resolve and pass in:</p>
  * <ul>
- *   <li>{@code usable}: the block at the message's coordinates exists, is a
- *       {@code TileSubmitStation}, and {@code isUseableByPlayer(sender)}
- *       passed (upstream: unowned or owned by the sender, and within 16
- *       blocks);</li>
+ *   <li>{@code usable}: the block at the message's coordinates is a loaded
+ *       {@code TileSubmitStation} within interaction distance and the sender
+ *       meets the platform's station edit permission and inventory checks;</li>
  *   <li>{@code questAndTaskResolved}: for {@code SETUP}, the quest with the
  *       message's id and the task at its index both really exist;</li>
  *   <li>{@code unlockedAndComplete}: for {@code SETUP}, the sending player

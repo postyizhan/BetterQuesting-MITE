@@ -51,14 +51,18 @@ final class QuestEditServerWiring {
         var session = MutationServerWiring.currentProductionSession(server, handler).orElse(null);
         UUID token = LoginSyncServerWiring.currentConnectionToken(server, handler).orElse(null);
         QuestDatabaseLifecycle database = CommonBootstrap.writableQuestDatabase(server);
+        UUID playerId = session == null ? null : session.playerIdentity().id();
+        String reply = PRODUCTION.handle(request, isEditor(player, database, playerId), session, token, database);
+        player.sendChatToPlayer(ChatMessageComponent.createFromText("[BetterQuesting] " + reply));
+    }
+
+    static boolean isEditor(ServerPlayer player, QuestDatabaseLifecycle database, UUID playerId) {
+        MinecraftServer server = player.mcServer;
         String username = player.getCommandSenderName();
         var configuration = server.getConfigurationManager();
         boolean operator = configuration != null && configuration.isPlayerOpped(username);
         String owner = server.isDedicatedServer() ? null : server.getServerOwner();
-        UUID playerId = session == null ? null : session.playerIdentity().id();
-        boolean editor = isEditor(operator, username, owner, database, playerId);
-        String reply = PRODUCTION.handle(request, editor, session, token, database);
-        player.sendChatToPlayer(ChatMessageComponent.createFromText("[BetterQuesting] " + reply));
+        return isEditor(operator, username, owner, database, playerId);
     }
 
     static boolean isEditor(boolean operator, String username, String owner,

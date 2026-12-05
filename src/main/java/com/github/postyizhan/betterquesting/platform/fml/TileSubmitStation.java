@@ -8,6 +8,7 @@ import com.github.postyizhan.betterquesting.questing.station.SubmitStationPump;
 import com.github.postyizhan.betterquesting.questing.station.SubmitStationState;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskRetrieval;
 import com.github.postyizhan.betterquesting.storage.QuestSettings;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -15,6 +16,7 @@ import net.minecraft.EntityPlayer;
 import net.minecraft.ISidedInventory;
 import net.minecraft.Item;
 import net.minecraft.ItemStack;
+import net.minecraft.MinecraftException;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.ServerPlayer;
 import net.minecraft.TileEntity;
@@ -27,15 +29,62 @@ import static com.github.postyizhan.betterquesting.questing.station.SubmitStatio
 public final class TileSubmitStation extends TileEntity implements ISidedInventory {
     public static final String ID = "submit_station";
     static final String TITLE = "betterquesting.title.submit_station";
+    private static final String STATION_OWNER_TAG = "stationOwner";
 
     private final SubmitStationState state = new SubmitStationState();
     private final ItemStack[] stacks = new ItemStack[SLOT_COUNT];
+    private UUID stationOwner;
 
     /** Binds a task selected by a trusted server caller. */
     public void setupTask(UUID owner, UUID questId, int taskId) {
         if (worldObj == null || worldObj.isRemote) return;
-        state.setup(owner, questId, taskId);
+        bindTask(owner, questId, taskId);
         onInventoryChanged();
+    }
+
+    private void bindTask(UUID owner, UUID questId, int taskId) {
+        if (state.setup(owner, questId, taskId) && stationOwner == null) stationOwner = owner;
+    }
+
+    void recordPlacement(UUID placer) {
+        if (stationOwner == null) {
+            stationOwner = placer;
+            onInventoryChanged();
+        }
+    }
+
+    UUID stationOwner() {
+        return stationOwner;
+    }
+
+    boolean hasItems() {
+        return stacks[SLOT_INPUT] != null || stacks[SLOT_OUTPUT] != null || state.hasStoredItems();
+    }
+
+    /** The edit handler has checked that both slots are empty and the binding is valid. */
+    void editBinding(UUID owner, UUID questId, int taskId, ChunkSave save) throws IOException, MinecraftException {
+        UUID previousOwner = state.owner();
+        UUID previousQuest = state.questId();
+        int previousTask = state.taskId();
+        UUID previousStationOwner = stationOwner;
+        if (owner == null) {
+            // Both slots are already empty, including any retained slot NBT.
+            state.reset();
+        } else {
+            bindTask(owner, questId, taskId);
+        }
+        try {
+            save.save();
+        } catch (IOException | MinecraftException | RuntimeException failure) {
+            state.setup(previousOwner, previousQuest, previousTask);
+            stationOwner = previousStationOwner;
+            throw failure;
+        }
+    }
+
+    @FunctionalInterface
+    interface ChunkSave {
+        void save() throws IOException, MinecraftException;
     }
 
     boolean isSetup() {
@@ -220,6 +269,8 @@ public final class TileSubmitStation extends TileEntity implements ISidedInvento
     public void readFromNBT(NBTTagCompound nbt) {
         super.readFromNBT(nbt);
         state.readFromNBT(nbt);
+        // Older worlds only saved the player receiving the station's task progress.
+        stationOwner = readStationOwner(nbt);
         stacks[SLOT_INPUT] = readStack(state.inputTag());
         stacks[SLOT_OUTPUT] = readStack(state.outputTag());
     }
@@ -235,6 +286,19 @@ public final class TileSubmitStation extends TileEntity implements ISidedInvento
         if (stacks[SLOT_INPUT] != null) state.setInput(stacks[SLOT_INPUT].writeToNBT(new NBTTagCompound()));
         if (stacks[SLOT_OUTPUT] != null) state.setOutput(stacks[SLOT_OUTPUT].writeToNBT(new NBTTagCompound()));
         state.writeToNBT(nbt);
+        nbt.setString(STATION_OWNER_TAG, stationOwner == null ? "" : stationOwner.toString());
+    }
+
+    private UUID readStationOwner(NBTTagCompound nbt) {
+        if (!nbt.hasKey(STATION_OWNER_TAG)) return state.owner();
+        if (NbtCompat.getTagId(nbt, STATION_OWNER_TAG) != 8) return null;
+        String owner = nbt.getString(STATION_OWNER_TAG);
+        if (owner.isEmpty()) return null;
+        try {
+            return UUID.fromString(owner);
+        } catch (IllegalArgumentException invalidOwner) {
+            return null;
+        }
     }
 
     private static ItemStack readStack(NBTTagCompound nbt) {

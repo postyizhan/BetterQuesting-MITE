@@ -78,6 +78,7 @@ public final class CommonBootstrap {
         InviteSyncServerWiring.registerReader();
         MutationServerWiring.registerReader();
         QuestEditServerWiring.registerReader();
+        StationEditServerWiring.registerReader();
         RewardClaimServerWiring.registerReader();
         StandardTaskFactories.register();
         StandardRewardFactories.register();

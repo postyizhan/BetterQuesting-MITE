@@ -121,6 +121,11 @@ public final class SubmitStationState {
         return taskId;
     }
 
+    /** Includes opaque slot data retained when the current game cannot load a saved item. */
+    public boolean hasStoredItems() {
+        return input != null || output != null;
+    }
+
     /**
      * Mirrors the valid/invalid branches of upstream {@code setupTask}: when any
      * argument is invalid ({@code owner == null}, {@code questId == null}, or
