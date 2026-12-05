@@ -3607,3 +3607,64 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 **审核（真实执行）。** Codex 0.174.0 只读：**VERDICT: PASS**。复核确认 `NameCache.INSTANCE` 只交给 `CommonBootstrap` 持久化层，远程路径没有写入它的边；四条失败/断开路径都走 `closeSession()`，重连拿到新缓存。两条非阻断观察：① 远程会话缓存目前没有 GUI 消费方（队伍/邀请界面移植时才接只读查询）——记录为后续接线，不在本片扩围；② 「发送失败」用例在迟到回包后只复查引用为 null，没有直接断言原缓存未被写——在 §12.126 的测试补强里一并处理。
 
 **未做。** 没有运行时观察；`DatabaseEvent.Update(NAMES)` 与 GUI 消费方仍未接（§12.115 已记录）。
+
+### 12.121 name_sync 收尾（3/8）：一条请求只接受一条全量回包 + 60s 截止
+
+**对应审核条目。** 第 2 条：登录只发一次请求，应用成功后仍接收；无首片的会话永不过期。
+
+**改了什么。** `NameSyncClientSession` 增加 `REQUEST_TIMEOUT_NANOS = 60s`、`completed` / `expired`；`accept` 先判状态再取时钟，超截止即 `expire()`，`apply` 成功后才置 `completed` 并关闭 assembler；`isExpired()` 覆盖「一片未收」；`expireIdle()` 在截止点自行 expire 并返回 0。接线在 APPLIED 后只释放接收会话、保留已同步缓存；REJECTED 且已过期时立即 `closeSession()`；tick 每 20 tick 两次检查截止；生产与测试共用 `DEFAULT_SESSION_FACTORY`（严格 full-only）。
+
+**测试四元组。** `8ca0d66` 上 `./gradlew --offline test` = **4019 / 0 / 0 / 0**（400 类，Codex 在其 clone 复跑同值）。
+
+**审核。** 四轮 FAIL 后 PASS：前几轮修了缓存保留、严格 full-only、相对时钟/回绕、tick 同轮跨截止、日志顺序、默认工厂共享；最后一轮两条（状态检查先于取时、截止用例只推进 100ns）在 `8ca0d66` 修复。Codex 反转实验：删 `expireIdle` 截止检查仅 8g 失败，恢复先取时仅 8h 失败。**未做：** 运行时观察。
+
+### 12.122 name_sync 收尾（4/8）：名称库加载失败/隔离时停止应答
+
+**对应审核条目。** 第 7 条：名称库隔离或加载失败后仍发 `merge=false` 空快照，客户端会清缓存。
+
+**改了什么。** `CommonBootstrap` 新增 `nameCacheLoadAllowsSync`（只允许 LOADED / ABSENT）、`bindNameCache`、`clearNameCacheBinding`，以及生产与测试共用的 `loadNameCacheFrom(server, lifecycle)`；`QUARANTINED` 与异常路径清空绑定并 `NameCache.INSTANCE.reset()`。`NameSyncServerWiring` 注入 `NameCacheGate`（生产 `CommonBootstrap::nameCacheActiveForSync`），gate 不可用/抛异常时不构造回包。
+
+**测试四元组。** `f415ea0` 全量 4025 / 0 / 0 / 0（400 类）；`f7f752e` 全量 4033 / 0 / 0 / 0。
+
+**审核。** 首轮 FAIL 两条：① 遗漏 QUARANTINED 仍登记；② 测试直接传 outcome、把 `loadNameCache` 恢复成无条件绑定仍全绿。已在 `f415ea0`（QUARANTINED 清绑定）与 `f7f752e`（共享 `loadNameCacheFrom` + 真实缺失/损坏文件驱动生产 gate：ABSENT 发空全量快照、QUARANTINED 停答）修复。**未做：** 只覆盖纯 JVM，不含真实开服 smoke。
+
+### 12.123 name_sync 收尾（5/8）：拒绝与调试日志分别限频并汇总
+
+**对应审核条目。** 第 6 条：每个被拒分片写 WARN，开调试后逐片 INFO，可被对端刷日志。
+
+**改了什么。** `NameSyncClientWiring` 复用 `RejectionThrottle`：拒绝日志 60s 窗口 4 条、调试日志 20 条，固定 key；被抑制条数在下次放行时带出。出口抛错时 `restoreSuppressed(carried + 1)`，生产 warn 出口不再吞异常。
+
+**测试四元组。** `1b7fc31` = 4025 / 0 / 0 / 0；`1e7a0d3` = 4033 / 0 / 0 / 0（400 类）。
+
+**审核。** 首轮 FAIL：写日志前已清空汇总计数，出口抛错会丢 5 条 INFO / 6 条 WARN 汇总。已在 `1e7a0d3` 修复并加两条写失败用例。**未做：** 生产日志器真实故障注入。
+
+### 12.124 name_sync 收尾（6/8）：服务端限频 + 筛选去重/索引查找
+
+**对应审核条目。** 第 5 条：每个合法请求都重建回包、逐项遍历筛选，重复请求可拖慢整服。
+
+**改了什么。** `NameSyncServerWiring` 复用 `RejectionThrottle`：10s 窗口、每连接 2 条、全服 20 条、跟踪 256 连接；gate 后、读缓存前判定；连接 key 用身份哈希。`NameCache` 增加惰性名称索引（大小写不敏感、歧义为 null、更新/读入/reset 失效），`writeToNBT` 筛选改 HashSet。`NameCacheNameSyncSource` 对 UUID/名称去重，查无结果仍 merge=true 非 null 空列表。
+
+**测试四元组。** `901cfbd` = 4029 / 0 / 0 / 0（400 类）。
+
+**审核。** 见卡片最终复审；反转断言：删限频、删索引失效、删去重都会让对应用例失败。
+
+### 12.125 name_sync 收尾（7/8）：回包线上字节预算封顶
+
+**对应审核条目。** 第 4 条：允许 2 MiB 回包并一次入队全部分片，可能超过 MITE 发送队列上限。
+
+**改了什么。** 从 MITE `TcpConnection` 写入线程字节码确认 `sendQueueByteLength > 2097152` 即 `disconnect.overflow`；新增 `SEND_QUEUE_LIMIT_BYTES` 与 `MAX_REPLY_WIRE_BYTES = 2 MiB - 512 KiB`。`s2c` 累计所有分片帧（含分片头）线上字节，超预算整条拒发（客户端只会超时，不会半应用）。
+
+**不修的部分与理由。** 「按连接剩余预算 / 与其他登录同步共用预算」无法实现：`TcpConnection.sendQueueByteLength` 是私有字段，`INetworkManager.packetSize()` 返回的是 chunk 包列表大小，RIC 与 MITE 都没有公开剩余预算；ManyLib 只有客户端 tick hook，没有服务端发送调度入口。因此本提交只保证单条名称回包自己不可能把空队列顶到上限；跨通道统一预算需要服务端发送调度器，列为后续项。
+
+**测试四元组。** `fb1364b` = 4030 / 0 / 0 / 0（400 类）。**审核。** 见卡片最终复审。
+
+### 12.126 name_sync 收尾（8/8）：断开/重连测试补强
+
+**对应审核条目。** 第 8 条：删掉 `session = null` 后断开用例仍通过；缺重连/tick 用例。
+
+**改了什么。** `NameSyncClientWiringTest` 新增 `disconnectReleasesReferencesAndReconnectReplacesTheSession`：`closeSession()` 后会话与缓存引用必须为 null、旧会话已关闭；重连必须新建会话与缓存，并能应用新回包。删除 `session = null` 或复用旧会话都会让用例失败。另补日志写失败归还配额用例（与 §12.123 同批）。
+
+**测试四元组。** `1e7a0d3` = **4033 / 0 / 0 / 0**（400 类）。
+
+**未做。** 真实客户端断线重连的运行时观察未做；本片只有纯 JVM。
+
