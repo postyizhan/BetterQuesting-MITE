@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+观察站切片从干净的 `0f2f7cb` 的 **4183 / 0 / 0 / 0** 增至 **4197 / 0 / 0 / 0**，离线全量重跑共 424 份 JUnit XML。接线、专服重载和三轮变异见 §12.144。
+
 `score_sync` 与 `task_checkbox` 接线批次从干净副本的 **4160 / 0 / 0 / 0** 增至 **4183 / 0 / 0 / 0**，共 421 份 JUnit XML。协议、存档和反转证据见 §12.143。
 
 `station_edit` 批次从干净副本 `ac9cb20` 的 **4143 / 0 / 0 / 0** 增至 **4160 / 0 / 0 / 0**，离线全量重跑汇总 418 份 JUnit XML。接线及变异证据见 §12.142。
@@ -2899,6 +2901,8 @@ plan.md 阶段 9「所有编辑请求经服务端权限、对象版本和字段�
 1. 上游 `Detector` 在非 consume 模式下会把「部分填充」的计数**清零**（`TaskRetrieval.java:309-325`），所以上游观察站是「当下在场物品」的快照；`applyItem` 没有这个重置（§12.48 已声明），因此 `retrieveItems` 现在是只增不减。接真实观察站 tile 前必须决定：调用方做重置，还是扩展 `applyItem`。
 2. 玩家离线（上游 `getPlayerByUUID` 返回 null）与 `questDB == null` 是第六、第七道门，本类不建模，由调用方检查——`shouldScan` 为真不等于可以分发。
 
+实际观察站接线及批量 `retrieveItems` 快照见 §12.144。单物品入口沿用本节的增量语义。
+
 **证据等级**：
 
 - 测试（真实执行）：`./gradlew --offline clean test` = **3477 tests / 0 failures / 0 errors / 0 skipped**，353 个测试类（基线 3439 +38：`TaskRetrievalTest.RetrieveItemsTest` 与 `ObservationStationPumpTest`）。
@@ -4000,3 +4004,27 @@ Linux aarch64 / Java 17 上以隔离存档运行 `./gradlew --offline runServer 
 `./gradlew --offline test --rerun-tasks --console=plain` 的 421 份 XML 汇总 **4183 / 0 / 0 / 0**。新增 23 项测试覆盖 RIC reader 往返、生产注册与生命周期调用点、只读可见性、计分板分批、限频、落盘重读及旧档迁移和重试。
 
 图形客户端的 checkbox 面板接入和真实联机验收待后续。Claude 烟测两次返回 `403 Insufficient account balance`，两个已配置的 Gemini 路由均返回 `model_not_found`。对 Qwen 补审提出的疑点逐项复核，确认索引查询由 `Map.get` 处理，空快照清理旧读数，含 NUL 与代理对的回包符合字节上限，客户端结果缓存保留较新的 ID，迁移清单刷新失败时保留已提交进度。Claude/Gemini 异源审核待补。
+
+### 12.144 观察站方块、六面扫描与展示帧
+
+`BetterQuestingRegistry` 注册 `BlockObservationStation`、对应的方块物品和 `betterquesting:observation_station` TileEntity。实际放置时写入服务端解析的放置者 UUID，沿用上游的 `owner` 字符串 NBT。图标使用上游顶底与侧面纹理。上游对应位置为 `BetterQuesting-master/src/main/java/betterquesting/blocks/BlockObservationStation.java:22–56` 和同目录 `TileObservationStation.java:123–139`。
+
+只有放置者的服务端右键会排入扫描。同一站只保留一个请求，按 `ObservationStationPump` 的 20 tick 周期就绪。`MinecraftServer.getTickCounter()` 把不同维度的观察站限制为每服务端 tick 一站。每站在一个 tick 内读完六面，避免两次 tick 之间的物品搬动重复计数。等待期间换世界、死亡、断开或离开使用距离会清除请求，拆除仍有请求的站会返回目标缺失。
+
+只读直接相邻且允许该玩家使用的 `IInventory`，每个容器最多读取 128 槽。空容器、无可读容器、目标缺失、越过世界边界、未加载区块和槽数超限都能在结果中区分。未加载或超槽数时可展示已经读取的内容，任务分发等待有完整输入的扫描。世界边界之外的面从可扫描范围排除。上游的六面和非空门见 `TileObservationStation.java:42–65,85–105`，平台边界见 [平台探针](platform-probes.md#观察站方块相邻库存与展示帧)。
+
+展示使用原版定向 `Packet3Chat`，服务端按物品、子类型和显示名称汇总数量，最多显示 24 行并报告剩余类数。状态与跳过原因提供中英文键，客户端用原版聊天 HUD 渲染。任务分发使用同一份完整物品快照，只给放置者的活跃 Retrieval 任务计数。部分进度按新快照重算，`groupDetect` 重算全部要求。依据 `BetterQuesting-master/src/main/java/bq_standard/tasks/TaskRetrieval.java:252–263,309–325`，计数不扣库存。只有任务进度持久层可写时才分发，变化通过 `QuestProgressLifecycle.markDirty` 进入既有保存流程。
+
+Linux aarch64 / Java 17 隔离专服通过原版放置和 `onPlayerRightClickChecked` 触发观察站。捕获的内存连接帧证明同时请求的两站在第 20 和 21 tick 分别回包，空箱给出空结果，非放置者收到拒绝。重复扫描两颗钻石仍计两颗，第二个箱子加入一颗后合计三颗并完成任务，两箱原物品均保留。等待中的第二站拆除时返回目标缺失。同一世界重启后重新读出第一站的 TileEntity 注册名和放置者 UUID。日志标记为 `CADENCE_EMPTY_OK`、`RETRIEVAL_AND_REMOVAL_OK` 和 `REOPEN_OK`。
+
+定向测试命令为 `./gradlew --offline test --rerun-tasks --console=plain --tests '*ObservationStation*'`，变异前 XML 为 **39 / 0 / 0 / 0**。每轮只替换一个条件，核对差异和 XML 后复原，复原源码与原副本逐字节相同。
+
+| 临时变异 | XML 四元组 | 失败断言 |
+|---|---|---|
+| 移除服务端每 tick 的扫描上限 | 39 / 1 / 0 / 0 | `sharedTickBudgetDefersSecondStationWithoutReadingItsTarget` 期望第二站等待，实得同 tick 返回的 `NO_CONTAINERS` |
+| 移除目标存在判定 | 39 / 1 / 0 / 0 | `missingStationDoesNotLookUpAdjacentBlocks` 期望 `TARGET_MISSING`，实得 `CONTENTS` |
+| 移除普通 Retrieval 的部分计数重算 | 39 / 2 / 0 / 0 | `repeatedScansOfSamePartialStackDoNotCreditItTwice` 的钻石计数从期望 `2` 变为 `3`，`aFreshScanRecomputesPartialCountsAndKeepsSatisfiedRequirements` 的木棍计数从期望 `1` 变为 `4` |
+
+恢复后执行 `./gradlew --offline clean test --rerun-tasks --console=plain`，424 份 XML 汇总 **4197 / 0 / 0 / 0**，较干净基线新增 14 项。四元组顺序为 tests / failures / errors / skipped。
+
+待补图形客户端联机及单人验收。上游的队伍共享、流体读取和生存合成配方留到后续切片。Claude 烟测两次为 `403 Insufficient account balance`，两个配置的 Gemini 路由为 `404 model_not_found`，Antigravity CLI 为 `403 PERMISSION_DENIED`，Qwen 补审未产生报告。指定的异源审核待补。
