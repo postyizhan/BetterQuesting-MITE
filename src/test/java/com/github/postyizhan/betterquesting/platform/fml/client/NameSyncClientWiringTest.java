@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.postyizhan.betterquesting.api.storage.INameCache;
@@ -269,31 +270,38 @@ class NameSyncClientWiringTest {
         assertTrue(logs.get(2).contains("holds 2"), logs.get(2));
     }
 
-    /** 7. 应用完整回包后只释放接收会话；缓存保留在本连接，迟到的第二条回包不得改写它。 */
+    /** 7. 应用完整回包后释放会话与缓存引用，缓存先交给交付出口；迟到回包不得改写它。 */
     @Test
-    void appliedReplyReleasesReceiverButKeepsSessionCache() {
+    void appliedReplyReleasesSessionAndCacheAfterDelivery() {
         NameCache serverCache = new NameCache();
         serverCache.updateName(new UUID(11L, 1100L), "Alpha", false);
+        List<INameCache> delivered = new ArrayList<>();
         NameSyncClientWiring wiring = new NameSyncClientWiring(
-            NameCache::new, () -> false, System::nanoTime, packet -> { });
+            NameCache::new, () -> false, System::nanoTime, packet -> { },
+            NameSyncClientWiring.DEFAULT_SESSION_FACTORY, NameSyncDebug::info, suppressed -> { },
+            delivered::add);
 
         wiring.login();
         INameCache sessionCache = wiring.currentCache();
+        assertNotNull(sessionCache);
         for (QuestingFragment fragment : fragmentsOf(serverCache, NameSyncRequest.everything())) {
             wiring.receive(null, fragment);
         }
 
         assertNull(wiring.currentSession(), "应用成功后必须释放接收会话");
-        assertEquals(sessionCache, wiring.currentCache(), "已同步的缓存保留到断开/重连");
+        assertNull(wiring.currentCache(), "应用成功后必须释放本次请求持有的缓存引用");
+        assertEquals(1, delivered.size(), "应用成功必须把缓存交付给消费方");
+        assertSame(sessionCache, delivered.get(0));
         assertEquals(1, sessionCache.size());
 
         NameCache second = new NameCache();
         second.updateName(new UUID(12L, 1200L), "Bravo", false);
         assertDoesNotThrow(() -> wiring.receive(
             null, fragmentsOf(second, NameSyncRequest.everything()).get(0)));
-        assertEquals(1, sessionCache.size(), "第二条回包不得改写缓存");
+        assertEquals(1, sessionCache.size(), "迟到回包不得改写已交付的缓存");
         assertEquals("Alpha", sessionCache.getName(new UUID(11L, 1100L)));
         assertNull(sessionCache.getUUID("Bravo"));
+        assertEquals(1, delivered.size(), "迟到回包不得再次交付");
     }
 
     /** 8. 请求在截止时间内没收到任何分片：tick 释放会话与缓存引用。 */
@@ -351,12 +359,13 @@ class NameSyncClientWiringTest {
     }
 
     /**
-     * 10. 成功日志抛异常：应用结果与已同步缓存必须保留，不得落入应用失败分支。
+     * 10. 成功日志抛异常：缓存必须已经交付给消费方、内容完整，不得落入应用失败分支。
      */
     @Test
     void successLogFailureDoesNotDiscardTheAppliedCache() {
         NameCache serverCache = new NameCache();
         serverCache.updateName(new UUID(11L, 1100L), "Alpha", false);
+        List<INameCache> delivered = new ArrayList<>();
         NameSyncClientWiring wiring = new NameSyncClientWiring(
             NameCache::new, () -> false, System::nanoTime, packet -> { },
             NameSyncClientWiring.DEFAULT_SESSION_FACTORY,
@@ -364,6 +373,36 @@ class NameSyncClientWiringTest {
                 if (message.contains("applied")) {
                     throw new IllegalStateException("logger failed");
                 }
+            },
+            suppressed -> { },
+            delivered::add);
+
+        wiring.login();
+        for (QuestingFragment fragment : fragmentsOf(serverCache, NameSyncRequest.everything())) {
+            assertDoesNotThrow(() -> wiring.receive(null, fragment));
+        }
+
+        assertEquals(1, delivered.size(), "成功日志失败不得丢弃已同步的缓存");
+        INameCache cache = delivered.get(0);
+        assertEquals(1, cache.size());
+        assertEquals("Alpha", cache.getName(new UUID(11L, 1100L)));
+        assertNull(wiring.currentSession());
+        assertNull(wiring.currentCache(), "成功日志失败也不得留下缓存引用");
+    }
+
+    /**
+     * 10b. 交付出口抛异常：不逃出 receive，会话与缓存引用仍然释放，应用结果照常记录。
+     */
+    @Test
+    void deliveryFailureIsContainedAndReferencesAreStillReleased() {
+        NameCache serverCache = new NameCache();
+        serverCache.updateName(new UUID(11L, 1100L), "Alpha", false);
+        List<String> logs = new ArrayList<>();
+        NameSyncClientWiring wiring = new NameSyncClientWiring(
+            NameCache::new, () -> false, System::nanoTime, packet -> { },
+            NameSyncClientWiring.DEFAULT_SESSION_FACTORY, logs::add, suppressed -> { },
+            applied -> {
+                throw new IllegalStateException("sink failed");
             });
 
         wiring.login();
@@ -371,11 +410,9 @@ class NameSyncClientWiringTest {
             assertDoesNotThrow(() -> wiring.receive(null, fragment));
         }
 
-        INameCache cache = wiring.currentCache();
-        assertNotNull(cache, "成功日志失败不得丢弃已同步的缓存");
-        assertEquals(1, cache.size());
-        assertEquals("Alpha", cache.getName(new UUID(11L, 1100L)));
-        assertNull(wiring.currentSession());
+        assertNull(wiring.currentSession(), "交付失败不得留下接收会话");
+        assertNull(wiring.currentCache(), "交付失败不得留下缓存引用");
+        assertTrue(logs.get(logs.size() - 1).contains("holds 1"), logs.toString());
     }
 
     /**
@@ -547,15 +584,17 @@ class NameSyncClientWiringTest {
         NameSyncClientSession second = wiring.currentSession();
         assertNotNull(second);
         assertNotSame(first, second, "重连必须新建会话");
-        assertNotSame(firstCache, wiring.currentCache(), "重连必须新建缓存");
+        INameCache secondCache = wiring.currentCache();
+        assertNotSame(firstCache, secondCache, "重连必须新建缓存");
 
         NameCache serverCache = new NameCache();
         serverCache.updateName(new UUID(11L, 1100L), "Alpha", false);
         for (QuestingFragment fragment : fragmentsOf(serverCache, NameSyncRequest.everything())) {
             wiring.receive(null, fragment);
         }
-        assertEquals(1, wiring.currentCache().size(), "重连后的新回包仍应正常应用");
+        assertEquals(1, secondCache.size(), "重连后的新回包仍应正常应用");
         assertNull(wiring.currentSession());
+        assertNull(wiring.currentCache(), "重连后的成功交付同样释放缓存引用");
     }
 
     /** 600 条 60 字符名称的条目：回包被切成多片。 */

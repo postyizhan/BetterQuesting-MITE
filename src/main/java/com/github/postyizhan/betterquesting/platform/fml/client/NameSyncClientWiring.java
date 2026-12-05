@@ -28,8 +28,10 @@ import net.minecraft.NetClientHandler;
  * <p><b>回包写进每次连接独立的会话缓存，不碰 {@code NameCache.INSTANCE}。</b>
  * {@code NameCache.INSTANCE} 在单人/集成服务器下就是服务端的持久化缓存。若把远程回包写进去，
  * 退出单人后仍在异步停服的旧服可能把它保存进旧存档；旧服加载/保存也可能清掉远程条目。
- * 本类因此在登录时为这条连接新建一个 {@link NameCache}，会话只写它，断开即丢弃
- * （{@link #closeSession()} 置空引用）。远程名称因此永远不会进入任何单机存档。</p>
+ * 本类因此在登录时为这条连接新建一个 {@link NameCache}，会话只写它；收到完整回包后把缓存
+ * 经交付出口（{@link AppliedCacheSink}）交给消费方，随后立即释放接收会话与缓存引用
+ * （成功见 {@link #releaseAppliedSession()}，断开见 {@link #closeSession()}）。
+ * 远程名称因此永远不会进入任何单机存档，也不会在本次请求结束后继续被接线持有。</p>
  *
  * <p><b>单人/集成服务器仍然早退：不建会话、不发请求。</b>单人下没有「远程」名称来源：
  * 客户端与内置服务端同进程，服务端 {@code NameCacheNameSyncSource} 读的就是本机存档的
@@ -76,6 +78,21 @@ public final class NameSyncClientWiring {
         void log(long suppressedSincePreviousReport);
     }
 
+    /**
+     * 应用成功的交付出口：把刚同步好的会话缓存交给消费方，接线随后就不再持有它。
+     *
+     * <p>生产实现是空操作（{@link #NO_APPLIED_CACHE_CONSUMER}）：远程名称当前没有 GUI
+     * 消费方，只供后续查询面板使用；面板接入时替换这一个注入点即可，不需要把缓存留在
+     * 接线里等断线。</p>
+     */
+    @FunctionalInterface
+    interface AppliedCacheSink {
+        void deliver(INameCache applied);
+    }
+
+    /** 生产交付出口：当前没有消费方，拿到缓存后什么都不做。 */
+    static final AppliedCacheSink NO_APPLIED_CACHE_CONSUMER = applied -> { };
+
     private static final int EXPIRE_INTERVAL_TICKS = 20;
     /** 日志限频窗口：对端可以逐片刷分片，日志必须有配额。 */
     private static final long LOG_WINDOW_NANOS = 60_000_000_000L;
@@ -100,7 +117,8 @@ public final class NameSyncClientWiring {
         Network::sendToServer,
         DEFAULT_SESSION_FACTORY,
         NameSyncDebug::info,
-        NameSyncClientWiring::warnRejection);
+        NameSyncClientWiring::warnRejection,
+        NO_APPLIED_CACHE_CONSUMER);
 
     /** 只注册一次 tick handler；重复调用不抛异常（ManyLib 侧不保证幂等）。 */
     private static boolean tickHandlerRegistered;
@@ -114,8 +132,12 @@ public final class NameSyncClientWiring {
     private final RejectionLog rejectionLog;
     private final RejectionThrottle rejectionThrottle;
     private final RejectionThrottle debugThrottle;
+    private final AppliedCacheSink appliedCacheSink;
     private NameSyncClientSession session;
-    /** 当前会话独占的名称缓存；没有会话时为 null。断开时只丢引用，不写任何全局单例。 */
+    /**
+     * 当前会话独占的名称缓存；没有未完成的会话时为 null。成功交付与断开都会置空，
+     * 不写任何全局单例。
+     */
     private INameCache sessionCache;
     private int ticksSinceExpire;
 
@@ -159,6 +181,20 @@ public final class NameSyncClientWiring {
         DebugLog debugLog,
         RejectionLog rejectionLog
     ) {
+        this(cacheFactory, integratedServer, nanoClock, sender, sessionFactory, debugLog, rejectionLog,
+            NO_APPLIED_CACHE_CONSUMER);
+    }
+
+    NameSyncClientWiring(
+        SessionCacheFactory cacheFactory,
+        IntegratedServerFlag integratedServer,
+        LongSupplier nanoClock,
+        Sender sender,
+        SessionFactory sessionFactory,
+        DebugLog debugLog,
+        RejectionLog rejectionLog,
+        AppliedCacheSink appliedCacheSink
+    ) {
         this.cacheFactory = Objects.requireNonNull(cacheFactory, "cacheFactory");
         this.integratedServer = Objects.requireNonNull(integratedServer, "integratedServer");
         this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
@@ -166,6 +202,7 @@ public final class NameSyncClientWiring {
         this.sessionFactory = Objects.requireNonNull(sessionFactory, "sessionFactory");
         this.debugLog = Objects.requireNonNull(debugLog, "debugLog");
         this.rejectionLog = Objects.requireNonNull(rejectionLog, "rejectionLog");
+        this.appliedCacheSink = Objects.requireNonNull(appliedCacheSink, "appliedCacheSink");
         this.rejectionThrottle = new RejectionThrottle(
             LOG_WINDOW_NANOS, MAX_REJECTION_REPORTS_PER_WINDOW,
             MAX_REJECTION_REPORTS_PER_WINDOW, 1);
@@ -277,11 +314,19 @@ public final class NameSyncClientWiring {
             NameSyncClientSession.Outcome outcome = current.accept(fragment);
             if (outcome == NameSyncClientSession.Outcome.APPLIED) {
                 INameCache cache = sessionCache;
-                // 先释放接收会话：应用已经成功，成功日志的任何异常都不能把已同步的缓存丢掉
+                // 先释放接收会话与缓存引用：本次请求到此结束，成功路径也不把缓存留到断开/重连
                 releaseAppliedSession();
+                if (cache != null) {
+                    // 交付给消费方；出口失败只记一条 error，不改变已应用的结果，也不重建引用
+                    try {
+                        appliedCacheSink.deliver(cache);
+                    } catch (RuntimeException | Error failure) {
+                        logFailure("deliver the applied client name-sync cache", failure);
+                    }
+                }
                 // 成功路径默认静默（需求：失败才 warn）；只有 -Dbq.debug.namesync=1 时才输出
                 try {
-                    debugLog.log("applied; the session name cache now holds "
+                    debugLog.log("applied; the delivered name cache holds "
                         + (cache == null ? 0 : cache.size()) + " names");
                 } catch (RuntimeException | Error ignored) {
                     // 观测钩子失败不影响已应用的结果
@@ -392,12 +437,14 @@ public final class NameSyncClientWiring {
     }
 
     /**
-     * 应用完整回包后只释放接收会话：已同步的会话缓存留给当前连接读取，
-     * 直到断开或重连（{@link #closeSession()}）才丢弃。
+     * 应用完整回包后释放本次请求持有的全部引用：接收会话与已同步的缓存都置空。
+     * 缓存本身已由 {@code receive} 交给 {@link AppliedCacheSink} 的消费方（本地强引用
+     * 保证交付期间不被回收），接线不再把它留到断开或重连。
      */
     private void releaseAppliedSession() {
         NameSyncClientSession current = session;
         session = null;
+        sessionCache = null;
         if (current != null) {
             try {
                 current.close();
@@ -428,7 +475,10 @@ public final class NameSyncClientWiring {
         }
     }
 
-    /** 当前连接的会话缓存；没有会话时为 null。仅测试与调试日志使用。 */
+    /**
+     * 本次请求尚未交付的会话缓存；成功交付、断开或超时后都是 null。
+     * 仅测试与调试日志使用。
+     */
     INameCache currentCache() {
         return sessionCache;
     }
