@@ -422,6 +422,53 @@ class NameSyncClientWiringTest {
         assertNull(wiring.currentCache());
     }
 
+    /** 12. 拒绝日志限频：一窗口只报 4 条，其余汇总到下一次报告。 */
+    @Test
+    void rejectionLogsAreRateLimitedAndCarrySuppressedCount() {
+        long[] clock = {1_000L};
+        List<Long> reports = new ArrayList<>();
+        NameSyncClientWiring wiring = new NameSyncClientWiring(
+            NameCache::new, () -> false, () -> clock[0], packet -> { },
+            NameSyncClientWiring.DEFAULT_SESSION_FACTORY, message -> { }, reports::add);
+        wiring.login();
+
+        for (int index = 0; index < 10; index++) {
+            wiring.receive(null, null);
+        }
+        assertEquals(4, reports.size(), "一窗口最多报告 4 条拒绝日志");
+
+        clock[0] += 61_000_000_000L;
+        wiring.receive(null, null);
+        assertEquals(5, reports.size());
+        assertEquals(6L, reports.get(4), "下一次报告必须携带被抑制的 6 条");
+    }
+
+    /** 13. 调试日志限频：逐片刷分片时只放行配额内的行，并汇总被抑制的条数。 */
+    @Test
+    void debugLinesAreRateLimitedAndSummarised() {
+        long[] clock = {1_000L};
+        List<String> logs = new ArrayList<>();
+        NameSyncClientWiring wiring = new NameSyncClientWiring(
+            NameCache::new, () -> false, () -> clock[0], packet -> { },
+            NameSyncClientWiring.DEFAULT_SESSION_FACTORY, logs::add, suppressed -> { });
+        NameCache serverCache = new NameCache();
+        serverCache.updateName(new UUID(11L, 1100L), "Alpha", false);
+        QuestingFragment fragment =
+            fragmentsOf(serverCache, NameSyncRequest.everything()).get(0);
+
+        wiring.login();
+        for (int index = 0; index < 25; index++) {
+            wiring.receive(null, fragment);
+        }
+        long fragmentLines = logs.stream().filter(line -> line.contains("received fragment")).count();
+        assertEquals(20L, fragmentLines, "一窗口最多 20 条分片调试日志");
+
+        clock[0] += 61_000_000_000L;
+        wiring.receive(null, fragment);
+        assertTrue(logs.get(logs.size() - 1).contains("5 similar lines suppressed"),
+            logs.get(logs.size() - 1));
+    }
+
     /** 600 条 60 字符名称的条目：回包被切成多片。 */
     private static List<QuestingFragment> largeTransfer() {
         NameCache serverCache = new NameCache();

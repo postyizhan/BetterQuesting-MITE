@@ -6,6 +6,7 @@ import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
 import com.github.postyizhan.betterquesting.network.name.NameSyncClientSession;
 import com.github.postyizhan.betterquesting.network.name.NameSyncRequest;
 import com.github.postyizhan.betterquesting.network.name.NameSyncTransportPackets;
+import com.github.postyizhan.betterquesting.network.operation.RejectionThrottle;
 import com.github.postyizhan.betterquesting.storage.NameCache;
 import fi.dy.masa.malilib.event.TickHandler;
 import java.util.Objects;
@@ -69,7 +70,19 @@ public final class NameSyncClientWiring {
         NameSyncClientSession create(INameCache cache, LongSupplier nanoClock);
     }
 
+    /** 拒绝日志出口；生产写 WARN，测试注入收集器。参数是上次报告以来被抑制的条数。 */
+    @FunctionalInterface
+    interface RejectionLog {
+        void log(long suppressedSincePreviousReport);
+    }
+
     private static final int EXPIRE_INTERVAL_TICKS = 20;
+    /** 日志限频窗口：对端可以逐片刷分片，日志必须有配额。 */
+    private static final long LOG_WINDOW_NANOS = 60_000_000_000L;
+    private static final int MAX_REJECTION_REPORTS_PER_WINDOW = 4;
+    private static final int MAX_DEBUG_LINES_PER_WINDOW = 20;
+    private static final String REJECTION_LOG_KEY = "name-sync-client";
+    private static final String DEBUG_LOG_KEY = "name-sync-client-debug";
 
     /**
      * 登录请求的会话工厂：只接受全量回包。生产与测试共用，避免测试自行注入严格工厂而
@@ -86,7 +99,8 @@ public final class NameSyncClientWiring {
         System::nanoTime,
         Network::sendToServer,
         DEFAULT_SESSION_FACTORY,
-        NameSyncDebug::info);
+        NameSyncDebug::info,
+        NameSyncClientWiring::warnRejection);
 
     /** 只注册一次 tick handler；重复调用不抛异常（ManyLib 侧不保证幂等）。 */
     private static boolean tickHandlerRegistered;
@@ -97,6 +111,9 @@ public final class NameSyncClientWiring {
     private final Sender sender;
     private final SessionFactory sessionFactory;
     private final DebugLog debugLog;
+    private final RejectionLog rejectionLog;
+    private final RejectionThrottle rejectionThrottle;
+    private final RejectionThrottle debugThrottle;
     private NameSyncClientSession session;
     /** 当前会话独占的名称缓存；没有会话时为 null。断开时只丢引用，不写任何全局单例。 */
     private INameCache sessionCache;
@@ -129,12 +146,31 @@ public final class NameSyncClientWiring {
         SessionFactory sessionFactory,
         DebugLog debugLog
     ) {
+        this(cacheFactory, integratedServer, nanoClock, sender, sessionFactory, debugLog,
+            NameSyncClientWiring::warnRejection);
+    }
+
+    NameSyncClientWiring(
+        SessionCacheFactory cacheFactory,
+        IntegratedServerFlag integratedServer,
+        LongSupplier nanoClock,
+        Sender sender,
+        SessionFactory sessionFactory,
+        DebugLog debugLog,
+        RejectionLog rejectionLog
+    ) {
         this.cacheFactory = Objects.requireNonNull(cacheFactory, "cacheFactory");
         this.integratedServer = Objects.requireNonNull(integratedServer, "integratedServer");
         this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
         this.sender = Objects.requireNonNull(sender, "sender");
         this.sessionFactory = Objects.requireNonNull(sessionFactory, "sessionFactory");
         this.debugLog = Objects.requireNonNull(debugLog, "debugLog");
+        this.rejectionLog = Objects.requireNonNull(rejectionLog, "rejectionLog");
+        this.rejectionThrottle = new RejectionThrottle(
+            LOG_WINDOW_NANOS, MAX_REJECTION_REPORTS_PER_WINDOW,
+            MAX_REJECTION_REPORTS_PER_WINDOW, 1);
+        this.debugThrottle = new RejectionThrottle(
+            LOG_WINDOW_NANOS, MAX_DEBUG_LINES_PER_WINDOW, MAX_DEBUG_LINES_PER_WINDOW, 1);
     }
 
     /**
@@ -229,7 +265,7 @@ public final class NameSyncClientWiring {
      */
     void receive(EntityPlayer player, QuestingFragment fragment) {
         if (fragment != null) {
-            debugLog.log("received fragment " + fragment.fragmentIndex() + "/" + fragment.fragmentCount()
+            logDebug("received fragment " + fragment.fragmentIndex() + "/" + fragment.fragmentCount()
                 + " (transferId=" + fragment.transferId() + ", totalLength=" + fragment.totalLength()
                 + " bytes)");
         }
@@ -251,8 +287,7 @@ public final class NameSyncClientWiring {
                     // 观测钩子失败不影响已应用的结果
                 }
             } else if (outcome == NameSyncClientSession.Outcome.REJECTED) {
-                BetterQuestingMod.LOGGER.warn(
-                    "BetterQuesting rejected a name-sync fragment; the name cache is unchanged");
+                logRejection();
                 if (current.isExpired()) {
                     // 截止时到达的分片会在这里被拒：立即释放，不等下一轮 20 tick 检查
                     closeSession();
@@ -295,6 +330,51 @@ public final class NameSyncClientWiring {
             }
         } catch (RuntimeException | Error failure) {
             logFailure("expire idle name-sync fragments", failure);
+        }
+    }
+
+    /**
+     * 调试日志与拒绝日志各自限频：对端可以逐片刷分片，日志不能成为放大面。
+     * 被抑制的条数在下次放行时一并带出，不会静默丢失。
+     */
+    private void logDebug(String message) {
+        try {
+            RejectionThrottle.Decision decision =
+                debugThrottle.onRejection(DEBUG_LOG_KEY, nanoClock.getAsLong());
+            if (!decision.shouldReport()) {
+                return;
+            }
+            long suppressed = decision.suppressedSincePreviousReport();
+            debugLog.log(suppressed > 0L
+                ? message + " (" + suppressed + " similar lines suppressed)" : message);
+        } catch (RuntimeException | Error failure) {
+            logFailure("write a name-sync debug line", failure);
+        }
+    }
+
+    private void logRejection() {
+        try {
+            RejectionThrottle.Decision decision =
+                rejectionThrottle.onRejection(REJECTION_LOG_KEY, nanoClock.getAsLong());
+            if (decision.shouldReport()) {
+                rejectionLog.log(decision.suppressedSincePreviousReport());
+            }
+        } catch (RuntimeException | Error failure) {
+            logFailure("record a rejected name-sync fragment", failure);
+        }
+    }
+
+    private static void warnRejection(long suppressedSincePreviousReport) {
+        try {
+            if (suppressedSincePreviousReport > 0L) {
+                BetterQuestingMod.LOGGER.warn(
+                    "BetterQuesting rejected a name-sync fragment; the name cache is unchanged "
+                        + "({} more rejections since the last report)", suppressedSincePreviousReport);
+            } else {
+                BetterQuestingMod.LOGGER.warn(
+                    "BetterQuesting rejected a name-sync fragment; the name cache is unchanged");
+            }
+        } catch (RuntimeException | Error ignored) {
         }
     }
 
