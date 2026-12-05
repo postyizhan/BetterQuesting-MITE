@@ -13,6 +13,9 @@ import com.github.postyizhan.betterquesting.api.storage.INameCache;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
 import com.github.postyizhan.betterquesting.network.name.NameCacheNameSyncSource;
 import com.github.postyizhan.betterquesting.network.name.NameSyncClientSession;
+import com.github.postyizhan.betterquesting.network.name.NameSyncEntry;
+import com.github.postyizhan.betterquesting.network.name.NameSyncPayload;
+import com.github.postyizhan.betterquesting.network.name.NameSyncPayloadCodec;
 import com.github.postyizhan.betterquesting.network.name.NameSyncRequest;
 import com.github.postyizhan.betterquesting.network.name.NameSyncResponder;
 import com.github.postyizhan.betterquesting.network.name.NameSyncTransportPackets;
@@ -25,6 +28,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import moddedmite.rustedironcore.network.Packet;
+import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
 import org.junit.jupiter.api.Test;
 
@@ -635,6 +639,53 @@ class NameSyncClientWiringTest {
         assertTrue(source.contains(
             "NameSyncClientWiring.onTerminal((NetClientHandler) (Object) this)"),
             "终止注入点必须调用 onTerminal");
+    }
+
+    /**
+     * 17. 一好一坏混合条目：真实链路（{@code s2c} 编码 → 分片 → 接线 {@code receive}）
+     * 必须整包拒绝，原缓存不变；好条目在前与在后两种顺序都覆盖。
+     *
+     * <p>混合包是 {@code merge=false}：一旦某层先应用好条目，缓存会先被清库、再写入
+     * Bravo，Alpha 因此丢失。断言两者都没发生，等价于断言拒绝发生在 apply 之前。</p>
+     */
+    @Test
+    void mixedGoodAndBadEntriesAreRejectedAsAWholeOnTheRealLink() {
+        NameSyncClientWiring wiring = new NameSyncClientWiring(
+            NameCache::new, () -> false, System::nanoTime, packet -> { });
+        wiring.login();
+        INameCache cache = wiring.currentCache();
+        assertNotNull(cache, "专服登录必须建会话缓存");
+        UUID existing = new UUID(11L, 1100L);
+        cache.updateName(existing, "Alpha", false);
+
+        UUID goodId = new UUID(12L, 1200L);
+        NameSyncEntry good = new NameSyncEntry(entryTag(goodId.toString(), "Bravo"));
+        NameSyncEntry bad = new NameSyncEntry(entryTag("not-a-uuid", "Corrupt"));
+
+        for (List<NameSyncEntry> entries : List.of(List.of(good, bad), List.of(bad, good))) {
+            NameSyncPayload mixed = NameSyncPayload.fromWire(entries, false);
+            List<Packet> packets = NameSyncTransportPackets.s2c(mixed);
+            assertFalse(packets.isEmpty(), "混合回包应当能编成线上分片");
+            for (Packet packet : packets) {
+                QuestingFragment fragment =
+                    NameSyncTransportPackets.extractFragment(packet).orElseThrow();
+                assertDoesNotThrow(() -> wiring.receive(null, fragment));
+            }
+
+            assertEquals(1, cache.size(), "混合包必须整包拒绝：缓存既不清空也不部分写入");
+            assertEquals("Alpha", cache.getName(existing));
+            assertNull(cache.getUUID("Bravo"), "好条目不得单独应用");
+            assertNotNull(wiring.currentSession(), "整包被拒不等于会话失效，仍应等待合法回包");
+            assertEquals(cache, wiring.currentCache());
+        }
+    }
+
+    private static NBTTagCompound entryTag(String uuid, String name) {
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setString(NameSyncPayloadCodec.TAG_UUID, uuid);
+        tag.setString(NameSyncPayloadCodec.TAG_NAME, name);
+        tag.setBoolean(NameSyncPayloadCodec.TAG_IS_OP, false);
+        return tag;
     }
 
     /** 600 条 60 字符名称的条目：回包被切成多片。 */
