@@ -3589,3 +3589,21 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 **审核（真实执行）。** Codex 0.174.0 只读，`--sandbox read-only`，读真实文件并对照 `QuestSyncPayloadCodec` / `NameCache`：**VERDICT: PASS**，无阻断项。复核确认解码成功后才 `apply`，坏条目不会触达 `clear()`。
 
 **未做。** 没有运行时观察；本片只改解码校验与单测。
+
+### 12.120 name_sync 收尾（2/8）：远程回包改用连接级会话缓存（2026-12-05 09:4x）
+
+**对应审核条目。** 第 1 条：`NameSyncClientWiring.java:66` 远程回包写进集成服持久化用的 `NameCache.INSTANCE`，退出单人后仍异步停服的旧服可能把远程条目保存进旧存档。
+
+**改了什么。**
+
+| 位置 | 内容 |
+|---|---|
+| `platform/fml/client/NameSyncClientWiring`（改） | 新增 `SessionCacheFactory`（生产 `NameCache::new`）；`login()` 为每条连接新建一份 `INameCache` 并交给会话，`sessionCache` 字段只在会话期间持有；`closeSession()` 同时置空 `session` 与 `sessionCache`，断开即释放。生产实例不再引用 `NameCache.INSTANCE`。 |
+| 类 javadoc（改） | 写明隔离理由与单人早退的新依据：单人没有远程名称来源（服务端读本机存档的权威缓存，本机玩家名由 `LoginNameSnapshot` 携带），不是「共用 INSTANCE 的自我拷贝」。 |
+| `NameSyncClientWiringTest`（改） | 全部改为工厂注入；新增断言：会话缓存 `assertNotSame(NameCache.INSTANCE)`、应用后 `INSTANCE.size()` 不变、断开后 `currentCache()==null` 且旧缓存不再被写入、单人登录不创建缓存、发送/应用失败后引用释放。 |
+
+**测试四元组（真实执行）。** `./gradlew --offline cleanTest test` = **4007 tests / 0 failures / 0 errors / 0 skipped**（400 类，2026-12-05T02:4xZ）。
+
+**审核（真实执行）。** Codex 0.174.0 只读：**VERDICT: PASS**。复核确认 `NameCache.INSTANCE` 只交给 `CommonBootstrap` 持久化层，远程路径没有写入它的边；四条失败/断开路径都走 `closeSession()`，重连拿到新缓存。两条非阻断观察：① 远程会话缓存目前没有 GUI 消费方（队伍/邀请界面移植时才接只读查询）——记录为后续接线，不在本片扩围；② 「发送失败」用例在迟到回包后只复查引用为 null，没有直接断言原缓存未被写——在 §12.126 的测试补强里一并处理。
+
+**未做。** 没有运行时观察；`DatabaseEvent.Update(NAMES)` 与 GUI 消费方仍未接（§12.115 已记录）。
