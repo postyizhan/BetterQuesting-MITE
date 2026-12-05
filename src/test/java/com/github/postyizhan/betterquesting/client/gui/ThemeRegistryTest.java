@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class ThemeRegistryTest {
@@ -63,6 +64,51 @@ class ThemeRegistryTest {
         assertEquals(0xFF536982, theme.controlHover());
         assertEquals(0x80553211, theme.controlPressed());
         assertTrue(warnings.isEmpty());
+    }
+
+    @Test
+    void readsSlotDimensionsAndLaysOutFullRows() throws IOException {
+        String custom = packagedDefault()
+            .replace("\"slotSize\": 20", "\"slotSize\": 12")
+            .replace("\"slotGap\": 4", "\"slotGap\": 3");
+        List<String> warnings = new ArrayList<>();
+        BQTheme theme = new ThemeRegistry(key -> bytes(custom), warnings::add).resolve("custom");
+        List<ItemSlotView.Entry> entries = List.of(
+            new ItemSlotView.Entry("a", null, true), new ItemSlotView.Entry("b", null, true),
+            new ItemSlotView.Entry("c", null, false), new ItemSlotView.Entry("d", null, true),
+            new ItemSlotView.Entry("e", null, true));
+
+        List<ItemSlotView> slots = ItemSlotView.grid(new CanvasRect(4, 6, 27, 27), theme, entries);
+
+        assertEquals(List.of(
+            new ItemSlotView("a", new CanvasRect(4, 6, 12, 12), null, true),
+            new ItemSlotView("b", new CanvasRect(19, 6, 12, 12), null, true),
+            new ItemSlotView("c", new CanvasRect(4, 21, 12, 12), null, false),
+            new ItemSlotView("d", new CanvasRect(19, 21, 12, 12), null, true)
+        ), slots);
+        assertTrue(warnings.isEmpty());
+    }
+
+    @Test
+    void oldThemesUseTheDefaultSlotDimensions() throws IOException {
+        String custom = packagedDefault().replace("  \"slotSize\": 20,\n", "").replace("  \"slotGap\": 4,\n", "");
+        List<String> warnings = new ArrayList<>();
+
+        assertEquals(BQTheme.DEFAULT, new ThemeRegistry(key -> bytes(custom), warnings::add).resolve("legacy"));
+        assertTrue(warnings.isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"slotSize,20,4", "slotGap,4,-1"})
+    void invalidSlotDimensionsUseTheDefaultTheme(String field, int from, int to) throws IOException {
+        String valid = packagedDefault();
+        String invalid = valid.replace("\"" + field + "\": " + from, "\"" + field + "\": " + to);
+        List<String> warnings = new ArrayList<>();
+        ThemeRegistry registry = new ThemeRegistry(
+            key -> bytes(DEFAULT.equals(key) ? valid : invalid), warnings::add);
+
+        assertEquals(BQTheme.DEFAULT, registry.resolve("invalid"));
+        assertEquals(1, warnings.size());
     }
 
     @Test

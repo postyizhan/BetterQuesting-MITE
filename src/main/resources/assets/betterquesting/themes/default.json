@@ -16,5 +16,7 @@
   "nodeHeight": 12,
   "columnGap": 16,
   "rowGap": 8,
+  "slotSize": 20,
+  "slotGap": 4,
   "nineSliceTexture": null
 }

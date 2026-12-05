@@ -5,7 +5,7 @@ import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 /**
  * Pure logical draw-primitive seam for the canvas stack.
  *
- * <p>The primitives are bounded rectangle fills, text runs, and nine-slice images, plus a clip
+ * <p>The primitives are bounded rectangle fills, text runs, item icons and nine-slice images, plus a clip
  * scope. The seam uses integer coordinates, packed colours, and platform-neutral resource keys,
  * so this package keeps no dependency on the platform's
  * rendering classes. The single implementation that talks to real graphics belongs in the platform
@@ -63,6 +63,21 @@ public interface CanvasDrawTarget {
      */
     default boolean drawNineSlice(CanvasRect rect, ResourceKey texture, int border) {
         return false;
+    }
+
+    /** Draws the item texture into the given bounds. A missing texture returns false without painting. */
+    default boolean drawItemIcon(CanvasRect rect, ResourceKey texture) {
+        return false;
+    }
+
+    /** Width in scaled GUI units. Drawing targets with font metrics override the unit-glyph default. */
+    default int textWidth(String text) {
+        return text.codePointCount(0, text.length());
+    }
+
+    /** Line height in scaled GUI units. Drawing targets with font metrics override the unit-glyph default. */
+    default int textHeight() {
+        return 1;
     }
 
     /**

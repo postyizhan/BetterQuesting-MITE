@@ -11,6 +11,8 @@ import com.github.postyizhan.betterquesting.client.gui.CanvasPanelChrome;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRenderAdapter;
 import com.github.postyizhan.betterquesting.client.gui.GuiScreenCanvasAdapter;
+import com.github.postyizhan.betterquesting.client.gui.ItemSlotRenderer;
+import com.github.postyizhan.betterquesting.client.gui.ItemSlotView;
 import com.github.postyizhan.betterquesting.client.gui.PanelInteractionController;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineCanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineLayout;
@@ -19,11 +21,15 @@ import com.github.postyizhan.betterquesting.client.gui.QuestListCanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.QuestListKeyInput;
 import com.github.postyizhan.betterquesting.client.gui.QuestListPanelLayout;
 import com.github.postyizhan.betterquesting.client.gui.QuestListQueryState;
+import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import net.minecraft.I18n;
 import org.lwjgl.input.Mouse;
@@ -51,6 +57,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
     private final CanvasRenderAdapter renderer;
     private final CanvasModel chrome;
     private final Panel panel;
+    private final SlotPanel slotPanel;
 
     private record Panel(
         QuestListPanelLayout layout, BqControls controls, UnaryOperator<String> translate, Consumer<String> action
@@ -168,6 +175,32 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
             MiteCanvasScreen::logControlAction);
     }
 
+    /** The two slots after a completed local move, including a displaced stack after a swap. */
+    public record ItemSlotMove(ItemSlotView source, ItemSlotView target) {
+    }
+
+    /** Creates the item-slot view with the supplied stacks and a callback for completed local moves. */
+    public static MiteCanvasScreen forItemSlots(
+        CanvasRect panelBounds, String title, BQTheme theme, List<ItemSlotView.Entry> entries,
+        Consumer<ItemSlotMove> onMove
+    ) {
+        return forItemSlots(panelBounds, title, theme, entries, onMove,
+            new MiteCanvasDrawTarget(), MiteCanvasResources::itemAppearance);
+    }
+
+    static MiteCanvasScreen forItemSlots(
+        CanvasRect panelBounds, String title, BQTheme theme, List<ItemSlotView.Entry> entries,
+        Consumer<ItemSlotMove> onMove, CanvasDrawTarget target, Function<ItemTypeSpec, ItemSlotRenderer.Appearance> resolve
+    ) {
+        QuestListPanelLayout layout = QuestListPanelLayout.withoutTabs(panelBounds, theme, title);
+        CanvasRect viewport = layout.contentBounds();
+        SlotPanel slots = new SlotPanel(ItemSlotView.grid(viewport, theme, entries),
+            new ItemSlotRenderer(target, viewport, theme, resolve), onMove);
+        Panel panel = new Panel(layout, new BqControls(List.of()), UnaryOperator.identity(),
+            MiteCanvasScreen::logControlAction);
+        return new MiteCanvasScreen(panel, new CanvasRenderAdapter(target), CanvasAdapterListener.NO_OP, slots);
+    }
+
     static MiteCanvasScreen forQuestLine(
         CanvasRect panelBounds, QuestLineSource source, BQTheme theme, CanvasDrawTarget target,
         UnaryOperator<String> translate, Consumer<String> action
@@ -219,15 +252,22 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         QuestListPanelLayout layout, String tab, CanvasRenderAdapter renderer, UnaryOperator<String> translate,
         Consumer<String> action, Consumer<CanvasRenderAdapter> drawContent
     ) {
-        super(CanvasModel.empty(), new CanvasAdapterListener() {
+        this(new Panel(layout, layout.createControls(tab), translate, action), renderer, new CanvasAdapterListener() {
             @Override
             public void onDraw(CanvasModel ignored, int mouseX, int mouseY, float partialTicks) {
                 drawContent.accept(renderer);
             }
-        });
+        }, null);
+    }
+
+    private MiteCanvasScreen(
+        Panel panel, CanvasRenderAdapter renderer, CanvasAdapterListener listener, SlotPanel slotPanel
+    ) {
+        super(CanvasModel.empty(), listener);
         this.renderer = renderer;
-        this.chrome = layout.chrome();
-        this.panel = new Panel(layout, layout.createControls(tab), translate, action);
+        this.chrome = panel.layout().chrome();
+        this.panel = panel;
+        this.slotPanel = slotPanel;
     }
 
     private MiteCanvasScreen(
@@ -242,6 +282,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         this.renderer = renderer;
         this.chrome = chrome;
         this.panel = panel;
+        this.slotPanel = null;
         this.queryState = queryState;
     }
 
@@ -276,6 +317,9 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
      */
     @Override
     protected void keyTyped(char character, int keyCode) {
+        if (keyCode == QuestListKeyInput.KEY_ESCAPE && slotPanel != null && slotPanel.cancel()) {
+            return;
+        }
         QuestListQueryState current = queryState;
         if (current != null) {
             Optional<QuestListQueryState> edited = QuestListKeyInput.apply(current, character, keyCode);
@@ -295,6 +339,9 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
 
     @Override
     public void initGui() {
+        if (slotPanel != null) {
+            slotPanel.reset(true);
+        }
         if (panel != null) {
             panel.controls().resetPointer();
         }
@@ -303,13 +350,16 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
 
     @Override
     public void onGuiClosed() {
+        if (slotPanel != null) {
+            slotPanel.reset(false);
+        }
         if (panel != null) {
             panel.controls().resetPointer();
         }
         super.onGuiClosed();
     }
 
-    /** Paints the current control state over the panel content. */
+    /** Paints controls and the item slot layer over the panel content. */
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
         renderer.draw(chrome);
@@ -323,10 +373,16 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
                 renderer.draw(control.canvas(panel.layout().theme(), label), control.bounds());
             }
         }
+        if (slotPanel != null) {
+            slotPanel.draw(mouseX, mouseY);
+        }
     }
 
     @Override
     protected void mouseClicked(int mouseX, int mouseY, int button) {
+        if (button == PRIMARY_BUTTON && slotPanel != null && slotPanel.click(mouseX, mouseY)) {
+            return;
+        }
         if (panel != null && button == PRIMARY_BUTTON && panel.controls().press(mouseX, mouseY)) {
             return;
         }
@@ -382,6 +438,77 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         int wheel = Mouse.getEventDWheel();
         if (wheel != 0) {
             handleScroll(wheel > 0 ? -CONTENT_UNITS_PER_WHEEL_NOTCH : CONTENT_UNITS_PER_WHEEL_NOTCH);
+        }
+    }
+
+    private static final class SlotPanel {
+        private record Pickup(int index, ItemSlotView source) {
+        }
+
+        private final List<ItemSlotView> slots;
+        private final ItemSlotRenderer painter;
+        private final Consumer<ItemSlotMove> onMove;
+        private Pickup pickup;
+        private boolean active;
+
+        SlotPanel(List<ItemSlotView> slots, ItemSlotRenderer painter, Consumer<ItemSlotMove> onMove) {
+            this.slots = new ArrayList<>(slots);
+            this.painter = painter;
+            this.onMove = Objects.requireNonNull(onMove, "onMove");
+        }
+
+        void reset(boolean active) {
+            cancel();
+            this.active = active;
+        }
+
+        boolean cancel() {
+            if (pickup == null) {
+                return false;
+            }
+            slots.set(pickup.index(), pickup.source());
+            pickup = null;
+            return true;
+        }
+
+        boolean click(int x, int y) {
+            if (!active) {
+                return false;
+            }
+            for (int index = 0; index < slots.size(); index++) {
+                ItemSlotView slot = slots.get(index);
+                if (slot.bounds().contains(x, y)) {
+                    if (slot.interactive()) {
+                        takeOrDrop(index, slot);
+                    }
+                    return true;
+                }
+            }
+            return cancel();
+        }
+
+        private void takeOrDrop(int index, ItemSlotView slot) {
+            if (pickup == null) {
+                if (slot.stack() != null) {
+                    pickup = new Pickup(index, slot);
+                    slots.set(index, slot.withStack(null));
+                }
+            } else if (index == pickup.index()) {
+                cancel();
+            } else {
+                ItemSlotView source = pickup.source().withStack(slot.stack());
+                ItemSlotView target = slot.withStack(pickup.source().stack());
+                slots.set(pickup.index(), source);
+                slots.set(index, target);
+                pickup = null;
+                onMove.accept(new ItemSlotMove(source, target));
+            }
+        }
+
+        void draw(int mouseX, int mouseY) {
+            if (active) {
+                painter.draw(slots, pickup == null ? null : pickup.source(), mouseX, mouseY);
+            }
         }
     }
 }

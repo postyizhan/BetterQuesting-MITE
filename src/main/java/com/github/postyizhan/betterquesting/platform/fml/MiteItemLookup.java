@@ -7,12 +7,13 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 import net.minecraft.Item;
 
-final class MiteItemLookup {
+/** Shared registry and legacy ID lookup for task items and their client previews. */
+public final class MiteItemLookup {
     private static final Pattern CAMEL_CASE = Pattern.compile("([a-z0-9])([A-Z])");
 
     private MiteItemLookup() {}
 
-    static Item findTaskItem(String id) {
+    public static Item findTaskItem(String id) {
         if (id.isEmpty()) return null;
         if (id.indexOf(':') < 0) return findNumberedItem(id);
         if (id.startsWith("mite:")) return findLegacyItem(id);

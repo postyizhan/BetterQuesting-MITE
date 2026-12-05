@@ -217,6 +217,17 @@ public final class ItemTypeSpec {
         return oreDict != null && !oreDict.isEmpty();
     }
 
+    /** Copies this spec, including its mutable NBT, without applying any save-format defaults. */
+    public ItemTypeSpec copy() {
+        ItemTypeSpec copy = new ItemTypeSpec();
+        copy.itemId = itemId;
+        copy.meta = meta;
+        copy.amount = amount;
+        copy.oreDict = oreDict;
+        copy.tags = tags == null ? null : (NBTTagCompound) tags.copy();
+        return copy;
+    }
+
     private static int readNumericOrZero(NBTTagCompound nbt, String key) {
         return NbtCompat.isNumeric(nbt, key) ? NbtNumbers.readAsInt(nbt.getTag(key)) : 0;
     }

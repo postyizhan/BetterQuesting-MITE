@@ -51,9 +51,11 @@ public final class MiteCanvasDrawTarget implements CanvasDrawTarget {
      * property being read, so a 4-int buffer would be rejected even though a scissor box is 4 ints.
      */
     private static final int SCISSOR_BOX_QUERY_CAPACITY = 16;
+    private static final int TEXTURE_STATE = GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT
+        | GL11.GL_CURRENT_BIT | GL11.GL_TEXTURE_BIT;
 
     private final ScissorScopeStack scopes = new ScissorScopeStack();
-    /** Screen-local failures for which the texture manager did not cache a missing texture. */
+    /** Screen-local failures. A new screen can retry after the resource packs change. */
     private final Set<ResourceKey> failedTextureLoads = new HashSet<>();
     /** Allocated on first use, which only happens when something else already had clipping on. */
     private IntBuffer scissorBoxQuery;
@@ -88,8 +90,7 @@ public final class MiteCanvasDrawTarget implements CanvasDrawTarget {
         }
         TextureManager textures = requireClient().getTextureManager();
         ResourceLocation location = MiteCanvasResources.location(texture);
-        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT
-            | GL11.GL_CURRENT_BIT | GL11.GL_TEXTURE_BIT);
+        GL11.glPushAttrib(TEXTURE_STATE);
         try {
             if (!bindTexture(textures, location, texture)) {
                 return false;
@@ -99,11 +100,7 @@ public final class MiteCanvasDrawTarget implements CanvasDrawTarget {
             if (u == null || v == null) {
                 return false;
             }
-            GL11.glEnable(GL11.GL_TEXTURE_2D);
-            GL11.glEnable(GL11.GL_BLEND);
-            GL11.glDisable(GL11.GL_ALPHA_TEST);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-            GL11.glColor4f(1, 1, 1, 1);
+            enableTextureBlend();
             drawSlices(rect, border, u, v);
             return true;
         } finally {
@@ -111,18 +108,60 @@ public final class MiteCanvasDrawTarget implements CanvasDrawTarget {
         }
     }
 
+    @Override
+    public boolean drawItemIcon(CanvasRect rect, ResourceKey texture) {
+        if (texture == null || failedTextureLoads.contains(texture)) {
+            return false;
+        }
+        Minecraft client = Minecraft.getMinecraft();
+        TextureManager textures = client == null ? null : client.getTextureManager();
+        if (textures == null) {
+            return false;
+        }
+        GL11.glPushAttrib(TEXTURE_STATE);
+        try {
+            if (!bindTexture(textures, MiteCanvasResources.location(texture), texture)) {
+                return false;
+            }
+            int width = textureSize(GL11.GL_TEXTURE_WIDTH);
+            int height = textureSize(GL11.GL_TEXTURE_HEIGHT);
+            if (width <= 0 || height <= 0 || height % width != 0) {
+                return false;
+            }
+            // A MITE sprite is square. An animation strip previews its top frame.
+            enableTextureBlend();
+            Tessellator tessellator = Tessellator.instance;
+            tessellator.startDrawingQuads();
+            addTexturedQuad(tessellator, rect.x(), rect.y(), rect.x() + rect.width(), rect.y() + rect.height(),
+                0, 0, 1, (double) width / height);
+            tessellator.draw();
+            return true;
+        } finally {
+            GL11.glPopAttrib();
+        }
+    }
+
+    private static void enableTextureBlend() {
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glEnable(GL11.GL_BLEND);
+        GL11.glDisable(GL11.GL_ALPHA_TEST);
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glColor4f(1, 1, 1, 1);
+    }
+
     private boolean bindTexture(TextureManager textures, ResourceLocation location, ResourceKey key) {
         TextureObject current = textures.getTexture(location);
         try {
-            if (current == TextureUtil.missingTexture
-                || (current == null && !textures.loadTexture(location, new SimpleTexture(location)))) {
+            if ((current == null || current == TextureUtil.missingTexture)
+                && !textures.loadTexture(location, new SimpleTexture(location))) {
+                failedTextureLoads.add(key);
                 return false;
             }
         } catch (ReportedException invalidTexture) {
             // Image decoding may report a broken texture through Minecraft's crash-report wrapper.
             failedTextureLoads.add(key);
             LogManager.getLogger(MiteCanvasDrawTarget.class).warn(
-                "Could not load nine-slice texture {}, using the solid border", key);
+                "Could not load canvas texture {}, using its fallback", key);
             return false;
         }
         textures.bindTexture(location);
@@ -145,13 +184,31 @@ public final class MiteCanvasDrawTarget implements CanvasDrawTarget {
                 if (x[column] == x[right] || y[row] == y[bottom]) {
                     continue;
                 }
-                tessellator.addVertexWithUV(x[column], y[bottom], 0, u[column], v[bottom]);
-                tessellator.addVertexWithUV(x[right], y[bottom], 0, u[right], v[bottom]);
-                tessellator.addVertexWithUV(x[right], y[row], 0, u[right], v[row]);
-                tessellator.addVertexWithUV(x[column], y[row], 0, u[column], v[row]);
+                addTexturedQuad(tessellator, x[column], y[row], x[right], y[bottom],
+                    u[column], v[row], u[right], v[bottom]);
             }
         }
         tessellator.draw();
+    }
+
+    private static void addTexturedQuad(
+        Tessellator tessellator, int left, int top, int right, int bottom,
+        double minU, double minV, double maxU, double maxV
+    ) {
+        tessellator.addVertexWithUV(left, bottom, 0, minU, maxV);
+        tessellator.addVertexWithUV(right, bottom, 0, maxU, maxV);
+        tessellator.addVertexWithUV(right, top, 0, maxU, minV);
+        tessellator.addVertexWithUV(left, top, 0, minU, minV);
+    }
+
+    @Override
+    public int textWidth(String text) {
+        return requireFontRenderer().getStringWidth(text);
+    }
+
+    @Override
+    public int textHeight() {
+        return requireFontRenderer().FONT_HEIGHT;
     }
 
     @Override

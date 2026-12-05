@@ -20,6 +20,14 @@ public record QuestListPanelLayout(
     }
 
     public static QuestListPanelLayout of(CanvasRect panel, BQTheme theme, String titleText) {
+        return of(panel, theme, titleText, true);
+    }
+
+    public static QuestListPanelLayout withoutTabs(CanvasRect panel, BQTheme theme, String titleText) {
+        return of(panel, theme, titleText, false);
+    }
+
+    private static QuestListPanelLayout of(CanvasRect panel, BQTheme theme, String titleText, boolean showTabs) {
         Objects.requireNonNull(panel, "panel");
         Objects.requireNonNull(theme, "theme");
 
@@ -33,9 +41,9 @@ public record QuestListPanelLayout(
         int titleHeight = Math.min(theme.titleHeight(), bottom - y);
         CanvasRect titleBounds = new CanvasRect(x, y, width, titleHeight);
         int tabsTop = Math.min(y + titleHeight + padding, bottom);
-        int tabsHeight = Math.min(TAB_HEIGHT, bottom - tabsTop);
+        int tabsHeight = showTabs ? Math.min(TAB_HEIGHT, bottom - tabsTop) : 0;
         CanvasRect tabsBounds = new CanvasRect(x, tabsTop, width, tabsHeight);
-        int contentTop = Math.min(tabsTop + tabsHeight + padding, bottom);
+        int contentTop = showTabs ? Math.min(tabsTop + tabsHeight + padding, bottom) : tabsTop;
         CanvasRect contentBounds = new CanvasRect(x, contentTop, width, bottom - contentTop);
 
         CanvasModel.Builder chrome = CanvasModel.builder()

@@ -6,8 +6,10 @@ import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.CanvasTextCommand;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
+import java.util.Map;
 
 /** Test rasterizer for half-open ARGB fills and one pixel of ink per text code point. */
 final class SoftwareCanvasDrawTarget implements CanvasDrawTarget {
@@ -16,11 +18,25 @@ final class SoftwareCanvasDrawTarget implements CanvasDrawTarget {
     private final Deque<CanvasRect> clips = new ArrayDeque<>();
     private final List<ResourceKey> attemptedTextures = new ArrayList<>();
     private final List<CanvasTextCommand> textCommands = new ArrayList<>();
+    private final Map<ResourceKey, Integer> itemIconColors;
+    private final List<ResourceKey> attemptedItemIcons = new ArrayList<>();
 
     SoftwareCanvasDrawTarget(int width, int height) {
+        this(width, height, Map.of());
+    }
+
+    SoftwareCanvasDrawTarget(int width, int height, Map<ResourceKey, Integer> itemIconColors) {
         this.width = width;
+        this.itemIconColors = Map.copyOf(itemIconColors);
         pixels = new int[width * height];
         clips.push(new CanvasRect(0, 0, width, height));
+    }
+
+    void clear() {
+        Arrays.fill(pixels, 0);
+        attemptedTextures.clear();
+        attemptedItemIcons.clear();
+        textCommands.clear();
     }
 
     int pixel(int x, int y) {
@@ -29,6 +45,10 @@ final class SoftwareCanvasDrawTarget implements CanvasDrawTarget {
 
     List<ResourceKey> attemptedTextures() {
         return List.copyOf(attemptedTextures);
+    }
+
+    List<ResourceKey> attemptedItemIcons() {
+        return List.copyOf(attemptedItemIcons);
     }
 
     List<CanvasTextCommand> textCommands() {
@@ -70,6 +90,17 @@ final class SoftwareCanvasDrawTarget implements CanvasDrawTarget {
     public boolean drawNineSlice(CanvasRect rect, ResourceKey texture, int border) {
         attemptedTextures.add(texture);
         return false;
+    }
+
+    @Override
+    public boolean drawItemIcon(CanvasRect rect, ResourceKey texture) {
+        attemptedItemIcons.add(texture);
+        Integer color = itemIconColors.get(texture);
+        if (color == null) {
+            return false;
+        }
+        fillRectangle(rect.x(), rect.y(), rect.width(), rect.height(), color);
+        return true;
     }
 
     @Override

@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+GUI 物品槽、图标与拖拽从干净副本 `78b1bf1` 的 **4274 / 0 / 0 / 0** 增至 **4294 / 0 / 0 / 0**，离线全量重跑汇总 436 份 JUnit XML。默认资源包验证、栅格断言和三次变异见 §12.150。
+
 GUI 任务线数据接入从干净副本 `8efac8a` 的 **4264 / 0 / 0 / 0** 增至 **4274 / 0 / 0 / 0**，离线干净重跑汇总 433 份 JUnit XML。数据来源、栅格及两次变异见 §12.149。
 
 GUI 页签、按钮与鼠标命中从干净副本的 **4250 / 0 / 0 / 0** 增至 **4264 / 0 / 0 / 0**，离线干净重跑汇总 433 份 JUnit XML。接线、栅格和两次变异见 §12.148。
@@ -4172,3 +4174,35 @@ Claude 烟测两次返回 `403 Insufficient account balance`，两个已配置 G
 Claude 两次烟测返回 `403 Insufficient account balance`，两个已配置的 Gemini 路由返回 `model_not_found`，Antigravity 返回 `403 PERMISSION_DENIED`。指定的 Claude/Gemini 审核待补。Qwen `qwen3.8-flash` 的定向只读补审给出 `APPROVE WITH CAUTION`。复核确认快照发布、进度应用和打开任务书都在客户端主线程，缺章节时显示全部任务符合本片的选择规则。身份来自 `resolveUsername`，空身份会在调用 `isComplete` 前短路。
 
 当前任务线在打开时取数据。下一片可接章节选择、平移与缩放，再验证 LAN 房主和远程客户端的实际画面及 GUI scale。
+
+### 12.150 阶段 5 第 5 片物品槽、图标与拖拽
+
+`ItemSlotView.grid` 按内容区排布能容纳的完整槽。默认槽为 20×20，间距为 4，图标四边内缩 2。主题资源可分别覆盖 `slotSize` 和 `slotGap`，旧主题使用默认值。槽的稳定 ID、交互标记、展示数量和 `ItemTypeSpec` 是独立值，规格及其 NBT 在槽中保存为快照。
+
+`MiteCanvasScreen.forItemSlots` 提供带标题的独立画布。单击可交互槽会拿起其中的物品，画布清空源槽并记录其 ID。空间足够时，随光标绘制的预览避开源槽。单击另一可交互槽会放下物品，目标已有物品时交换两槽。回调收到更新后的源槽与目标槽。ESC、单击空白或原槽都会放回；重新初始化和关闭时也会放回。禁用交互的槽仍可显示物品提示。所有移动都由客户端画布持有。
+
+通过本批构建使用的 Loom 重映射中间 jar 核对了 `Item.getIconIndex(ItemStack)` 对 `ItemStack.getItemSubtype()` 和 `Item.getIconFromSubtype(int)` 的调用。`Icon.getIconName()` 提供精灵名。MITE 创建的两张 `TextureMap` 分别读 `textures/blocks` 和 `textures/items`，按精灵名的资源域拼接 `.png`，由 `ResourceManager.getResource` 读取。`Item.getSpriteNumber()` 默认返回 1，`ItemBlock` 有专用物品图标时返回 1，其他情况返回 0。画布沿用该规则和现有纹理管理器。正方形图像直接绘制，纵向动画条取最上面一帧。缺图时用主题强调色和名称首字符回退。`ItemStack.getDisplayName()` 提供本地化名称及自定义名称，无法解析时使用规格 ID 的路径。头测用 `FallbackResourceManager` 和 `DefaultResourcePack` 读取并解码了 `items/iron_ingot.png` 与 `blocks/stone.png`。
+
+数量大于 1 时在图标右下角绘制。悬停提示使用主题的边框色、标题底色和文字色。名称与数量分两行放置，内容区裁剪同时约束提示框和字形。
+
+| 无头检查 | ARGB 与状态断言 |
+|---|---|
+| 槽底、贴图与数量 | 默认首槽左上 `(17,39)` 为 `FF404040`，首个图标像素 `(19,41)` 为夹具色 `FF229E96`，数量 `12` 的白色像素在 `(33,56)` 和 `(34,56)`。 |
+| 缺图回退 | 请求图标后返回缺图时，`(19,41)` 和 `(25,48)` 为 `FF779AC5`，首字母 `D` 在 `(26,48)` 为 `FFFFFFFF`。 |
+| 单件 | `(34,56)` 保持图标色 `FF229E96`，无数量绘制命令。悬停提示仍可显示 `×1`。 |
+| 提示框边缘 | 内容区末列 `x=86` 的边框、框底和字形分别为 `FF3C3C3C`、`FF282828`、`FFFFFFFF`，相邻 `x=87` 的三个像素保持面板底色 `E0101010`。 |
+| 拿起与放下 | 拿起后首槽图标区域显示空槽底，回调列表为空。放下后目标 `(43,41)` 为图标色，`(57,56)` 为数量文字色，回调只收到一次带有源、目标 ID 的变更。单槽面板拾取后 `(19,41)` 保持悬停底色 `FF536982`。 |
+
+前两次变异用 `./gradlew --offline test --rerun-tasks --console=plain --tests '*MiteCanvasItemSlotRasterTest'` 执行，第三次同时跑了三个图标资源用例。三次均核对真实源码差异和失败 XML 后恢复，恢复文件与变异前逐字节一致。
+
+| 临时变异 | XML 四元组 | 唯一失败 |
+|---|---|---|
+| 移除提示框的裁剪范围 | 11 / 1 / 0 / 0 | `tooltipClipsItsBoxAndTextAtTheContentEdge` 在 `(87,54)` 实得 `FF3C3C3C`，预期 `E0101010`。 |
+| 单件也绘制数量 | 11 / 1 / 0 / 0 | `singleItemDoesNotDrawCount` 在 `(34,56)` 实得 `FFFFFFFF`，预期 `FF229E96`。 |
+| 允许随光标的预览覆盖源槽 | 14 / 1 / 0 / 0 | `carriedPreviewLeavesItsSourceEmptyInASingleSlotPanel` 在 `(19,41)` 实得 `FF229E96`，预期 `FF536982`。 |
+
+恢复后执行 `./gradlew --offline test --rerun-tasks --console=plain`。436 份 XML 汇总 **4294 / 0 / 0 / 0**，比干净副本多 20 个用例，其中物品槽栅格组为 **11 / 0 / 0 / 0**。
+
+Claude 两次烟测返回 `403 Insufficient account balance`，两个已配置的 Gemini 路由返回 `model_not_found`，Antigravity 返回 `403 PERMISSION_DENIED`。指定渠道审核待补。Qwen `qwen3.8-flash` 定向补审覆盖拖拽、提示框及图标。复核确认底部提示框按可见像素裁剪，取消后恢复同一栈快照。渲染复审确认缺失名称回退、两个目录的映射、GL 保存的属性和资源域解析。失败纹理由当前绘制目标记录，重开物品槽页面会重试。
+
+图形客户端的 GL 画面和不同 GUI scale 下的视觉验收待补。下一片可将槽接入只读任务详情的需求物品和奖励预览。

@@ -21,8 +21,13 @@ public record BQTheme(
     int controlNormal,
     int controlHover,
     int controlPressed,
+    int slotSize,
+    int slotGap,
     ResourceKey nineSliceTexture
 ) {
+    public static final int SLOT_INSET = 2;
+    private static final int DEFAULT_SLOT_SIZE = 20;
+    private static final int DEFAULT_SLOT_GAP = 4;
     private static final int DEFAULT_CONTROL_NORMAL = 0xFF404040;
     private static final int DEFAULT_CONTROL_HOVER = 0xFF536982;
     private static final int DEFAULT_CONTROL_PRESSED = 0xFF354D6B;
@@ -54,6 +59,18 @@ public record BQTheme(
             DEFAULT_CONTROL_NORMAL, DEFAULT_CONTROL_HOVER, DEFAULT_CONTROL_PRESSED, nineSliceTexture);
     }
 
+    /** Creates a theme with the default item slot geometry. */
+    public BQTheme(
+        int panelBackground, int borderColor, int titleBackground, int titleText,
+        int contentBackground, int accentColor, int disabledColor, int padding, int borderWidth,
+        int titleHeight, int nodeWidth, int nodeHeight, int columnGap, int rowGap,
+        int controlNormal, int controlHover, int controlPressed, ResourceKey nineSliceTexture
+    ) {
+        this(panelBackground, borderColor, titleBackground, titleText, contentBackground, accentColor,
+            disabledColor, padding, borderWidth, titleHeight, nodeWidth, nodeHeight, columnGap, rowGap,
+            controlNormal, controlHover, controlPressed, DEFAULT_SLOT_SIZE, DEFAULT_SLOT_GAP, nineSliceTexture);
+    }
+
     public BQTheme {
         checkDimension("padding", padding, 0);
         checkDimension("borderWidth", borderWidth, 1);
@@ -63,6 +80,8 @@ public record BQTheme(
         checkDimension("nodeHeight", nodeHeight, 2);
         checkDimension("columnGap", columnGap, 2);
         checkDimension("rowGap", rowGap, 0);
+        checkDimension("slotSize", slotSize, 2 * SLOT_INSET + 1);
+        checkDimension("slotGap", slotGap, 0);
     }
 
     private static void checkDimension(String name, int value, int minimum) {

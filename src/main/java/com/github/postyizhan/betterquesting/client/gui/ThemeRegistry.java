@@ -91,6 +91,8 @@ public final class ThemeRegistry {
             colorOrDefault(fields, "controlNormal", BQTheme.DEFAULT.controlNormal()),
             colorOrDefault(fields, "controlHover", BQTheme.DEFAULT.controlHover()),
             colorOrDefault(fields, "controlPressed", BQTheme.DEFAULT.controlPressed()),
+            dimensionOrDefault(fields, "slotSize", BQTheme.DEFAULT.slotSize()),
+            dimensionOrDefault(fields, "slotGap", BQTheme.DEFAULT.slotGap()),
             texture(fields.get("nineSliceTexture")));
     }
 
@@ -102,7 +104,7 @@ public final class ThemeRegistry {
             JsonToken expected;
             switch (name) {
                 case "padding", "borderWidth", "titleHeight", "nodeWidth", "nodeHeight",
-                    "columnGap", "rowGap" -> expected = JsonToken.NUMBER;
+                    "columnGap", "rowGap", "slotSize", "slotGap" -> expected = JsonToken.NUMBER;
                 case "panelBackground", "borderColor", "titleBackground", "titleText",
                     "contentBackground", "accentColor", "disabledColor", "controlNormal", "controlHover",
                     "controlPressed", "nineSliceTexture" -> expected = JsonToken.STRING;
