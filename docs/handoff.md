@@ -3546,3 +3546,25 @@ watchdog 收尾（§12.100）之后又有一个 run 被派发到同一张卡（�
 **结论与下一步**：阶段 6/8 的阻塞是「接线工作量」，不是「平台缺能力」。建议顺序不变（奖励领取端到端 → ContainerBridge + 提交站 → 事件桥），但每片都要带运行时证据。
 
 **仍未验证（本探针不覆盖）**：这些方法在真实游戏循环里的调用时机与参数语义（尤其 `XactivateBlockOrUseItem` 与 MITE 自定义方块交互的配合）、`ISidedInventory` 在 MITE 方块上的真实实现、漏斗/区块卸载时的容器行为。需要一次运行时探针（mixin 打点 + 真实操作）。
+
+### 12.118 运行时探针：`tryHarvestBlock` 确实在真实循环里被调用（2026-12-05 08:13）
+
+§12.117 的静态探针只证明方法存在。这一片补上运行时证据，全部在 `/tmp` 取证副本完成，主线未改一行。
+
+**做法**：两个取证 mixin（只在 `~/.hermes/scripts/bq-overlay/` 与 Mac 副本里）
+
+- `BreakTriggerMixin`：进世界后第 6 帧、无界面时，对玩家脚下方块调 `PlayerControllerMP.clickBlock(x, y, z, EnumFace.TOP)`——走的是真实破坏路径，不是合成键鼠事件。
+- `HarvestProbeMixin`：`@Inject(method = "tryHarvestBlock", at = @At("HEAD"))`，打印坐标。
+
+**证据（MacBook 硬件 GL，单人世界即集成服务器，`-Dbq.probe.break=1`）**：
+
+```
+[08:13:17] [Minecraft main thread/INFO] (STDOUT) [bq-probe] clickBlock requested at 667,4,905
+[08:13:17] [Server thread/INFO] (STDOUT)  [bq-probe] tryHarvestBlock at 667,4,905
+```
+
+两行坐标一致、线程不同（客户端主线程 → 服务端线程），说明：客户端点击确实经由真实路径到达 `ItemInWorldManager.tryHarvestBlock`，且该 mixin 挂点可用。**阶段 6 的 BlockBreak 任务可以直接用这个挂点。**
+
+**边界**：只验了「一次方块破坏、创造模式、单人」；未验 `XactivateBlockOrUseItem`（交互）、物品掉落/耐久、专服下的同一路径、以及任务判定所需的 TileEntity/方块元数据采集。
+
+**过程中修掉的 harness 缺陷（值得记）**：取证脚本原先用 `cp ~/bq/*EvidenceMixin.java` 拷 mixin，新探针文件不匹配这个通配符导致 mixin 未找到；另外构建步骤用 `tail` 收尾会把 gradle 的非零退出吞掉，编译失败仍会启动客户端。两处都已修（改为 `*Mixin.java` + 显式 `exit $rc`）。
