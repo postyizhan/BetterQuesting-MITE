@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.platform.fml;
 import com.github.postyizhan.betterquesting.platform.api.DirtyPlayerSink;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.storage.QuestClaimPersistence;
 import com.github.postyizhan.betterquesting.storage.QuestProgressPersistence;
 import java.io.IOException;
@@ -90,6 +91,28 @@ public final class QuestProgressLifecycle implements DirtyPlayerSink {
         }
         dirtyPlayers.remove(player);
         return null;
+    }
+
+    /** Applies one quest change and restores the player's live state if the player file cannot be committed. */
+    synchronized QuestProgressPersistence.ManifestRefreshException commitQuestProgress(
+        UUID player, QuestInstance quest, Runnable change) throws IOException {
+        if (state() != State.WRITABLE) throw new IOException("Quest progress is not writable");
+        boolean wasDirty = dirtyPlayers.contains(player);
+        var before = quest.writeProgressToNBT(new NBTTagCompound(), List.of(player));
+        try {
+            change.run();
+            return savePlayerNow(player);
+        } catch (IOException | RuntimeException failure) {
+            try {
+                quest.resetUser(player, true);
+                quest.readProgressFromNBT(before, true);
+            } catch (RuntimeException restoreFailure) {
+                failure.addSuppressed(restoreFailure);
+            } finally {
+                if (!wasDirty) dirtyPlayers.remove(player);
+            }
+            throw failure;
+        }
     }
 
     public void onWorldSave() throws IOException {

@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+阶段 10 命令方块进度从 `59964c8` 的 **4443 / 0 / 0 / 0** 增至 **4454 / 0 / 0 / 0**。运行 `./gradlew --offline clean test --rerun-tasks --console=plain` 后汇总 449 份 JUnit XML。语法、三次变异和 Mac 专服红石取证见 §13.2。
+
 阶段 7 硬核生命接线从干净副本的 **4430 / 0 / 0 / 0** 增至 **4443 / 0 / 0 / 0**。执行 `./gradlew --offline clean test --rerun-tasks --console=plain` 后汇总 448 份 JUnit XML，接线与三次变异见 §12.161。
 
 阶段 10 任务书物品与平台探针从干净副本的 **4425 / 0 / 0 / 0** 增至 **4430 / 0 / 0 / 0**，由离线全量重跑的 447 份 JUnit XML 汇总。物品、合成、专服开关及三次变异见 §13.1。
@@ -4600,3 +4602,35 @@ Linux aarch64、Java 17 上的隔离专服使用 MITE、FishModLoader 3.4.2、Ru
 恢复后运行 `./gradlew --offline clean test --rerun-tasks --console=plain`，447 份 JUnit XML 汇总 **4430 / 0 / 0 / 0**。干净副本的 446 份 XML 为 **4425 / 0 / 0 / 0**。
 
 图形客户端实机点击和贴图渲染待验，定向测试覆盖了图标路径、PNG 解码和无 GUI 时的回调行为。Claude 两次烟测返回 `403 Insufficient account balance`，Antigravity 的 Gemini 返回 `403 PERMISSION_DENIED`，已配置网关的两个 Gemini 模型返回 `404 model_not_found`。烟测仅发送了 OK 请求，指定异源审核待补。
+
+### 13.2 命令方块的任务进度
+
+`/bq_cb` 由 RIC 的命令注册事件安装。默认启用，可用 `-Dbq.compat.commandBlock=false` 关闭入口。原生 `enable-command-block=true` 控制红石执行。发令时校验来源为当前世界原位的命令方块，或在线且经服务端确认的 OP。日志记录方块所在维度、坐标、操作和结果。目标参数使用在线用户名和完整的任务 UUID。 [platform-probes.md](platform-probes.md#阶段-10-第二片命令分发与来源校验)
+
+| 语法 | 行为 |
+|---|---|
+| `/bq_cb progress add <玩家> <任务 UUID> <值>` | 将值加到该玩家的任务级计数。传入值和累加结果均须位于 0–100。 |
+| `/bq_cb progress set <玩家> <任务 UUID> <值>` | 将未完成任务的计数设为 0–100，设为 0 即清除部分进度。重复设置相同值返回 `UNCHANGED`。 |
+| `/bq_cb complete <玩家> <任务 UUID>` | 写入正式完成记录。计数达到 100 时也走此路径，后续任务按既有前置条件解锁。该玩家已有完成记录时返回 `UNCHANGED`。 |
+
+`APPLIED` 表示玩家文件已提交，`UNCHANGED` 表示无须写入。迁移清单在玩家文件替换后刷新失败时返回 `SAVE_PENDING`，由世界保存重试。其他错误为 `NO_PERMISSION`、`WRONG_USAGE`、`INVALID_QUEST_ID`、`INVALID_VALUE`、`PLAYER_OFFLINE`、`QUEST_NOT_FOUND`、`UNAVAILABLE` 和 `SAVE_FAILED`。原生命令分发器直接拒绝的请求收到 `commands.generic.permission`。
+
+命令在拥有世界的服务端线程上通过 `QuestProgressLifecycle` 提交，玩家文件替换之前的异常恢复该玩家的内存进度。每次有效变更提交一次，提交后由事件桥发送 `quest_sync`，全局完成走既有全局广播。部分进度保存在归属于该玩家的 `commandProgress` 整数项中，使用 `miteTaskProgressFormat:8` 版本 `2`。读取校验路径 UUID、值域和任务存在性。旧完成档和版本 `1` 的本地任务进度档继续可读。同步快照携带观看者的进度，0 用于清除客户端此前合并的部分进度。
+
+变异对照组为 **11 / 0 / 0 / 0**。三轮均用 `./gradlew --offline test --rerun-tasks --console=plain --tests '*CommandBlockProgressCommandTest'`，核对 JUnit XML 和变异源码后逐字节恢复。
+
+| 临时变异 | 四元组 | 唯一失败 |
+|---|---|---|
+| 任意原生命令方块 TileEntity 均可作来源 | 11 / 1 / 0 / 0 | `senderNameAndNativePermissionLevelCannotImpersonateAPlacedCommandBlock`，游离 TileEntity 被接受。 |
+| `set` 按 `add` 累加 | 11 / 1 / 0 / 0 | `repeatedSetWritesOnceAndZeroClearsTheViewerSnapshot`，第二次返回 `APPLIED`，期望 `UNCHANGED`。 |
+| 玩家文件写入失败时保留变更后的内存 | 11 / 1 / 0 / 0 | `failedCompletionRestoresPartialProgressAndExistingOptionalTaskState`，可选任务仍为已完成。 |
+
+Darwin arm64 专服通过 `~/.hermes/scripts/bq-mac.sh server` 启动。SSH 包装选择独立目录和日志，启动使用离线缓存。临时夹具通过原生服务端登录流程注册取证玩家，放置实际命令方块并添加、移除、再次添加相邻红石块。生产命令经原生计划 tick 执行，夹具在世界自动保存前重读规范玩家文件并验证解锁和比较器信号。原生分发也拒绝了普通玩家和具有世界引用的游离 TileEntity。取证专服验证后停止。
+
+```text
+[14:28:52] [Server thread/INFO] (STDOUT) Done (6.111s)! For help, type "help" or "?"
+[14:28:56] [Server thread/INFO] (betterquesting) bq_cb source=command_block dimension=0 x=6 y=80 z=4 Request[action=ADD, player=BqCbProbe, quest=c1e00000-0000-0000-0000-000000000001, value=50] APPLIED Progress saved progress=100
+[14:28:56] [Server thread/INFO] (STDOUT) [bq-cb-runtime] PASS native redstone 0 -> 50 -> 100, persisted=true nextUnlocked=true
+```
+
+图形客户端观察任务同步待验。目标 MITE 版本的原生 OP 查询始终返回 false，当前专服可用入口为原生命令方块。指定异源审核待补。Claude 两次烟测返回 `403 Insufficient account balance`，Antigravity 的 Gemini 返回 `403 PERMISSION_DENIED`，已配置网关的 Gemini Carbon 和 Hydrogen Sonar 均返回 `404 model_not_found`。烟测输入为 OK 探针。

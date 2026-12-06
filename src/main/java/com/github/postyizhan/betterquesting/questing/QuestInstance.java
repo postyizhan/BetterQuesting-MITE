@@ -37,6 +37,8 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 public class QuestInstance implements IQuest {
+    public static final String COMMAND_PROGRESS_TAG = "commandProgress";
+    public static final int COMMAND_PROGRESS_COMPLETE = 100;
     private static final Logger LOGGER = LogManager.getLogger("BetterQuesting/QuestInstance");
     private static final String PARTY_REWARD = "bqPartyReward";
     private static final byte PROGRESS_ONLY = 1;
@@ -45,6 +47,7 @@ public class QuestInstance implements IQuest {
     private final TaskStorage tasks;
     private final RewardStorage rewards;
     private final Map<UUID, NBTTagCompound> completeUsers;
+    private final Map<UUID, Integer> commandProgress;
     private Set<UUID> preRequisites = new HashSet<>();
     private final Map<UUID, RequirementType> prereqTypes = new HashMap<>();
     private final PropertyContainer qInfo = new PropertyContainer();
@@ -58,6 +61,7 @@ public class QuestInstance implements IQuest {
         tasks = new TaskStorage();
         rewards = new RewardStorage();
         completeUsers = new HashMap<>();
+        commandProgress = new HashMap<>();
         this.dirtyPlayers = dirtyPlayers == null ? DirtyPlayerSink.NO_OP : dirtyPlayers;
         setupProps();
     }
@@ -66,6 +70,7 @@ public class QuestInstance implements IQuest {
         tasks = source.tasks;
         rewards = source.rewards;
         completeUsers = source.completeUsers;
+        commandProgress = source.commandProgress;
         dirtyPlayers = source.dirtyPlayers;
         qInfo.readFromNBT(source.writeProperties());
         preRequisites.addAll(source.preRequisites);
@@ -183,6 +188,7 @@ public class QuestInstance implements IQuest {
                 entry.setBoolean("claimed", false);
                 entry.setLong("timestamp", timestamp);
             }
+            commandProgress.remove(uuid);
         }
         dirtyPlayers.markDirty(uuid);
         if (keepCompletion) return;
@@ -214,7 +220,11 @@ public class QuestInstance implements IQuest {
     public void setCompletionInfo(UUID uuid, NBTTagCompound nbt) {
         if (uuid == null) return;
         synchronized (completeUsers) {
-            if (nbt == null) completeUsers.remove(uuid); else completeUsers.put(uuid, nbt);
+            if (nbt == null) completeUsers.remove(uuid);
+            else {
+                completeUsers.put(uuid, nbt);
+                commandProgress.remove(uuid);
+            }
         }
         dirtyPlayers.markDirty(uuid);
     }
@@ -225,6 +235,12 @@ public class QuestInstance implements IQuest {
         synchronized (completeUsers) {
             dirty = new HashSet<>();
             if (uuid == null) dirty.addAll(completeUsers.keySet()); else dirty.add(uuid);
+            if (uuid == null) {
+                dirty.addAll(commandProgress.keySet());
+                commandProgress.clear();
+            } else {
+                commandProgress.remove(uuid);
+            }
             if (fullReset) {
                 if (uuid == null) completeUsers.clear(); else completeUsers.remove(uuid);
             } else if (uuid == null) {
@@ -242,6 +258,24 @@ public class QuestInstance implements IQuest {
         }
         tasks.getEntries().forEach(entry -> entry.getValue().resetUser(uuid));
         dirtyPlayers.markDirty(dirty);
+    }
+
+    public int getCommandProgress(UUID uuid) {
+        synchronized (completeUsers) {
+            return commandProgress.getOrDefault(uuid, 0);
+        }
+    }
+
+    /** Records partial progress. Completion is represented by the normal quest completion record. */
+    public void setCommandProgress(UUID uuid, int value) {
+        if (uuid == null || value < 0 || value >= COMMAND_PROGRESS_COMPLETE) {
+            throw new IllegalArgumentException("Invalid partial command progress");
+        }
+        synchronized (completeUsers) {
+            if (value == 0) commandProgress.remove(uuid);
+            else if (!completeUsers.containsKey(uuid)) commandProgress.put(uuid, value);
+        }
+        dirtyPlayers.markDirty(uuid);
     }
 
     private TaskLogicCounts countTaskLogic(UUID uuid) {
@@ -734,6 +768,12 @@ public class QuestInstance implements IQuest {
                 });
             nbt.setTag("completed", completed);
             nbt.setTag("tasks", tasks.writeProgressToNBT(new NBTTagList(), users));
+            NBTTagCompound progress = new NBTTagCompound();
+            commandProgress.forEach((player, value) -> {
+                if (users == null || users.contains(player)) progress.setInteger(player.toString(), value);
+            });
+            if (!progress.hasNoTags()) nbt.setTag(COMMAND_PROGRESS_TAG, progress);
+            else nbt.removeTag(COMMAND_PROGRESS_TAG);
             return nbt;
         }
     }
@@ -741,18 +781,38 @@ public class QuestInstance implements IQuest {
     @Override
     public void readProgressFromNBT(NBTTagCompound nbt, boolean merge) {
         synchronized (completeUsers) {
-            if (!merge) completeUsers.clear();
+            if (!merge) {
+                completeUsers.clear();
+                commandProgress.clear();
+            }
             NBTTagList completed = NbtCompat.getListOrEmpty(nbt, "completed");
             for (int i = 0; i < completed.tagCount(); i++) {
                 NBTTagCompound item = NbtCompat.getCompoundAt(completed, i);
                 if (item == null) continue;
                 NBTTagCompound entry = (NBTTagCompound) item.copy();
                 try {
-                    completeUsers.put(UUID.fromString(entry.getString("uuid")), entry);
+                    UUID player = UUID.fromString(entry.getString("uuid"));
+                    completeUsers.put(player, entry);
+                    commandProgress.remove(player);
                 } catch (Exception exception) {
                     // Matches upstream: one corrupt record must not abort the whole progress file. The broad
                     // catch is deliberate because the failure modes are untrusted save data, not logic errors.
                     LOGGER.error("Unable to load UUID for quest progress record {}", i, exception);
+                }
+            }
+            NBTTagCompound progress = NbtCompat.getTagId(nbt, COMMAND_PROGRESS_TAG) == 10
+                ? nbt.getCompoundTag(COMMAND_PROGRESS_TAG) : new NBTTagCompound();
+            for (String id : NbtCompat.sortedKeys(progress)) {
+                try {
+                    UUID player = UUID.fromString(id);
+                    if (!player.toString().equals(id) || NbtCompat.getTagId(progress, id) != 3) continue;
+                    int value = progress.getInteger(id);
+                    if (value == 0) commandProgress.remove(player);
+                    else if (value > 0 && value < COMMAND_PROGRESS_COMPLETE && !completeUsers.containsKey(player)) {
+                        commandProgress.put(player, value);
+                    }
+                } catch (IllegalArgumentException invalidUuid) {
+                    // Progress merges may contain other valid players.
                 }
             }
             tasks.readProgressFromNBT(NbtCompat.getListOrEmpty(nbt, "tasks"), merge);
@@ -770,6 +830,7 @@ public class QuestInstance implements IQuest {
             }
             entry.setBoolean("claimed", true);
             entry.setLong("timestamp", timestamp);
+            commandProgress.remove(uuid);
         }
         dirtyPlayers.markDirty(uuid);
     }
@@ -777,6 +838,13 @@ public class QuestInstance implements IQuest {
     public void getUsersWithCompletionData(Set<UUID> target) {
         synchronized (completeUsers) {
             target.addAll(completeUsers.keySet());
+        }
+    }
+
+    public void getUsersWithProgressData(Set<UUID> target) {
+        synchronized (completeUsers) {
+            target.addAll(completeUsers.keySet());
+            target.addAll(commandProgress.keySet());
         }
     }
 

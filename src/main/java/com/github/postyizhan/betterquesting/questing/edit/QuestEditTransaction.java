@@ -168,7 +168,7 @@ public final class QuestEditTransaction {
     private void delete(List<UUID> ids) throws Rejected {
         Set<UUID> removing = requireKnownQuests(ids);
         for (UUID id : removing) {
-            if (quests.get(id) instanceof QuestInstance quest) quest.getUsersWithCompletionData(removedUsers);
+            if (quests.get(id) instanceof QuestInstance quest) quest.getUsersWithProgressData(removedUsers);
             quests.retireQuest(id);
         }
         for (Map.Entry<UUID, IQuest> entry : quests.entrySet()) {

@@ -2,6 +2,7 @@ package com.github.postyizhan.betterquesting.network.questsync;
 
 import com.github.postyizhan.betterquesting.api.questing.IQuest;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -137,6 +138,12 @@ public final class QuestDatabaseQuestSyncSource implements QuestSyncSource {
                 if (progressTag != null) {
                     // Global completion can be true with no record for this viewer.
                     progressTag.setBoolean(QuestSyncEntry.VIEWER_COMPLETED, quest.isComplete(viewerId));
+                    if (quest instanceof QuestInstance && !progressTag.hasKey(QuestInstance.COMMAND_PROGRESS_TAG)) {
+                        // A partial sync merges into the client database. Send zero when a counter was cleared.
+                        var cleared = new NBTTagCompound();
+                        cleared.setInteger(viewerId.toString(), 0);
+                        progressTag.setTag(QuestInstance.COMMAND_PROGRESS_TAG, cleared);
+                    }
                 }
                 entries.add(new QuestSyncEntry(questId, configTag, progressTag));
             }

@@ -121,15 +121,15 @@ public class QuestDatabase extends UuidDatabase<IQuest> implements IQuestDatabas
     }
 
     private Removal removeLocked(UUID questId) {
-        Set<UUID> affectedPlayers = completionUsers(get(questId));
+        Set<UUID> affectedPlayers = progressUsers(get(questId));
         IQuest removed = super.remove(questId);
         if (removed != null) values().forEach(quest -> removeRequirement(quest, questId));
         return new Removal(removed, affectedPlayers, dirtyPlayers);
     }
 
-    private Set<UUID> completionUsers(IQuest quest) {
+    private Set<UUID> progressUsers(IQuest quest) {
         Set<UUID> players = new HashSet<>();
-        if (quest instanceof QuestInstance instance) instance.getUsersWithCompletionData(players);
+        if (quest instanceof QuestInstance instance) instance.getUsersWithProgressData(players);
         return players;
     }
 
@@ -172,7 +172,8 @@ public class QuestDatabase extends UuidDatabase<IQuest> implements IQuestDatabas
             if (entry.getValue() == null) continue;
             NBTTagCompound tag = entry.getValue().writeProgressToNBT(new NBTTagCompound(), users);
             if (NbtCompat.getListOrEmpty(tag, "completed").tagCount() == 0
-                && NbtCompat.getListOrEmpty(tag, "tasks").tagCount() == 0) continue;
+                && NbtCompat.getListOrEmpty(tag, "tasks").tagCount() == 0
+                && !tag.hasKey(QuestInstance.COMMAND_PROGRESS_TAG)) continue;
             UuidValueType.QUEST.writeId(entry.getKey(), tag);
             nbt.appendTag(tag);
         }

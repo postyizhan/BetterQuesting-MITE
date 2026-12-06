@@ -13,6 +13,7 @@ import com.github.postyizhan.betterquesting.core.storage.json.NbtJsonCodec;
 import com.github.postyizhan.betterquesting.core.storage.json.OversizedJsonDocumentException;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskBlockBreak;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCrafting;
@@ -48,6 +49,7 @@ public final class QuestProgressPersistence {
     public static final long MAX_DOCUMENT_BYTES = 8L * 1024L * 1024L;
     private static final String TASK_PROGRESS_FORMAT = "miteTaskProgressFormat";
     private static final String NATIVE_TASK_PROGRESS_VERSION = "1";
+    private static final String COMMAND_PROGRESS_VERSION = "2";
 
     private final QuestDatabase quests;
     private final JsonDocumentStore store;
@@ -190,10 +192,12 @@ public final class QuestProgressPersistence {
         Objects.requireNonNull(uuid, "uuid");
         NBTTagCompound root = new NBTTagCompound();
         NBTTagList records = quests.writeProgressToNBT(new NBTTagList(), List.of(uuid));
-        if (quests.values().stream().anyMatch(quest -> quest != null && quest.getTasks().getEntries().stream()
+        boolean commandProgress = hasCommandProgress(records);
+        if (commandProgress || quests.values().stream().anyMatch(quest -> quest != null && quest.getTasks().getEntries().stream()
                 .anyMatch(entry -> savesNativeProgress(entry.getValue())))) {
             records = withoutEmptyTaskRecords(records);
-            if (NbtCompat.elements(records).stream().anyMatch(record ->
+            if (commandProgress) root.setString(TASK_PROGRESS_FORMAT, COMMAND_PROGRESS_VERSION);
+            else if (NbtCompat.elements(records).stream().anyMatch(record ->
                     NbtCompat.getListOrEmpty((NBTTagCompound) record, "tasks").tagCount() > 0)) {
                 root.setString(TASK_PROGRESS_FORMAT, NATIVE_TASK_PROGRESS_VERSION);
             }
@@ -217,11 +221,17 @@ public final class QuestProgressPersistence {
                 if (!isEmptyTaskRecord(task)) populated.appendTag(task);
             }
             quest.setTag("tasks", populated);
-            if (populated.tagCount() > 0 || NbtCompat.getListOrEmpty(quest, "completed").tagCount() > 0) {
+            if (populated.tagCount() > 0 || NbtCompat.getListOrEmpty(quest, "completed").tagCount() > 0
+                || quest.hasKey(QuestInstance.COMMAND_PROGRESS_TAG)) {
                 result.appendTag(quest);
             }
         }
         return result;
+    }
+
+    private static boolean hasCommandProgress(NBTTagList quests) {
+        return NbtCompat.elements(quests).stream().anyMatch(record ->
+            record instanceof NBTTagCompound quest && quest.hasKey(QuestInstance.COMMAND_PROGRESS_TAG));
     }
 
     private static boolean isEmptyTaskRecord(NBTTagCompound task) {
@@ -402,13 +412,20 @@ public final class QuestProgressPersistence {
         ValidationResult rootValidation = validateProgressRoot(root);
         if (rootValidation.status() != ValidationStatus.ACCEPTED) return rootValidation;
         boolean nativeTasks = root.hasKey(TASK_PROGRESS_FORMAT);
+        boolean commandProgressVersion = false;
         if (nativeTasks) {
             if (NbtCompat.getTagId(root, TASK_PROGRESS_FORMAT) != 8) {
                 return ValidationResult.invalid(TASK_PROGRESS_FORMAT + " must be a string");
             }
-            if (!NATIVE_TASK_PROGRESS_VERSION.equals(root.getString(TASK_PROGRESS_FORMAT))) {
-                return ValidationResult.blocked("unsupported " + TASK_PROGRESS_FORMAT + ": " + root.getString(TASK_PROGRESS_FORMAT));
+            String version = root.getString(TASK_PROGRESS_FORMAT);
+            commandProgressVersion = COMMAND_PROGRESS_VERSION.equals(version);
+            if (!NATIVE_TASK_PROGRESS_VERSION.equals(version) && !commandProgressVersion) {
+                return ValidationResult.blocked("unsupported " + TASK_PROGRESS_FORMAT + ": " + version);
             }
+        }
+        if (!commandProgressVersion && hasCommandProgress(root.getTagList("questProgress"))) {
+            return ValidationResult.blocked("command progress requires " + TASK_PROGRESS_FORMAT + " "
+                + COMMAND_PROGRESS_VERSION);
         }
         UserScan users = scanUsers(root);
         if (!users.issues().isEmpty()) return ValidationResult.invalid(users.issues().get(0));
@@ -442,7 +459,12 @@ public final class QuestProgressPersistence {
             if (!questIds.add(id)) return ValidationResult.invalid("duplicate quest progress for " + id);
             IQuest quest = quests.get(id);
             NBTTagList tasks = NbtCompat.getListOrEmpty(tag, "tasks");
-            if (tasks.tagCount() == 0 && NbtCompat.getListOrEmpty(tag, "completed").tagCount() == 0) {
+            boolean hasCommandProgress = tag.hasKey(QuestInstance.COMMAND_PROGRESS_TAG);
+            boolean completed = NbtCompat.getListOrEmpty(tag, "completed").tagCount() > 0;
+            if (hasCommandProgress && (completed || !validCommandProgress(tag, uuid))) {
+                return ValidationResult.invalid("invalid command progress for " + id + " and path UUID " + uuid);
+            }
+            if (tasks.tagCount() == 0 && !completed && !hasCommandProgress) {
                 return ValidationResult.blocked("empty progress record for " + id);
             }
             Set<Integer> indices = new HashSet<>();
@@ -462,6 +484,18 @@ public final class QuestProgressPersistence {
             }
         }
         return ValidationResult.accepted();
+    }
+
+    private static boolean validCommandProgress(NBTTagCompound quest, UUID uuid) {
+        String tag = QuestInstance.COMMAND_PROGRESS_TAG;
+        if (NbtCompat.getTagId(quest, tag) != 10) return false;
+        NBTTagCompound progress = quest.getCompoundTag(tag);
+        String owner = uuid.toString();
+        if (!NbtCompat.sortedKeys(progress).equals(List.of(owner)) || NbtCompat.getTagId(progress, owner) != 3) {
+            return false;
+        }
+        int value = progress.getInteger(owner);
+        return value > 0 && value < QuestInstance.COMMAND_PROGRESS_COMPLETE;
     }
 
     private static int counterTag(ITask task) {

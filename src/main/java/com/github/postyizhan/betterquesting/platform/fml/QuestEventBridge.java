@@ -150,6 +150,11 @@ final class QuestEventBridge {
         finish(changed, Set.of(player), quests.orderedEntries().toList(), player);
     }
 
+    /** Publishes an already committed quest change without scheduling another save. */
+    void onQuestProgressCommitted(UUID player, UUID questId, boolean globalCompletion) {
+        sync.accept(new Changes(Map.of(player, Set.of(questId)), globalCompletion ? Set.of(questId) : Set.of()));
+    }
+
     boolean reserve(int tick, UUID player) {
         if (budgetTick != tick) {
             budgetTick = tick;

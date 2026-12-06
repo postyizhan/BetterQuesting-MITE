@@ -594,3 +594,14 @@ Minecraft 签名取自 Loom 中间 jar。FishModLoader 3.4.2 及 RustedIronCore 
 上游的无序配方使用书和 `stickWood`。本片按需求使用书和纸。 [CraftQuestBook.java:13](../BetterQuesting-master/src/main/java/drethic/questbook/crafting/CraftQuestBook.java#L13)
 
 CB4BQ 定义了四个命令方块，例如 `BlockDLB` 在服务端右键时调用默认库加载动作。 [CB4BQ.java:21](../BetterQuesting-master/src/main/java/lokko12/CB4BQ/CB4BQ.java#L21) · [BlockDLB.java:21](../BetterQuesting-master/src/main/java/lokko12/CB4BQ/BlockDLB.java#L21)
+
+## 阶段 10 第二片命令分发与来源校验
+
+| 路径 | Loom 中间 jar 的字节码证据 |
+|---|---|
+| 红石触发 | `BlockCommandBlock.onNeighborBlockChange` 检查上升沿并调用 `World.scheduleBlockUpdate`。 `updateTick` 取对应 TileEntity，调用 `executeCommandOnPowered(World)I` 并将整数结果写入比较器信号。 |
+| 发送者 | `TileEntityCommandBlock.executeCommandOnPowered` 将 TileEntity 自身作为 `ICommandSender` 调用 `ICommandManager.executeCommand`。 `getEntityWorld` 返回 TileEntity 的世界。 `sendChatToPlayer` 是空方法，因此语法错误通过服务端日志给出。 |
+| 旧分发器 | `CommandHandler.executeCommand(ICommandSender,String,boolean)I` 的第三参数可跳过命令权限回调。因此 `canCommandSenderUseCommand` 与 `processCommand` 共用来源校验。 |
+| OP | `ServerPlayer.canCommandSenderUseCommand` 在开发模式直接返回 true。使用 `ServerConfigurationManager.isPlayerOpped` 判定 OP，R196 中该方法返回常量 false。 |
+
+用 `javap -p -c -s -classpath "$mite_jar" net.minecraft.BlockCommandBlock net.minecraft.TileEntityCommandBlock net.minecraft.CommandHandler net.minecraft.ServerPlayer net.minecraft.ServerConfigurationManager` 核对。命令方块的两次原生红石触发和及时落盘已在 Mac 专服复现。 [handoff.md](handoff.md#132-命令方块的任务进度)

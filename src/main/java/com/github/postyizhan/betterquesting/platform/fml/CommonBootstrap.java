@@ -88,6 +88,7 @@ public final class CommonBootstrap {
         RewardClaimServerWiring.registerReader();
         Handlers.Command.register(event -> event.register(new RewardClaimForCommand()));
         Handlers.Command.register(event -> event.register(new LivesAdminCommand()));
+        CommandBlockProgressCommand.register();
         StandardChannelServerWiring.registerReaders();
         LootSyncServerWiring.registerReader();
         StandardTaskFactories.register();
