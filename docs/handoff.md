@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+阶段 7 领奖并发与恢复取证从干净副本 `04002af` 的 **4472 / 0 / 0 / 0** 增至 **4552 / 0 / 0 / 0**。离线全量复跑汇总 450 份 JUnit XML。首次全量的单次深层 JSON 用例失败、领奖复现及反转见 §12.164。
+
 阶段 5 主题贴图、章节图标与书签空态从干净副本 `0990175` 的 **4454 / 0 / 0 / 0** 增至 **4472 / 0 / 0 / 0**。离线全量重跑汇总 449 份 JUnit XML，资源路径、像素和三次变异见 §12.163。
 
 阶段 10 命令方块进度从 `59964c8` 的 **4443 / 0 / 0 / 0** 增至 **4454 / 0 / 0 / 0**。运行 `./gradlew --offline clean test --rerun-tasks --console=plain` 后汇总 449 份 JUnit XML。语法、三次变异和 Mac 专服红石取证见 §13.2。
@@ -4608,6 +4610,25 @@ Linux aarch64、Java 17 上用隔离专服执行真实服务端玩家的致死�
 三项变异均在核对源码和 XML 后恢复。执行 `./gradlew --offline clean test --rerun-tasks --console=plain`，449 份 JUnit XML 汇总 **4472 / 0 / 0 / 0**，其中无头面板栅格 21 项。
 
 图形客户端的 GL 绘制和 GUI 缩放验收待补，书签的数据接入留给后续切片。Claude 两次烟测返回 `403 Insufficient account balance`，Antigravity 返回 `403 PERMISSION_DENIED`，网关两条 Gemini 路由返回 `404 model_not_found`。这些渠道只收到 OK 探针。GLM 补审输出截断且报告为空，Qwen 补审未返回 HTTP 响应。指定的 Claude/Gemini 审核待补。
+
+### 12.164 阶段 7 领奖并发与恢复取证
+
+同一玩家争抢用 12 个线程，双人与队伍各用 2 个线程，中断恢复用 1 个线程。每组 20 轮，使用真实存档路径。每轮在独立的 JUnit 临时目录中运行。通过 `QuestProgressLifecycle` 使用真实 `QuestProgressPersistence` 和 `QuestClaimPersistence`，重建任务库并从 `QuestProgress/` 与 `QuestClaims/` 读取状态。`RewardClaimDispatcher.claimSharedReward` 进入 `RewardClaimExecution`。测试玩家的 `RewardXP` 回调将每笔经验通过同一个 `DirectoryWorldStorage` 落盘，再从 `TestPlayerXp/<玩家 UUID>.xp` 读取。队伍场景通过真实事件桥完成任务并为 A 自动发放，B、C 在线且发放时暂不可用，重读共享资格后同时领取。两名领取者均到达发放回调后才继续。 [RewardClaimConcurrencyEvidenceTest.java](../src/test/java/com/github/postyizhan/betterquesting/platform/fml/RewardClaimConcurrencyEvidenceTest.java)
+
+最小复现需要同一玩家、同一任务和两个线程。首个线程在 XP 回调处暂停，第二个线程调用同一个持久领取入口并立即收到 `REJECTED`。放行首个线程后返回 `CLAIMED`，磁盘上有一份奖励。12 线程取证中，原版每轮都得到 1 个 `CLAIMED` 和 11 个 `REJECTED`。修复在 `QuestClaimPersistence.begin` 内按玩家与任务等待结算，释放后由同一领取入口读取已提交状态。发放回调发生重入时，持有发放权的线程遇到忙键立即返回。既有的重入测试通过。 [QuestClaimPersistence.java](../src/main/java/com/github/postyizhan/betterquesting/storage/QuestClaimPersistence.java#L118)
+
+| 场景 | 轮次 | 原版通过 | 反转通过 | 修复后每次通过 | 落盘结果 |
+|---|---:|---:|---:|---:|---|
+| 同人同任务争抢 | 20 | 0 | 0 | 20 | 7 XP 一笔。修复后每轮 1 个 `CLAIMED`、11 个 `ALREADY_CLAIMED`。 |
+| 两人同任务 | 20 | 20 | 20 | 20 | 两人各一笔 7 XP，重读后各自为已领取。 |
+| 队伍共享 | 20 | 20 | 20 | 20 | A、B、C 各一笔 7 XP，共 21 XP，三人逐一重放均为 `ALREADY_CLAIMED`。 |
+| 中断恢复 | 20 | 20 | 20 | 20 | 第二笔写入后抛异常。重读 `ISSUING` 游标 1，续领仅写入第三笔，最终磁盘为 `[7, 13, 19]`，续领和终态重放均为 `INTERRUPTED`。 |
+
+四元组顺序为 tests / failures / errors / skipped。原版和反转运行的第 1 至 20 轮各为 **4 / 1 / 0 / 0**，只失于同人争抢。修复后定向运行与两次全量运行的第 1 至 20 轮各为 **4 / 0 / 0 / 0**。反转仅恢复 `QuestClaimPersistence` 的原始 guard，检查 XML 后恢复修复并核对 SHA-256。定向命令为 `./gradlew --offline test --rerun-tasks --console=plain --tests '*RewardClaimConcurrencyEvidenceTest'`。
+
+全量命令 `./gradlew --offline test --rerun-tasks --console=plain`。原始 HEAD 的开工与归档对照均为 **4472 / 0 / 0 / 0**。修复后首次全量为 **4552 / 1 / 0 / 0**，既有 `deeplyNestedDocumentIsRejectedNotSilentlyAccepted` 期望 20000 层 JSON 解析抛异常，实际解析返回。当前树全量复跑为 **4552 / 0 / 0 / 0**，触发条件待定位。 [DatabaseFixtureTest.java](../src/test/java/com/github/postyizhan/betterquesting/core/storage/json/DatabaseFixtureTest.java#L297)
+
+指定的异源审核待补。Claude 烟测返回 `403 Insufficient account balance`，配置的两个 Gemini 路由均返回 `404 model_not_found`，Antigravity CLI 报告未登录。已配置网关的 DeepSeek 补审两次截断，Qwen 补审请求超时，均未形成报告。
 
 ## 13. 阶段 10 可选兼容模块
 

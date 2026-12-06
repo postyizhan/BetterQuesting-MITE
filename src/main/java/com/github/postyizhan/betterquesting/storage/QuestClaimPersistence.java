@@ -5,10 +5,8 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -44,7 +42,7 @@ public final class QuestClaimPersistence {
     }
 
     private final WorldStorage storage;
-    private final Set<ClaimKey> active = new HashSet<>();
+    private final Map<ClaimKey, Thread> active = new HashMap<>();
 
     public QuestClaimPersistence(WorldStorage storage) {
         this.storage = Objects.requireNonNull(storage, "storage");
@@ -116,13 +114,26 @@ public final class QuestClaimPersistence {
         storage.delete(pathFor(playerId, questId));
     }
 
-    /** Guards the payout even if an executed command reenters the claim service. */
+    /** Serializes competing payouts for the same claim. */
     public synchronized boolean begin(UUID playerId, UUID questId) {
-        return active.add(new ClaimKey(playerId, questId));
+        var key = new ClaimKey(playerId, questId);
+        Thread caller = Thread.currentThread();
+        while (active.containsKey(key)) {
+            // A payout callback must never wait on an active claim while it owns another payout.
+            if (active.containsValue(caller)) return false;
+            try {
+                wait();
+            } catch (InterruptedException interrupted) {
+                caller.interrupt();
+                return false;
+            }
+        }
+        active.put(key, caller);
+        return true;
     }
 
     public synchronized void end(UUID playerId, UUID questId) {
-        active.remove(new ClaimKey(playerId, questId));
+        if (active.remove(new ClaimKey(playerId, questId), Thread.currentThread())) notifyAll();
     }
 
     private static void requireEnd(DataInputStream input) throws IOException {
