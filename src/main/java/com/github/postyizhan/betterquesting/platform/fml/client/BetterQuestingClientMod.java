@@ -19,6 +19,7 @@ import net.fabricmc.api.ClientModInitializer;
 public final class BetterQuestingClientMod implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        MiteQuestTooltips.register();
         QuestSyncClientWiring.registerReader();
         NameSyncClientWiring.registerReader();
         PartySyncClientWiring.registerReader();

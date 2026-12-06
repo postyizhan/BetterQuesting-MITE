@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+阶段 5 背包物品提示从干净副本 `f585e59` 的 **4679 / 0 / 0 / 0** 增至 **4686 / 0 / 0 / 0**。离线全量重跑汇总 457 份 JUnit XML。平台探针、两类数据源与两次反转见 §12.171。
+
 阶段 5 本地任务书签从干净副本 `607ff51` 的 **4664 / 0 / 0 / 0** 增至 **4679 / 0 / 0 / 0**。离线全量重跑汇总 456 份 JUnit XML。交互、持久化和三次反转见 §12.170。
 
 阶段 5 多主题与本地外观切换从干净副本 `6adcedd` 的 **4645 / 0 / 0 / 0** 增至 **4664 / 0 / 0 / 0**。离线全量重跑汇总 454 份 JUnit XML。资源回退、栅格断言、持久化和三次反转见 §12.169。
@@ -4774,6 +4776,25 @@ Linux aarch64、Java 17 上用隔离专服执行真实服务端玩家的致死�
 恢复后运行 `./gradlew --offline test --rerun-tasks --console=plain`。456 份 XML 汇总 **4679 / 0 / 0 / 0**，其中新增栅格用例 6 项、存储用例 9 项。
 
 图形客户端的 GL 绘制和 GUI 缩放待实测。指定异源审核待补。Claude 两次烟测返回 `403 Insufficient account balance`，Antigravity Gemini 返回 `403 PERMISSION_DENIED`，配置网关的 Gemini Carbon 和 Hydrogen Sonar 都返回 `404 model_not_found`。这些渠道只收到 OK 探针。
+
+### 12.171 阶段 5 背包物品提示与任务进度
+
+客户端通过 RIC 的 `onTooltipTail` 向背包原版列表追加最多三个任务条目及「还有 N 条」。标题先本地化，再截到最多 24 个 Unicode 码点，包含省略号。完成标记使用任务完成状态。缺失的观看者进度显示「未同步」，有记录的零值显示 `0/N`。探针从 Loom 重映射中间 jar 核对了列表的创建、原样返回及绘制。 [平台探针](platform-probes.md#物品提示框的尾部回调) [MiteQuestTooltips.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/MiteQuestTooltips.java)
+
+索引覆盖 `Retrieval`、`OptionalRetrieval`、`Crafting`、物品奖励和选择奖励，使用解析后的物品 ID 与子类型归并精确及通配目标。同一物品关联同一任务占一行，匹配目标的计数合计。奖励条目附带奖励标记，仅为奖励时以任务完成位显示 `0/1` 或 `1/1`。绘制只查内存索引并格式化快照。对应数据线程在 tick 读取至多三条显示记录，首次悬停的计数在下个 tick 可用。 [QuestTooltipIndex.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/QuestTooltipIndex.java) [QuestTooltipView.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/QuestTooltipView.java)
+
+单人由客户端环境的 Mixin 观察共享任务库提交，内置服 tick 读取该库并发布显示快照。联机索引随 `quest_sync` 完整定义首载、增量配置和全量替换重建，进度包只更新进度。断开或换连接后旧索引不可达。随机战利品组的联机清单只有组名和条目数，物品关联覆盖定义里明确列出的两类奖励。 [QuestSyncClientWiring.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/QuestSyncClientWiring.java) [LootSyncCodec.java](../src/main/java/com/github/postyizhan/betterquesting/network/loot/LootSyncCodec.java)
+
+两轮使用 `./gradlew --offline test --rerun-tasks --console=plain --tests` 定向反转。反转前两组 XML 汇总 **18 / 0 / 0 / 0**，每轮检查源码和失败 XML 后恢复，用 `cmp` 和 SHA-256 确认源码与反转前逐字节一致。
+
+| 临时变异 | XML 四元组 | 失败断言 |
+|---|---|---|
+| 已就绪时每次追加提示前重建索引 | 1 / 1 / 0 / 0 | `appendUsesPublishedIndexAndSamplesOnlySelectedRows` 在首次悬停时检出对整个任务库的枚举 |
+| 缺记录时回退到任务接口的默认计数 | 1 / 1 / 0 / 0 | `aMissingViewerRecordStaysUnsyncedButExplicitZeroIsShown` 预期「收集铁锭 · 未同步」，实得「收集铁锭 0/64」 |
+
+恢复后运行 `./gradlew --offline clean test --rerun-tasks --console=plain`，457 份 XML 汇总 **4686 / 0 / 0 / 0**，新增用例 7 项。
+
+头测中物品解析器使用固定映射，联机用例走真实 `quest_sync` 编解码和应用。图形客户端悬停及截图待验。Claude 两次 OK 探针返回 `403 Insufficient account balance`，Antigravity Gemini 返回 `403 PERMISSION_DENIED`，指定异源审核待补。 [QuestTooltipTest.java](../src/test/java/com/github/postyizhan/betterquesting/platform/fml/client/QuestTooltipTest.java)
 
 ## 13. 阶段 10 可选兼容模块
 
