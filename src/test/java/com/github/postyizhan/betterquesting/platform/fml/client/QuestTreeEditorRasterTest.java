@@ -14,6 +14,7 @@ import com.github.postyizhan.betterquesting.client.gui.BQTheme;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.CanvasTextCommand;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineSource;
+import com.github.postyizhan.betterquesting.client.gui.QuestListPanelLayout;
 import com.github.postyizhan.betterquesting.client.gui.SnapshotQuestLineSource;
 import com.github.postyizhan.betterquesting.network.operation.MutationCodec;
 import com.github.postyizhan.betterquesting.network.operation.MutationRequest;
@@ -32,6 +33,7 @@ import java.io.InputStreamReader;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,6 +62,127 @@ class QuestTreeEditorRasterTest {
     private static final UUID E = new UUID(0, 5);
     private static final UUID DESTINATION = new UUID(31, 3);
     private static final UUID THIRD_LINE = new UUID(31, 4);
+
+    @Test
+    void overviewPreservesEditorColumnsAndRowsAndPaintsOnlyTheSelectedName() throws Exception {
+        var f = new Fixture(List.of(A, B, C, D, E), Map.of(
+            A, node("Upper root"), B, new Node("Upper branch", Map.of(C, NORMAL)),
+            C, node("Lower root"), D, new Node("Lower branch", Map.of(A, NORMAL)),
+            E, new Node("Leaf", Map.of(B, NORMAL))), Set.of(B, C, E), Status.ALLOWED);
+        f.open();
+        f.click(72, 69);
+        f.draw();
+        assertEquals(NODE, f.raster.pixel(37, 69));
+        assertEquals(COMPLETE, f.raster.pixel(37, 89));
+        assertEquals(COMPLETE, f.raster.pixel(77, 69));
+        assertEquals(NODE, f.raster.pixel(77, 89));
+        assertEquals(COMPLETE, f.raster.pixel(117, 69));
+
+        f.clickText("Overview");
+        f.draw();
+        assertTrue(f.text().contains("Canvas"));
+        assertEquals(NODE, f.raster.pixel(64, 101));
+        assertEquals(COMPLETE, f.raster.pixel(64, 165));
+        assertEquals(COMPLETE, f.raster.pixel(192, 101));
+        assertEquals(NODE, f.raster.pixel(192, 165));
+        assertEquals(COMPLETE, f.raster.pixel(320, 101));
+        assertEquals(OUTLINE, f.raster.pixel(192, 97));
+        assertEquals(EDGE, f.raster.pixel(120, 165));
+        assertEquals(EDGE, f.raster.pixel(192, 130));
+        assertEquals(BACKGROUND, f.raster.pixel(193, 130), "Vertical connection is one pixel wide");
+        assertEquals(List.of("Upper branch"), f.canvasText());
+    }
+
+    @Test
+    void clickingTheOverviewCentersAndSelectsAnOffscreenNodeAtTheNewEditorZoom() throws Exception {
+        var f = chain(18);
+        f.open();
+        f.clickText("Overview");
+        f.draw();
+        assertEquals(COMPLETE, f.raster.pixel(353, 133));
+        assertEquals(BACKGROUND, f.raster.pixel(353, 136), "Overview marker is a small square");
+        assertTrue(f.screen.scrollAt(353, 133, -1));
+        f.draw();
+        assertEquals(COMPLETE, f.raster.pixel(353, 133), "Scrolling keeps the last marker in place");
+        assertEquals(BACKGROUND, f.raster.pixel(353, 136), "Scrolling leaves the fit scale unchanged");
+
+        f.screen.mouseClicked(353, 133, 0);
+        f.draw();
+        assertTrue(f.text().contains("Canvas"), "The click activates on release");
+        f.screen.mouseMovedOrUp(353, 133, 0);
+        f.draw();
+        assertTrue(f.text().contains("Overview"));
+        assertTrue(f.text().contains("Node 18"));
+        assertEquals(OUTLINE, f.raster.pixel(104, 126), "Centered outline at 1.25x zoom");
+        assertEquals(OUTLINE, f.raster.pixel(89, 133), "24-unit node is 30 pixels wide");
+        assertEquals(COMPLETE, f.raster.pixel(104, 133), "Target is at the editor viewport center");
+        assertEquals(2, f.sent.size(), "Overview navigation is local");
+    }
+
+    @Test
+    void evenAnAlreadyVisibleNodeIsCenteredWhenChosenInTheOverview() throws Exception {
+        var f = new Fixture(List.of(A), Map.of(A, node("Visible quest")));
+        f.open();
+        f.clickText("Overview");
+        f.click(192, 133);
+        f.draw();
+
+        assertTrue(f.text().contains("Visible quest"));
+        assertEquals(OUTLINE, f.raster.pixel(104, 127));
+        assertEquals(NODE, f.raster.pixel(104, 133));
+        assertEquals(BACKGROUND, f.raster.pixel(37, 69), "The already-visible node also moved");
+    }
+
+    @Test
+    void draggingFromAnOverviewNodeMovesTheViewportWithoutSelectingOrMovingTheMap() throws Exception {
+        var f = chain(12);
+        f.open();
+        f.clickText("Overview");
+        f.draw();
+        assertEquals(NODE, f.raster.pixel(34, 133));
+        assertEquals(COMPLETE, f.raster.pixel(63, 133));
+        f.drag(34, 133, 63, 133);
+        f.draw();
+        assertTrue(f.text().contains("Canvas"));
+        assertEquals(NODE, f.raster.pixel(34, 133));
+        assertEquals(COMPLETE, f.raster.pixel(63, 133));
+        assertTrue(f.canvasText().isEmpty());
+
+        f.clickText("Canvas");
+        f.draw();
+        assertEquals(COMPLETE, f.raster.pixel(37, 69), "The second node moved into the root's old position");
+        assertEquals(2, f.sent.size());
+    }
+
+    @Test
+    void emptyOverviewDisplaysTheLocalizedEmptyMessageAndKeepsTheEditorOpen() throws Exception {
+        var f = new Fixture(List.of(), Map.of());
+        f.open();
+        f.clickText("Overview");
+        f.draw();
+        assertEquals(List.of("No quests are available."), f.canvasText());
+        assertEquals(0xFFFFFFFF, f.raster.pixel(25, 63));
+        assertEquals(BACKGROUND, f.raster.pixel(192, 133));
+        f.click(192, 133);
+        assertTrue(f.text().contains("Canvas"));
+        f.clickText("Canvas");
+        f.draw();
+        assertTrue(f.text().contains("New"));
+        assertEquals(2, f.sent.size());
+    }
+
+    private static Fixture chain(int size) throws Exception {
+        List<UUID> order = new ArrayList<>();
+        Map<UUID, Node> nodes = new LinkedHashMap<>();
+        Set<UUID> completed = new HashSet<>();
+        for (int i = 1; i <= size; i++) {
+            UUID id = new UUID(1, i);
+            nodes.put(id, new Node("Node " + i, order.isEmpty() ? Map.of() : Map.of(order.get(order.size() - 1), NORMAL)));
+            order.add(id);
+            if (i == 2 || i == size) completed.add(id);
+        }
+        return new Fixture(order, nodes, completed, Status.ALLOWED);
+    }
 
     @Test
     void deniedPermissionKeepsTheTreeButtonHiddenAndInert() throws Exception {
@@ -703,6 +826,12 @@ class QuestTreeEditorRasterTest {
         String text() {
             return String.join(" ", raster.textCommands().stream().map(CanvasTextCommand::text).toList())
                 .replaceAll("\\s+", " ");
+        }
+
+        List<String> canvasText() {
+            CanvasRect content = QuestListPanelLayout.of(PANEL, BQTheme.DEFAULT).contentBounds();
+            return raster.textCommands().stream().filter(command -> content.contains(command.x(), command.y()))
+                .map(CanvasTextCommand::text).toList();
         }
 
         int nodeCount() {

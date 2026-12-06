@@ -24,7 +24,8 @@ public final class QuestLineLayout {
 
     private final BQTheme theme;
     private final Map<UUID, List<UUID>> requirements;
-    private final Map<UUID, GridPosition> positions;
+    private final Map<UUID, ScreenRect> contentNodes;
+    private final ScreenRect contentBounds;
 
     /** Each key is a quest in the line. Only dependencies between keys participate in layout. */
     public QuestLineLayout(Map<UUID, ? extends Collection<UUID>> graph, BQTheme theme) {
@@ -51,12 +52,24 @@ public final class QuestLineLayout {
         requirements.forEach((id, deps) -> deps.forEach(dep -> dependents.get(dep).add(id)));
 
         Map<UUID, Integer> columns = assignColumns(dependents, warn);
-        positions = new LinkedHashMap<>();
+        Map<UUID, ScreenRect> nodes = new LinkedHashMap<>();
         int[] nextRow = new int[columns.size()];
+        double columnPitch = theme.nodeWidth() + theme.columnGap();
+        double rowPitch = theme.nodeHeight() + theme.rowGap();
+        int padding = theme.padding();
+        double right = padding;
+        double bottom = padding;
         for (UUID id : requirements.keySet()) {
             int column = columns.get(id);
-            positions.put(id, new GridPosition(column, nextRow[column]++));
+            double x = padding + column * columnPitch;
+            double y = padding + nextRow[column]++ * rowPitch;
+            ScreenRect node = new ScreenRect(x, y, theme.nodeWidth(), theme.nodeHeight());
+            nodes.put(id, node);
+            right = Math.max(right, node.right());
+            bottom = Math.max(bottom, node.bottom());
         }
+        contentNodes = Collections.unmodifiableMap(nodes);
+        contentBounds = new ScreenRect(padding, padding, right - padding, bottom - padding);
     }
 
     public BQTheme theme() {
@@ -65,6 +78,14 @@ public final class QuestLineLayout {
 
     List<UUID> requirementsOf(UUID id) {
         return requirements.get(id);
+    }
+
+    Map<UUID, ScreenRect> contentNodes() {
+        return contentNodes;
+    }
+
+    ScreenRect contentBounds() {
+        return contentBounds;
     }
 
     /**
@@ -83,13 +104,11 @@ public final class QuestLineLayout {
         Map<UUID, ScreenRect> nodes = new LinkedHashMap<>();
         double originX = viewport.x() + panX;
         double originY = viewport.y() + panY;
-        double columnPitch = theme.nodeWidth() + theme.columnGap();
-        double rowPitch = theme.nodeHeight() + theme.rowGap();
         double width = zoom * theme.nodeWidth();
         double height = zoom * theme.nodeHeight();
-        positions.forEach((id, position) -> {
-            double x = originX + zoom * (theme.padding() + position.column() * columnPitch);
-            double y = originY + zoom * (theme.padding() + position.row() * rowPitch);
+        contentNodes.forEach((id, position) -> {
+            double x = originX + zoom * position.x();
+            double y = originY + zoom * position.y();
             nodes.put(id, new ScreenRect(x, y, width, height));
         });
         return Collections.unmodifiableMap(nodes);
@@ -159,8 +178,6 @@ public final class QuestLineLayout {
 
     private record Visit(UUID id, Iterator<UUID> children) {}
 
-    private record GridPosition(int column, int row) {}
-
     /** Fractional screen coordinates also represent nodes beyond the canvas draw-coordinate limit. */
     public record ScreenRect(double x, double y, double width, double height) {
         double right() {
@@ -169,6 +186,10 @@ public final class QuestLineLayout {
 
         double bottom() {
             return y + height;
+        }
+
+        double centerX() {
+            return x + width / 2;
         }
 
         double centerY() {

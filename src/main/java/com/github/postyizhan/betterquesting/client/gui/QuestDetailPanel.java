@@ -238,6 +238,10 @@ final class QuestDetailPanel {
         return inspection != null || draft != null;
     }
 
+    String selectedTitle() {
+        return detail == null ? "" : localized(detail.title());
+    }
+
     RewardChoiceDialog choiceDialog(boolean canOpen) {
         QuestClaimSession.State state = claimState();
         if (state.claimed()) {

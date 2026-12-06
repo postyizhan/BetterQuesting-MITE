@@ -65,7 +65,6 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
 
     private static final int PRIMARY_BUTTON = 0;
     static final String QUEST_LINE_TITLE = "betterquesting.gui.quest_line.title";
-    static final String QUEST_LINE_EMPTY = "betterquesting.gui.quest_line.empty";
     static final String QUEST_LINE_ERROR = "betterquesting.gui.quest_line.error";
 
     private final CanvasRenderAdapter renderer;
@@ -292,15 +291,16 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         if (questId != null && data.isEmpty()) return null;
         QuestListPanelLayout panel = QuestListPanelLayout.of(panelBounds, theme,
             translate.apply(data.map(QuestLineSource.Line::name).orElse(QUEST_LINE_TITLE)));
-        if (edits == null && tabs.isEmpty() && data.filter(line -> !line.requirements().isEmpty()).isEmpty()) {
-            return forNotice(panel, QuestListPanelLayout.QUEST_LINES_TAB, QUEST_LINE_EMPTY, target, translate, action);
-        }
         var line = data.orElseGet(() -> new QuestLineSource.Line(QUEST_LINE_TITLE, java.util.Map.of(), java.util.Set.of()));
         QuestLinePage page = new QuestLinePage(panel, source, line, tabs, target, translate, claims, itemAppearance, edits,
             itemIds, edits == null ? Optional.empty() : MiteRewardCommands.editorAllowlist(), lineIcons, bookmarks, search);
         if (questId != null && !page.focus(questId)) return null;
         Panel controls = new Panel(panel, panel.createControls(QuestListPanelLayout.QUEST_LINES_TAB), translate, action);
         return new MiteCanvasScreen(controls, new CanvasRenderAdapter(target), CanvasAdapterListener.NO_OP, null, page, null, null);
+    }
+
+    void showQuestLineOverview() {
+        if (questLine != null) questLine.showOverview();
     }
 
     static MiteCanvasScreen forLoadError(
@@ -322,11 +322,12 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
     }
 
     static MiteCanvasScreen forQuestSearch(QuestListPanelLayout layout, CanvasDrawTarget target,
-        UnaryOperator<String> translate, Consumer<String> action, QuestSearch search, Consumer<QuestSearch.Result> openQuest) {
+        UnaryOperator<String> translate, Consumer<String> action, QuestSearch search, Consumer<QuestSearch.Result> openQuest,
+        Runnable openOverview) {
         String tab = QuestListPanelLayout.QUESTS_TAB;
         QuestSearchPage page;
         try {
-            page = new QuestSearchPage(layout, target, translate, search, openQuest);
+            page = new QuestSearchPage(layout, target, translate, search, openQuest, openOverview);
         } catch (RuntimeException failure) {
             return forLoadError(layout, tab, target, translate, action, failure);
         }

@@ -253,10 +253,10 @@ public final class QuestListScreenOpener {
         }
 
         boolean open(String tab, String activeTheme) {
-            return open(tab, activeTheme, null, null);
+            return open(tab, activeTheme, null, null, false);
         }
 
-        private boolean open(String tab, String activeTheme, UUID lineId, UUID questId) {
+        private boolean open(String tab, String activeTheme, UUID lineId, UUID questId, boolean overview) {
             CanvasRect panelBounds = bounds.current();
             if (panelBounds == null || panelBounds.width() == 0 || panelBounds.height() == 0) {
                 return false;
@@ -278,15 +278,17 @@ public final class QuestListScreenOpener {
                         claims, itemAppearance, edits, bookmarks, lineId, questId, search);
                 case QuestListPanelLayout.BOOKMARKS_TAB ->
                     MiteCanvasScreen.forBookmarks(panelBounds, theme, target, translate, action, line, bookmarks,
-                        quest -> open(QuestListPanelLayout.QUEST_LINES_TAB, activeTheme, quest.lineId(), quest.questId()));
+                        quest -> open(QuestListPanelLayout.QUEST_LINES_TAB, activeTheme, quest.lineId(), quest.questId(), false));
                 default -> {
                     QuestListPanelLayout layout = QuestListPanelLayout.of(panelBounds, theme,
                         translate.apply("betterquesting.gui.tab.quests"));
                     yield MiteCanvasScreen.forQuestSearch(layout, target, translate, action, search,
-                        quest -> open(QuestListPanelLayout.QUEST_LINES_TAB, activeTheme, quest.lineId(), quest.questId()));
+                        quest -> open(QuestListPanelLayout.QUEST_LINES_TAB, activeTheme, quest.lineId(), quest.questId(), false),
+                        () -> open(QuestListPanelLayout.QUEST_LINES_TAB, activeTheme, null, null, true));
                 }
             };
             if (screen == null) return false;
+            if (overview) screen.showQuestLineOverview();
             if (appearance != null) screen.enableAppearanceTab(selected);
             sink.open(screen);
             return true;

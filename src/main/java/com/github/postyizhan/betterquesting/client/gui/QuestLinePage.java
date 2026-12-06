@@ -20,6 +20,9 @@ import java.util.function.UnaryOperator;
 /** One interactive view of a quest graph and its selected quest. */
 public final class QuestLinePage {
     private static final int LINE_CONTROL_HEIGHT = 14;
+    static final String OVERVIEW_LABEL = "betterquesting.gui.quest_line.overview";
+    static final int OVERVIEW_BUTTON_WIDTH = 64;
+    private static final String RETURN_TO_CANVAS = "betterquesting.gui.quest_line.return_to_canvas";
     private final CanvasRect graphBounds;
     private final CanvasRect detailBounds;
     private final CanvasRect dialogBounds;
@@ -33,10 +36,14 @@ public final class QuestLinePage {
     private final CanvasDrawTarget target;
     private final UnaryOperator<String> translate;
     private final QuestSearch search;
+    private final BqControls overviewControls;
+    private final BqButton overviewToggle;
     private QuestTreeEditor editor;
+    private QuestLineOverview overview;
     private QuestLineDialog switchDialog;
     private QuestLineSource.Line line;
     private QuestLineLayout graphLayout;
+    private QuestLineViewport view;
     private Map<UUID, QuestLineLayout.ScreenRect> nodes;
     private QuestLineCanvasModel graph;
     private QuestSearch.View displayedSearch;
@@ -95,6 +102,11 @@ public final class QuestLinePage {
         graphBounds = panes.graph();
         detailBounds = panes.detail();
         dialogBounds = new CanvasRect(content.x(), content.y() + header, content.width(), content.height() - header);
+        CanvasRect titleBar = layout.titleBounds();
+        int editWidth = edits == null ? 0 : Math.min(QuestTreeEditor.OPEN_BUTTON_WIDTH, titleBar.width() / 2);
+        overviewToggle = new BqButton("overview",
+            QuestListPanelLayout.titleButtonBounds(titleBar, editWidth, OVERVIEW_BUTTON_WIDTH), OVERVIEW_LABEL, true);
+        overviewControls = new BqControls(List.of(overviewToggle));
         tabs = chapterTabs.map(available -> {
             var row = new QuestLineTabs(new CanvasRect(content.x(), content.y(), content.width(), tabHeight),
                 theme, target, translate, itemAppearance);
@@ -134,10 +146,11 @@ public final class QuestLinePage {
     public void update() {
         if (search != null && search.view().active()) {
             search.tick();
-            if (displayedSearch != search.view()) rebuildGraph(line.completed());
+            if (displayedSearch != search.view()) rebuildGraph();
         }
         if (editor != null) editor.update();
         detail.update();
+        if (overview != null && !canShowOverview()) leaveOverview(null);
         if (catalogRefresh && management != null && !editing() && !management.busy()) {
             catalogRefresh = false;
             management.refreshAfterTree();
@@ -150,25 +163,37 @@ public final class QuestLinePage {
 
     public void draw(CanvasRenderAdapter renderer, int mouseX, int mouseY) {
         RewardChoiceDialog choices = choiceDialog();
-        if (treeEditing()) {
+        if (overview != null) {
+            overview.draw(renderer, treeEditing() ? line.completed() : completed());
+        } else if (treeEditing()) {
             editor.draw(renderer, mouseX, mouseY);
         } else {
             renderer.drawQuestLine(graph);
-            if (nodes.isEmpty() && graphBounds.width() > theme.padding() && graphBounds.height() > theme.padding()) {
+            boolean onlyEmptyNotice = nodes.isEmpty() && tabs == null && edits == null;
+            if (onlyEmptyNotice) {
+                renderer.draw(layout.contentMessage(translate.apply(QuestLineOverview.EMPTY)), dialogBounds);
+            } else if (nodes.isEmpty() && graphBounds.width() > theme.padding() && graphBounds.height() > theme.padding()) {
                 var message = CanvasModel.builder().addText(graphBounds.x() + theme.padding(),
-                    graphBounds.y() + theme.padding(), QuestListCanvasModel.line(translate.apply("betterquesting.gui.quest_line.empty")),
+                    graphBounds.y() + theme.padding(), QuestListCanvasModel.line(translate.apply(QuestLineOverview.EMPTY)),
                     theme.titleText()).build();
                 renderer.draw(message, graphBounds);
             }
             if (selected != null) {
                 renderer.draw(QuestLineCanvasModel.selectionOutline(nodes.get(selected), graphBounds, theme));
             }
-            detail.draw(renderer, mouseX, mouseY);
+            if (!onlyEmptyNotice) detail.draw(renderer, mouseX, mouseY);
             if (editor != null && choices == null && !detail.modal() && !managing()) editor.drawOpen(renderer, mouseX, mouseY);
         }
         if (tabs != null) tabs.draw(renderer, mouseX, mouseY, managing() && management.canMove(),
             treeEditing() && editor.movingSelection() && tabs.destinationAt(mouseX, mouseY) != null);
-        if (management != null) management.draw(renderer, mouseX, mouseY, line.id(), !treeEditing() && !detail.modal());
+        if (management != null && overview == null) {
+            management.draw(renderer, mouseX, mouseY, line.id(), !treeEditing() && !detail.modal());
+        }
+        if (canShowOverview() && choices == null) {
+            overviewControls.move(mouseX, mouseY);
+            String key = overview == null ? OVERVIEW_LABEL : RETURN_TO_CANVAS;
+            renderer.draw(overviewToggle.canvas(theme, translate.apply(key)), overviewToggle.bounds());
+        }
         if (switchDialog != null) switchDialog.draw(renderer, mouseX, mouseY);
         if (choices != null) choices.draw(renderer, mouseX, mouseY);
     }
@@ -192,6 +217,8 @@ public final class QuestLinePage {
             return true;
         }
         if (tabs != null && (management == null || !management.pickingIcon()) && tabs.press(x, y)) return true;
+        if (canShowOverview() && overviewControls.press(x, y)) return true;
+        if (overview != null) return overview.press(x, y);
         if (management != null && (management.press(x, y, line.id(), !treeEditing() && !detail.modal()) || managing())) {
             return true;
         }
@@ -224,12 +251,36 @@ public final class QuestLinePage {
         if (node == null) return false;
         if (node.x() < graphBounds.x() || node.y() < graphBounds.y()
             || node.right() > graphBounds.x() + graphBounds.width() || node.bottom() > graphBounds.y() + graphBounds.height()) {
-            double panX = graphBounds.x() + graphBounds.width() / 2.0 - (node.x() + node.right()) / 2.0;
-            double panY = graphBounds.y() + graphBounds.height() / 2.0 - node.centerY();
-            project(panX, panY, line.completed());
+            view = view.centerOn(graphLayout.contentNodes().get(id));
+            project();
         }
         select(id);
         return true;
+    }
+
+    public void showOverview() {
+        if (overview != null || !canShowOverview()) return;
+        resetPointer();
+        overview = treeEditing() ? editor.overview(dialogBounds)
+            : new QuestLineOverview(graphLayout, dialogBounds, view, selected == null ? Set.of() : Set.of(selected),
+                detail.selectedTitle(), translate.apply(QuestLineOverview.EMPTY));
+    }
+
+    private boolean canShowOverview() {
+        return switchDialog == null && !managing() && !detail.modal() && (!treeEditing() || editor.canShowOverview());
+    }
+
+    private void leaveOverview(UUID id) {
+        var next = overview.viewFor(id);
+        overview = null;
+        if (!canShowOverview()) return;
+        if (treeEditing()) {
+            editor.leaveOverview(next, id);
+        } else {
+            view = next;
+            project();
+            if (id != null) select(id);
+        }
     }
 
     private void select(UUID id) {
@@ -249,6 +300,8 @@ public final class QuestLinePage {
             switchDialog.keyTyped(input, clipboard);
         } else if (managing()) {
             management.keyTyped(input, clipboard);
+        } else if (overview != null) {
+            if (input.key() == QuestEditInput.Key.ESCAPE) leaveOverview(null);
         } else if (treeEditing()) {
             if (input.key() == QuestEditInput.Key.ESCAPE) editor.cancel();
         } else {
@@ -278,6 +331,17 @@ public final class QuestLinePage {
             }
             return true;
         }
+        if (overviewControls.release(x, y).isPresent() && canShowOverview()) {
+            if (overview == null) showOverview();
+            else leaveOverview(null);
+            return true;
+        }
+        if (overview != null) {
+            if (!overview.captured()) return false;
+            UUID id = overview.release(x, y);
+            if (id != null) leaveOverview(id);
+            return true;
+        }
         if (management != null && (management.release(x, y, line.id()) || managing())) return true;
         if (treeEditing()) {
             editor.release(x, y, tabs == null ? null : tabs.destinationAt(x, y));
@@ -291,11 +355,17 @@ public final class QuestLinePage {
         if (switchDialog != null || choiceDialog() != null) return;
         if (tabs != null) tabs.move(x, y);
         if (managing() || (tabs != null && tabs.captured())) return;
+        if (overview != null) {
+            overview.move(x, y);
+            return;
+        }
         if (editor != null) editor.move(x, y);
         detail.move(x, y);
     }
 
     public void resetPointer() {
+        overviewControls.resetPointer();
+        if (overview != null) overview.resetPointer();
         if (switchDialog != null) switchDialog.resetPointer();
         if (tabs != null) tabs.resetPointer();
         if (management != null) management.resetPointer();
@@ -319,11 +389,12 @@ public final class QuestLinePage {
             return true;
         }
         if ((tabs != null && tabs.scroll(x, y, delta)) || managing()) return true;
+        if (overview != null) return overview.scroll(x, y, delta);
         return treeEditing() ? editor.scroll(x, y, delta) : detail.scroll(x, y, delta);
     }
 
     private RewardChoiceDialog choiceDialog() {
-        return detail.choiceDialog(switchDialog == null && !managing() && !treeEditing());
+        return detail.choiceDialog(overview == null && switchDialog == null && !managing() && !treeEditing());
     }
 
     public boolean treeEditing() {
@@ -401,23 +472,26 @@ public final class QuestLinePage {
     }
 
     private void setLine(QuestLineSource.Line line) {
+        overview = null;
+        overviewControls.resetPointer();
         graphLayout = new QuestLineLayout(line.requirements(), theme, line.order());
-        project(0, 0, line.completed());
+        view = new QuestLineViewport(graphBounds);
+        project();
     }
 
-    private void project(double panX, double panY, Set<UUID> completed) {
-        nodes = graphLayout.project(graphBounds, 1, panX, panY);
-        rebuildGraph(completed);
+    private void project() {
+        nodes = view.project(graphLayout);
+        rebuildGraph();
     }
 
-    private void rebuildGraph(Set<UUID> completed) {
+    private Set<UUID> completed() {
+        return displayedSearch != null && displayedSearch.active() ? displayedSearch.completed() : line.completed();
+    }
+
+    private void rebuildGraph() {
         displayedSearch = search == null ? null : search.view();
-        if (displayedSearch != null && displayedSearch.active()) {
-            graph = QuestLineCanvasModel.of(graphLayout, graphBounds, 1, nodes, displayedSearch.completed(),
-                displayedSearch.matches());
-        } else {
-            graph = QuestLineCanvasModel.of(graphLayout, graphBounds, 1, nodes, completed);
-        }
+        Set<UUID> matches = displayedSearch != null && displayedSearch.active() ? displayedSearch.matches() : null;
+        graph = QuestLineCanvasModel.of(graphLayout, graphBounds, view.zoom(), nodes, completed(), matches);
     }
 
     private void showConfirmed(QuestLineSource.Line line, QuestTreeSnapshot tree) {
