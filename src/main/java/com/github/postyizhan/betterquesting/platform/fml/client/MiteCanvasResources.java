@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.platform.fml.client;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.client.gui.ItemSlotRenderer;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineIcons;
+import com.github.postyizhan.betterquesting.client.gui.ThemeRegistry;
 import com.github.postyizhan.betterquesting.core.BetterQuestingConstants;
 import com.github.postyizhan.betterquesting.platform.fml.MiteItemLookup;
 import com.github.postyizhan.betterquesting.questing.edit.EditFieldLimits;
@@ -14,15 +15,20 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import javax.imageio.ImageIO;
 import net.minecraft.Icon;
 import net.minecraft.Item;
 import net.minecraft.ItemStack;
+import net.minecraft.Minecraft;
 import net.minecraft.Resource;
 import net.minecraft.ResourceLocation;
 import net.minecraft.ResourceManager;
+import net.minecraft.ResourcePackRepositoryEntry;
 import net.minecraft.StringUtils;
 import net.xiaoyu233.fml.FishModLoader;
 
@@ -46,6 +52,54 @@ final class MiteCanvasResources {
             BufferedImage image = ImageIO.read(input);
             if (image == null) throw new IOException("unrecognized image format");
             return image;
+        }
+    }
+
+    static List<String> themes(Minecraft client) {
+        List<Path> roots = new ArrayList<>(FishModLoader.getModContainer(BetterQuestingConstants.MOD_ID)
+            .map(mod -> mod.getRootPaths()).orElseGet(List::of));
+        var repository = client.getResourcePackRepository();
+        if (repository != null) {
+            Path directory = repository.getDirResourcepacks().toPath();
+            for (Object selected : repository.getRepositoryEntries()) {
+                if (selected instanceof ResourcePackRepositoryEntry entry) {
+                    roots.add(directory.resolve(entry.getResourcePackName()));
+                }
+            }
+        }
+        return scanThemes(roots);
+    }
+
+    static List<String> scanThemes(List<Path> roots) {
+        String prefix = "assets/" + BetterQuestingConstants.RESOURCE_DOMAIN + "/" + ThemeRegistry.DIRECTORY;
+        var ids = new TreeSet<String>();
+        for (Path root : roots) {
+            try {
+                if (Files.isRegularFile(root)) {
+                    try (var zip = new ZipFile(root.toFile())) {
+                        zip.stream().filter(entry -> !entry.isDirectory()).map(ZipEntry::getName)
+                            .filter(name -> name.startsWith(prefix))
+                            .forEach(name -> addThemeId(ids, name.substring(prefix.length())));
+                    }
+                } else {
+                    Path directory = root.resolve(prefix);
+                    if (!Files.isDirectory(directory)) continue;
+                    try (var entries = Files.list(directory)) {
+                        entries.filter(Files::isRegularFile)
+                            .forEach(path -> addThemeId(ids, path.getFileName().toString()));
+                    }
+                }
+            } catch (IOException | UncheckedIOException unavailable) {
+                // Other packs and the default theme remain available.
+            }
+        }
+        return List.copyOf(ids);
+    }
+
+    private static void addThemeId(TreeSet<String> ids, String name) {
+        if (name.endsWith(".json")) {
+            String id = name.substring(0, name.length() - ".json".length());
+            if (ThemeRegistry.isThemeId(id)) ids.add(id);
         }
     }
 

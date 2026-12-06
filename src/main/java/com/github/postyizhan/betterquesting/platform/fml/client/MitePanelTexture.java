@@ -64,7 +64,7 @@ final class MitePanelTexture extends AbstractTexture {
             return image;
         } catch (IOException | RuntimeException failure) {
             if (!warned) {
-                LOGGER.warn("Could not load quest book panel texture {}, using solid colors ({})",
+                LOGGER.warn("Could not load quest book panel texture {} ({})",
                     key, failure.getMessage());
                 warned = true;
             }

@@ -65,6 +65,13 @@ public interface CanvasDrawTarget {
         return drawNineSlice(rect, texture, border);
     }
 
+    /** Draws a fallback image using its source border and the current theme's destination border. */
+    default boolean drawNineSlice(
+        CanvasRect rect, ResourceKey texture, int sourceBorder, int destinationBorder, boolean tileCenter
+    ) {
+        return drawNineSlice(rect, texture, destinationBorder, tileCenter);
+    }
+
     default boolean drawNineSlice(CanvasRect rect, ResourceKey texture, int border) {
         return false;
     }
@@ -90,4 +97,9 @@ public interface CanvasDrawTarget {
      * seam carries no formatting state.
      */
     void drawText(int x, int y, String text, int argb);
+
+    /** Draws a text run with a specified font size in scaled GUI units. */
+    default void drawText(int x, int y, String text, int argb, int fontSize) {
+        drawText(x, y, text, argb);
+    }
 }

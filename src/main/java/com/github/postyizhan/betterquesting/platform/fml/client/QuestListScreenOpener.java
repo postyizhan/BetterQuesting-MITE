@@ -38,6 +38,8 @@ import net.minecraft.ScaledResolution;
 /** Opens the quest book on the client main thread. */
 public final class QuestListScreenOpener {
     private static final DeterministicPlayerIdentityService IDENTITIES = new DeterministicPlayerIdentityService();
+    private static QuestThemePreferences themePreferences;
+
     /** Supplies the quest snapshot the screen would show. */
     @FunctionalInterface
     public interface SnapshotSource {
@@ -152,7 +154,7 @@ public final class QuestListScreenOpener {
      * @return true when a screen was handed to the client for display
      */
     public static boolean openQuestList() {
-        return openQuestList(ThemeRegistry.DEFAULT_ID);
+        return openQuestList(null);
     }
 
     /** Opens the quest book with the given theme ID from the active resource packs. */
@@ -162,6 +164,12 @@ public final class QuestListScreenOpener {
             return false;
         }
         ThemeRegistry themes = new ThemeRegistry(key -> MiteCanvasResources.open(client.getResourceManager(), key));
+        if (themePreferences == null) {
+            themePreferences = new QuestThemePreferences(
+                client.mcDataDir.toPath().resolve("config").resolve(QuestThemePreferences.FILE_NAME));
+        }
+        var appearance = new QuestThemePicker.Options(themePreferences,
+            themes.availableThemes(MiteCanvasResources.themes(client)));
         NetClientHandler handler = client.getNetHandler();
         boolean connected = client.theWorld != null && handler != null;
         boolean integratedHost = connected && client.isIntegratedServerRunning();
@@ -180,7 +188,7 @@ public final class QuestListScreenOpener {
         if (edits != null) edits.requestAccess();
         return new QuestBook(
             () -> scaledBounds(client), themes, themeId, new MiteCanvasDrawTarget(), I18n::getString, line, quests,
-            RewardClaimClientWiring.current(handler), MiteCanvasResources::itemAppearance, edits,
+            RewardClaimClientWiring.current(handler), MiteCanvasResources::itemAppearance, edits, appearance,
             client::displayGuiScreen
         ).open(QuestListPanelLayout.QUEST_LINES_TAB);
     }
@@ -200,7 +208,7 @@ public final class QuestListScreenOpener {
         BoundsSource bounds, ThemeRegistry themes, String themeId, CanvasDrawTarget target,
         UnaryOperator<String> translate, QuestLineSource line, SnapshotSource quests,
         QuestClaimSession claims, Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance,
-        QuestEditAccess edits, ScreenSink sink
+        QuestEditAccess edits, QuestThemePicker.Options appearance, ScreenSink sink
     ) {
         QuestBook(BoundsSource bounds, ThemeRegistry themes, String themeId, CanvasDrawTarget target,
                   UnaryOperator<String> translate, QuestLineSource line, SnapshotSource quests, ScreenSink sink) {
@@ -213,16 +221,32 @@ public final class QuestListScreenOpener {
             this(bounds, themes, themeId, target, translate, line, quests, claims, itemAppearance, null, sink);
         }
 
+        QuestBook(BoundsSource bounds, ThemeRegistry themes, String themeId, CanvasDrawTarget target,
+                  UnaryOperator<String> translate, QuestLineSource line, SnapshotSource quests,
+                  QuestClaimSession claims, Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance,
+                  QuestEditAccess edits, ScreenSink sink) {
+            this(bounds, themes, themeId, target, translate, line, quests, claims, itemAppearance, edits, null, sink);
+        }
+
         boolean open(String tab) {
+            return open(tab, themeId == null && appearance != null ? appearance.selectedTheme() : themeId);
+        }
+
+        boolean open(String tab, String activeTheme) {
             CanvasRect panelBounds = bounds.current();
             if (panelBounds == null || panelBounds.width() == 0 || panelBounds.height() == 0) {
                 return false;
             }
-            BQTheme theme = themes.resolve(themeId);
+            BQTheme theme = appearance == null || activeTheme == null ? null : appearance.themes().get(activeTheme);
+            if (theme == null) theme = themes.resolve(activeTheme);
             String selected = QuestListPanelLayout.QUEST_LINES_TAB.equals(tab) || QuestListPanelLayout.BOOKMARKS_TAB.equals(tab)
                 ? tab : QuestListPanelLayout.QUESTS_TAB;
             Consumer<String> action = id -> {
-                if (!selected.equals(id)) open(id);
+                if (appearance != null && QuestListPanelLayout.APPEARANCE_TAB.equals(id)) {
+                    new QuestThemePicker(this, selected, activeTheme).open();
+                } else if (!selected.equals(id)) {
+                    open(id, activeTheme);
+                }
             };
             MiteCanvasScreen screen = switch (selected) {
                 case QuestListPanelLayout.QUEST_LINES_TAB ->
@@ -230,6 +254,7 @@ public final class QuestListScreenOpener {
                 case QuestListPanelLayout.BOOKMARKS_TAB -> MiteCanvasScreen.forBookmarks(panelBounds, theme, target, translate, action);
                 default -> listScreen(panelBounds, theme, action);
             };
+            if (appearance != null) screen.enableAppearanceTab(selected);
             sink.open(screen);
             return true;
         }

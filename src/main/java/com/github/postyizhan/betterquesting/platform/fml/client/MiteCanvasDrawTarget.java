@@ -89,22 +89,29 @@ public final class MiteCanvasDrawTarget implements CanvasDrawTarget {
 
     @Override
     public boolean drawNineSlice(CanvasRect rect, ResourceKey texture, int border, boolean tileCenter) {
+        return drawNineSlice(rect, texture, border, border, tileCenter);
+    }
+
+    @Override
+    public boolean drawNineSlice(
+        CanvasRect rect, ResourceKey texture, int sourceBorder, int destinationBorder, boolean tileCenter
+    ) {
         if (texture == null || rect.width() == 0 || rect.height() == 0) return false;
         TextureManager textures = requireClient().getTextureManager();
-        ResourceLocation location = MitePanelTexture.location(texture, border, tileCenter);
+        ResourceLocation location = MitePanelTexture.location(texture, sourceBorder, tileCenter);
         GL11.glPushAttrib(TEXTURE_STATE);
         try {
             MitePanelTexture panel;
             if (textures.getTexture(location) instanceof MitePanelTexture existing) {
                 panel = existing;
             } else {
-                panel = new MitePanelTexture(texture, border, tileCenter);
+                panel = new MitePanelTexture(texture, sourceBorder, tileCenter);
                 textures.loadTexture(location, panel);
             }
             if (panel.width() == 0) return false;
             textures.bindTexture(location);
             enableTextureBlend();
-            drawSlices(rect, border, tileCenter, panel);
+            drawSlices(rect, sourceBorder, destinationBorder, tileCenter, panel);
             return true;
         } finally {
             GL11.glPopAttrib();
@@ -174,10 +181,13 @@ public final class MiteCanvasDrawTarget implements CanvasDrawTarget {
         return GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, axis);
     }
 
-    private static void drawSlices(CanvasRect rect, int border, boolean tileCenter, MitePanelTexture panel) {
+    private static void drawSlices(
+        CanvasRect rect, int sourceBorder, int destinationBorder, boolean tileCenter, MitePanelTexture panel
+    ) {
         double width = panel.width();
         double height = panel.height();
-        var slices = CanvasDrawGeometry.nineSlices(rect, panel.width(), panel.height(), border, tileCenter);
+        var slices = CanvasDrawGeometry.nineSlices(
+            rect, panel.width(), panel.height(), sourceBorder, destinationBorder, tileCenter);
         CanvasDrawGeometry.TextureSlice center = null;
         Tessellator tessellator = Tessellator.instance;
         tessellator.startDrawingQuads();
@@ -232,6 +242,25 @@ public final class MiteCanvasDrawTarget implements CanvasDrawTarget {
         }
         // No shadow: the seam carries no formatting state, so the plain overload is the honest match.
         requireFontRenderer().drawString(text, x, y, argb);
+    }
+
+    @Override
+    public void drawText(int x, int y, String text, int argb, int fontSize) {
+        if (!CanvasDrawGeometry.isTextVisible(argb)) return;
+        FontRenderer font = requireFontRenderer();
+        if (fontSize == font.FONT_HEIGHT) {
+            font.drawString(text, x, y, argb);
+            return;
+        }
+        float scale = (float) fontSize / font.FONT_HEIGHT;
+        GL11.glPushMatrix();
+        try {
+            GL11.glTranslatef(x, y, 0);
+            GL11.glScalef(scale, scale, 1);
+            font.drawString(text, 0, 0, argb);
+        } finally {
+            GL11.glPopMatrix();
+        }
     }
 
     /** Open clip scopes, exposed so a caller can assert the frame left nothing installed. */

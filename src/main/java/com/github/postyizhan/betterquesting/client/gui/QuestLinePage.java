@@ -123,11 +123,7 @@ public final class QuestLinePage {
     }
 
     public CanvasModel title() {
-        CanvasRect bounds = layout.titleBounds();
-        if (bounds.width() <= theme.padding() || bounds.height() == 0) return CanvasModel.empty();
-        int y = bounds.y() + Math.max(0, (bounds.height() - QuestListCanvasModel.LINE_HEIGHT) / 2);
-        return CanvasModel.builder().addText(bounds.x() + theme.padding(), y,
-            QuestListCanvasModel.line(translate.apply(line.name())), theme.titleText()).build();
+        return layout.title(translate.apply(line.name()));
     }
 
     public void draw(CanvasRenderAdapter renderer, int mouseX, int mouseY) {

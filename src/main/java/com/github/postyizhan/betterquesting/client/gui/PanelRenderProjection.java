@@ -224,8 +224,8 @@ public final class PanelRenderProjection {
                 int width = drawCoordinate(end.x()) - left;
                 int height = drawCoordinate(end.y()) - top;
                 return new CanvasNineSliceCommand(
-                    new CanvasRect(left, top, width, height), image.texture(), image.borderWidth(),
-                    image.fallbackColor());
+                    new CanvasRect(left, top, width, height), image.panelTexture(), image.borderWidth(),
+                    image.fallbackColor(), image.tileCenter(), image.defaultTexture());
             }
             if (command instanceof CanvasTextCommand textCommand) {
                 // An anchor is deliberately not confined: it is a glyph-box origin rather than an
@@ -237,7 +237,8 @@ public final class PanelRenderProjection {
                     drawCoordinate(anchor.x()),
                     drawCoordinate(anchor.y()),
                     textCommand.text(),
-                    textCommand.color());
+                    textCommand.color(),
+                    textCommand.fontSize());
             }
         } catch (RuntimeException undrawableGeometry) {
             // Defence in depth: selection evaluates the same corners through the same transform, so

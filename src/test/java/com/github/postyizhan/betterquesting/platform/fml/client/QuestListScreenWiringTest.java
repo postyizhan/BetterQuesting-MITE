@@ -91,6 +91,12 @@ class QuestListScreenWiringTest {
             "The production opener must pass the themed content to MiteCanvasScreen");
         assertTrue(opener.contains("MiteCanvasResources.open(client.getResourceManager(), key)"),
             "The production opener must read themes through Minecraft's active resource manager");
+        assertTrue(opener.contains("return openQuestList(null);"),
+            "The production hotkey and quest book item must use the saved theme");
+        assertTrue(opener.contains("themes.availableThemes(MiteCanvasResources.themes(client))"),
+            "The quest book must list themes discovered in the installed mod and active resource packs");
+        assertTrue(opener.contains("client.mcDataDir.toPath().resolve(\"config\").resolve(QuestThemePreferences.FILE_NAME)"),
+            "The appearance preference belongs to the client installation");
         assertTrue(opener.contains("ClientQuestState.INSTANCE::current"),
             "QuestListScreenOpener.java must source the snapshot from"
                 + " ClientQuestState.INSTANCE::current");

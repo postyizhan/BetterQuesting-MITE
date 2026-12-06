@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+阶段 5 多主题与本地外观切换从干净副本 `6adcedd` 的 **4645 / 0 / 0 / 0** 增至 **4664 / 0 / 0 / 0**。离线全量重跑汇总 454 份 JUnit XML。资源回退、栅格断言、持久化和三次反转见 §12.169。
+
 阶段 9 任务线创建向导与图标选择器从干净副本 `c2833fd` 的 **4634 / 0 / 0 / 0** 增至 **4645 / 0 / 0 / 0**。离线全量重跑汇总 453 份 JUnit XML。资源扫描、请求回执与两次反转见 §12.168。
 
 阶段 7 奖励选择弹窗从干净副本 `d79bdf1` 的 **4559 / 0 / 0 / 0** 增至 **4574 / 0 / 0 / 0**，离线全量重跑汇总 451 份 JUnit XML。选项栅格、领取回包和两次反转见 §12.166。
@@ -4711,6 +4713,38 @@ Linux aarch64、Java 17 上用隔离专服执行真实服务端玩家的致死�
 恢复后执行 `./gradlew --offline test --rerun-tasks --console=plain`，453 份 XML 汇总 **4645 / 0 / 0 / 0**。
 
 图形客户端实机验收与指定异源审核待补。Claude 两次烟测返回 `403 Insufficient account balance`，Antigravity 的 Gemini 烟测返回 `403 PERMISSION_DENIED`。审核渠道只收到 OK 探针。
+
+### 12.169 阶段 5 多主题与本地外观切换
+
+任务书的「外观」页签从模组根目录和已启用资源包扫描 `assets/betterquesting/themes/*.json`。有效主题按 ID 去重排序，由当前资源管理器读取定义。默认主题排在首位，内置主题和控件提供中英文 lang 键。外部主题没有对应翻译时显示 ID。点选主题立即重绘面板，取消或切到其他页签会放弃预览。点击「应用」成功后以新主题返回原页签。 [QuestThemePicker.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/QuestThemePicker.java)
+
+玩家的选择存放在客户端游戏目录下的 `config/betterquesting-appearance.json`。应用经 `AtomicFileStorage` 替换文件，写入失败会保留预览及上次确认值并显示本地化错误。每个客户端进程首次打开任务书时读取配置，格式损坏时选用默认主题并记一条 WARN。已保存的主题暂时不可用时显示默认主题，同一不可用期间只记一条 WARN。 [QuestThemePreferences.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/QuestThemePreferences.java)
+
+新增 `dark_blue` 主题、独立九宫格 PNG 和 `titleFontSize`。缺字段逐项从当前资源包的 `default.json` 继承。声明的 PNG 无法读取时尝试默认 PNG，以默认 PNG 的源边框取样并保留当前主题的边框宽度、排版、标题色和字体大小。显式设置 `nineSliceTexture: null` 可使用纯色。Loom 重映射中间 jar 的 `javap` 核对了 `Minecraft.mcDataDir`、`getResourcePackRepository`、仓库条目与资源包文件名，以及 `FontRenderer.FONT_HEIGHT` 的初始值 9。 [ThemeRegistry.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/ThemeRegistry.java) [dark_blue.json](../src/main/resources/assets/betterquesting/themes/dark_blue.json)
+
+无头栅格经 `FallbackResourceManager` 从 ZIP 读取真实 PNG，复用图像解码和九宫格几何。色值为 ARGB。
+
+| 位置或场景 | 默认主题 | 深蓝主题 |
+|---|---|---|
+| 左上 `(12,12)`、右上 `(99,12)` | `FF515151`、`FF484848` | `FF62C4F4`、`FF59B8ED` |
+| 左下 `(12,83)`、右下 `(99,83)` | `FF424242`、`FF3B3B3B` | `FF337DC4`、`FF2B66AB` |
+| 标题栏底色 `(55,25)` | `FF282828` | `FF153E67` |
+| 标题字形纵向采样 | `(25,22)=FFFFFFFF`，下一行恢复底色 | `(27,24)` 和 `(27,25)` 为 `FFE6F5FF`，下一行恢复底色 |
+| 外观预览、取消、应用后的左上 `(30,30)` | 首次打开和取消为 `FF515151` | 点选、应用、重开任务书及新配置实例加载后为 `FF62C4F4` |
+
+缺失、损坏或尺寸不足的自定义贴图均验证默认四角像素、自定义标题底色 `(42,18)=FF293F61` 与每次连续失败一条贴图 WARN。八类损坏配置分别验证默认主题与一条配置 WARN。 [QuestListPanelRasterTest.java](../src/test/java/com/github/postyizhan/betterquesting/platform/fml/client/QuestListPanelRasterTest.java) [QuestThemePreferencesTest.java](../src/test/java/com/github/postyizhan/betterquesting/platform/fml/client/QuestThemePreferencesTest.java)
+
+反转前定向四组为 **64 / 0 / 0 / 0**。每轮以 `./gradlew --offline test --rerun-tasks --console=plain --tests` 定向运行，核对变异源码和失败 XML 后逐字节恢复，并核对 SHA-256。
+
+| 临时变异 | XML 四元组（tests / failures / errors / skipped） | 失败断言 |
+|---|---|---|
+| 缺少 `panelBackground` 即丢弃自定义主题 | 1 / 1 / 0 / 0 | `sparseThemeInheritsOnlyMissingFieldsFromTheResourceDefault` 的标题底色期望 `FF123456`，实得 `FF282828` |
+| 本次选择只在内存生效，磁盘写入上一次的 ID | 1 / 1 / 0 / 0 | `pickerPreviewsCancelsAndAppliesAcrossBookAndClientReopens` 在新配置实例打开后，`(30,30)` 期望 `FF62C4F4`，实得 `FF515151` |
+| 跳过默认 PNG 回退 | 3 / 3 / 0 / 0 | `unavailablePanelTextureWarnsOnceAndKeepsTheCustomLayoutWithDefaultArt` 的三个参数在 `(12,12)` 均期望 `FF515151`，实得 `FF6350AE` |
+
+恢复后执行 `./gradlew --offline clean test --rerun-tasks --console=plain`，454 份 JUnit XML 汇总 **4664 / 0 / 0 / 0**，比基线增加 19 项。
+
+图形客户端的 GL 绘制和 GUI 缩放待实测。Claude 三次 OK 探针返回 `403 Insufficient account balance`，Antigravity Gemini 返回 `403 PERMISSION_DENIED`，网关的两个 Gemini 别名返回 `404 model_not_found`。GLM 补审截断后重试超时，Qwen 定向补审超时。指定异源审核待补。
 
 ## 13. 阶段 10 可选兼容模块
 
