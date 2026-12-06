@@ -44,8 +44,9 @@ class QuestEditClientWiringTest {
     private long now;
     private boolean treeSupported;
     private boolean linesSupported;
+    private boolean lineDetailsSupported;
     private final QuestEditClientWiring wiring = new QuestEditClientWiring(() -> loginToken, () -> now,
-        packets::add, refreshed::add, () -> treeSupported, () -> linesSupported);
+        packets::add, refreshed::add, () -> treeSupported, () -> linesSupported, () -> lineDetailsSupported);
 
     @Test
     void permissionWaitsForLoginAndOnlyAppliesToTheMatchingTokenAndOperation() {
@@ -204,6 +205,24 @@ class QuestEditClientWiringTest {
         assertEquals(latest, wiring.lastLineCatalog().orElseThrow());
         loginToken = OTHER_TOKEN;
         assertTrue(wiring.lastLineCatalog().isEmpty());
+    }
+
+    @Test
+    void wizardPacketsRequireTheNegotiatedDetailsFeatureAndEncodeTheEmptyIcon() {
+        allowEditing();
+        linesSupported = true;
+        var create = QuestLineEditRequest.create(0L, "Mines", "", 1, "Depths");
+        wiring.saveLine(create, results::add);
+        assertEquals(List.of(new Result(Status.DENIED)), results);
+        assertEquals(1, packets.size());
+
+        lineDetailsSupported = true;
+        wiring.saveLine(create, results::add);
+        assertEquals(2, packets.size());
+        var sent = QuestLineEditRequest.decode(lastRequest()).orElseThrow();
+        assertEquals(create, sent);
+        assertEquals("", sent.iconId());
+        assertEquals("Depths", sent.description());
     }
 
     private void allowEditing() {

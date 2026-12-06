@@ -30,7 +30,7 @@ import net.minecraft.NBTTagList;
  * never read and would pull the unported API service locator into this data layer.
  */
 public class QuestLine extends UuidDatabase<IQuestLineEntry> implements IQuestLine {
-    /** Logical item identifier stored alongside any legacy item-stack icon. */
+    /** Logical item or texture identifier stored alongside any legacy item-stack icon. */
     public static final IPropertyType<String> ICON_ID = new PropertyTypeString(
         new ResourceKey("betterquesting", "line_icon_id"), "");
     private static final String ORDERED_QUESTS = "miteOrderedQuests";

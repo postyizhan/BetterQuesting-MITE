@@ -38,6 +38,7 @@ import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestLine;
+import com.github.postyizhan.betterquesting.questing.edit.EditFieldLimits;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
 import com.github.postyizhan.betterquesting.questing.rewards.RewardRegistry;
 import com.github.postyizhan.betterquesting.questing.tasks.TaskRegistry;
@@ -599,10 +600,67 @@ class QuestEditServerWiringTest {
     }
 
     @Test
+    void wizardCreationAndChapterIconEditsPersistThroughTheExistingActions() throws IOException {
+        World world = world();
+        world.lines().createNew(LINE);
+        world.lines().setOrderIndex(LINE, 0);
+        register(world.database(), true, TOKEN);
+        String description = "矿".repeat(EditFieldLimits.QUEST_DESCRIPTION.maxChars());
+        String textureId = "betterquesting:textures/gui/line_icons/gem.png";
+
+        deliver(QuestLineEditRequest.create(0, "Mines", "", 0, description).packet(TOKEN, "wizard-create").orElseThrow());
+        var created = roundTripReply("wizard-create", results.get(0));
+        UUID id = created.createdLine();
+        assertEquals(Status.LINE_SAVED, created.status());
+        assertNotNull(id);
+        assertEquals(List.of(id, LINE), orderedLines(world));
+        assertEquals("", world.lines().get(id).getProperty(QuestLine.ICON_ID));
+        assertEquals(description, world.lines().get(id).getProperty(NativeProps.DESC));
+
+        deliver(QuestLineEditRequest.rename(1, id, "Deep mines", textureId).packet(TOKEN, "wizard-edit").orElseThrow());
+        deliver(QuestLineEditRequest.inspectPacket(TOKEN, "wizard-inspect"));
+        assertEquals(Result.lineSaved(2, null), results.get(1));
+        var chapter = roundTripReply("wizard-inspect", results.get(2)).lines().chapters().get(0);
+        assertEquals("Deep mines", chapter.name());
+        assertEquals(textureId, chapter.iconId());
+        assertEquals(textureId, world().lines().get(id).getProperty(QuestLine.ICON_ID));
+
+        deliver(QuestLineEditRequest.rename(2, id, "Deep mines", "").packet(TOKEN, "clear-icon").orElseThrow());
+        assertEquals(Result.lineSaved(3, null), results.get(3));
+        var reloaded = world();
+        assertEquals(List.of(id, LINE), orderedLines(reloaded));
+        assertEquals("Deep mines", reloaded.lines().get(id).getProperty(NativeProps.NAME));
+        assertEquals(description, reloaded.lines().get(id).getProperty(NativeProps.DESC));
+        assertEquals("", reloaded.lines().get(id).getProperty(QuestLine.ICON_ID));
+    }
+
+    @Test
+    void optionalFieldsPreserveLegacyAndExtendedChapterValidation() throws IOException {
+        World world = world();
+        world.lines().createNew(LINE);
+        register(world.database(), true, TOKEN);
+        var legacy = QuestLineEditRequest.create(0, "Mines", "", 0);
+        var badName = QuestLineEditRequest.create(0, "a".repeat(129), "", 0, "");
+        var badIcon = QuestLineEditRequest.rename(0, LINE, "Mines", "not namespaced");
+        var badDescription = QuestLineEditRequest.create(0, "Mines", "", 0, "bad\u0000description");
+
+        deliver(legacy.packet(TOKEN, "legacy-blank-icon").orElseThrow());
+        deliver(badName.packet(TOKEN, "wizard-bad-name").orElseThrow());
+        deliver(badIcon.packet(TOKEN, "wizard-bad-icon").orElseThrow());
+        deliver(badDescription.packet(TOKEN, "wizard-bad-description").orElseThrow());
+
+        assertEquals(List.of(Result.lineRejected(Reason.INVALID_LINE_ICON), Result.lineRejected(Reason.INVALID_LINE_NAME),
+            Result.lineRejected(Reason.INVALID_LINE_ICON), Result.lineRejected(Reason.INVALID_LINE_DESCRIPTION)), results);
+        assertEquals(0, world.database().editRevision());
+        assertFalse(world.storage().exists(QuestDatabasePersistence.PATH));
+    }
+
+    @Test
     void failedChapterWriteRestoresTheNameOrderAndRevision() throws IOException {
         World world = world();
         var first = world.lines().createNew(LINE);
         first.setProperty(NativeProps.NAME, "Original");
+        first.setProperty(QuestLine.ICON_ID, "minecraft:book");
         world.lines().setOrderIndex(LINE, 0);
         UUID second = new UUID(5, 6);
         world.lines().createNew(second);
@@ -611,11 +669,12 @@ class QuestEditServerWiringTest {
         Files.createDirectory(document);
         register(world.database(), true, TOKEN);
 
-        deliver(QuestLineEditRequest.rename(0, LINE, "Changed").packet(TOKEN, "rename-failing").orElseThrow());
+        deliver(QuestLineEditRequest.rename(0, LINE, "Changed", "").packet(TOKEN, "rename-failing").orElseThrow());
         deliver(QuestLineEditRequest.move(0, second, 0).packet(TOKEN, "move-failing").orElseThrow());
         assertEquals(List.of(Result.lineRejected(Reason.SAVE_FAILED), Result.lineRejected(Reason.SAVE_FAILED)), results);
         assertSame(first, world.lines().get(LINE));
         assertEquals("Original", world.lines().get(LINE).getProperty(NativeProps.NAME));
+        assertEquals("minecraft:book", world.lines().get(LINE).getProperty(QuestLine.ICON_ID));
         assertEquals(List.of(LINE, second), orderedLines(world));
         assertEquals(0, world.database().editRevision());
     }

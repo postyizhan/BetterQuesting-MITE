@@ -13,7 +13,9 @@ public final class LoginSyncProtocol {
     public static final long QUEST_TREE_EDIT = 1L << 1;
     public static final long QUEST_LINE_EDIT = 1L << 2;
     public static final long CHAPTER_ICONS = 1L << 3;
-    private static final long OPTIONAL_FEATURES = QUEST_EDIT_GUI | QUEST_TREE_EDIT | QUEST_LINE_EDIT | CHAPTER_ICONS;
+    public static final long QUEST_LINE_DETAILS = 1L << 4;
+    private static final long OPTIONAL_FEATURES =
+        QUEST_EDIT_GUI | QUEST_TREE_EDIT | QUEST_LINE_EDIT | CHAPTER_ICONS | QUEST_LINE_DETAILS;
     public static final int LOGIN_FRAME_HEADER_BYTES = Integer.BYTES + 3
         + Long.BYTES * 2 + Integer.BYTES;
     public static final int FRAGMENT_WIRE_HEADER_BYTES = QuestingFragmentCodec.HEADER_BYTES;

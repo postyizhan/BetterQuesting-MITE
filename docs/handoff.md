@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+阶段 9 任务线创建向导与图标选择器从干净副本 `c2833fd` 的 **4634 / 0 / 0 / 0** 增至 **4645 / 0 / 0 / 0**。离线全量重跑汇总 453 份 JUnit XML。资源扫描、请求回执与两次反转见 §12.168。
+
 阶段 7 奖励选择弹窗从干净副本 `d79bdf1` 的 **4559 / 0 / 0 / 0** 增至 **4574 / 0 / 0 / 0**，离线全量重跑汇总 451 份 JUnit XML。选项栅格、领取回包和两次反转见 §12.166。
 
 阶段 7 队伍成员界面与邀请通知从干净副本的 **4552 / 0 / 0 / 0** 增至 **4559 / 0 / 0 / 0**，离线全量重跑汇总 451 份 JUnit XML。已接通的交互、队伍动作通道缺口及三次反转见 §12.165。
@@ -4683,6 +4685,33 @@ Linux aarch64、Java 17 上用隔离专服执行真实服务端玩家的致死�
 干净副本首次离线全量为 **4559 / 2 / 0 / 0**，两例 8 MiB 边界测试写入 `/tmp` 时遇到设备空间耗尽。用 `JAVA_TOOL_OPTIONS` 将 `java.io.tmpdir` 指向 Gradle 目录下的临时目录后，基线为 **4559 / 0 / 0 / 0**。恢复变异后以相同设置执行 `./gradlew --offline clean test --rerun-tasks --console=plain`，451 份 XML 汇总为 **4574 / 0 / 0 / 0**，详情栅格组为 **44 / 0 / 0 / 0**。
 
 图形客户端实机验收和指定异源审核待补。Claude 两次烟测返回 `403 Insufficient account balance`。配置的两个 Gemini 路由报告模型不存在，网关模型清单无 Claude 或 Gemini，Antigravity 返回 `403 PERMISSION_DENIED`。审核渠道仅收到了 OK 探针。
+
+### 12.168 阶段 9 任务线创建向导与图标选择器
+
+「管理任务线 → 新建」打开向导。名称按 `EditFieldLimits.validLineName` 拦截，128 个 UTF-16 码元可保存，超过上限时显示本地化提示。初始位置从 1 开始，默认排在末尾。单行描述为可选项，保存到 `betterquesting:desc`。「编辑章节」可同时提交名称和图标。写入失败时，章节名称、图标和顺序采用最后确认的状态，向导草稿保留供重试。 [QuestLineManagement.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/QuestLineManagement.java)
+
+选择器扫描 FishModLoader 提供的目录或 JAR 根路径中的 `assets/betterquesting/textures/gui/line_icons/*.png`，按路径排序并去重。运行时通过当前资源管理器绘制扫描到的内置图标。空扫描以任务书作为候选。无法绘制的图标显示叉形占位，已保存但未扫描到的图标也可保留在候选项中。选择「无图标」提交空的 `line_icon_id`，章节页签对空 ID 使用任务书兜底。 [MiteCanvasResources.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/MiteCanvasResources.java) [QuestLineIconPicker.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/QuestLineIconPicker.java)
+
+`QUEST_LINE_DETAILS` 协商新增字段。新建和编辑沿用 `quest/line_edit` 的 `CREATE` 和 `RENAME`，扩展帧明确区分空图标和旧请求缺少图标更新字段的情况。旧创建仍要求合法的非空图标。名称、非空图标和位置沿用既有判定，新增描述使用现有描述长度上限。生产通道用例重载后验证 4096 个汉字的描述、初始顺序、图标更新及清除。 [QuestLineEditRequest.java](../src/main/java/com/github/postyizhan/betterquesting/network/quest/QuestLineEditRequest.java) [QuestEditServerWiringTest.java](../src/test/java/com/github/postyizhan/betterquesting/platform/fml/QuestEditServerWiringTest.java)
+
+| 无头检查 | 栅格与状态断言 |
+|---|---|
+| 名称长度 | 129 个 UTF-16 码元使保存底色为 `FF686868`，点击和回车均无写请求。改为 128 个码元后底色为 `FF404040`。 |
+| 资源与高亮 | 六个 PNG 对应六个图标绘制项。罗盘背景采样 `FF17655F`，选中边框 `FFE6B865` 随点击移动。 |
+| 滚动、占位和兜底 | 损坏 PNG 滚入后显示 `FF686868` 底色和 `FFFFFFFF` 叉形像素，仍可提交该 ID。空扫描只显示任务书候选和「无图标」按钮。 |
+| 创建与编辑回执 | 创建写盘失败后名称、描述、位置和高亮均保留。重试的请求与第一次相同。编辑写盘失败后原页签图标为 `FF79273F`，重试成功后为 `FF17655F`，名称随成功回执刷新。 |
+
+反转前定向测试为 **165 / 0 / 0 / 0**，其中任务线管理栅格组 **13 / 0 / 0 / 0**。两次反转均执行 `./gradlew --offline test --rerun-tasks --console=plain --tests '*QuestLineManagementRasterTest'`。核对变异源码和 XML 后逐项恢复，用 `cmp` 和 SHA-256 核对恢复后的文件。 [QuestLineManagementRasterTest.java](../src/test/java/com/github/postyizhan/betterquesting/platform/fml/client/QuestLineManagementRasterTest.java)
+
+| 临时变异 | XML 四元组（tests / failures / errors / skipped） | 失败断言 |
+|---|---|---|
+| 名称确认只检查非空 | 13 / 1 / 0 / 0 | `wizardDisablesConfirmationBeyondTheNameLimit` 的确认底色从 `FF686868` 变为 `FF404040`。 |
+| 提交时将空图标替换为任务书 | 13 / 1 / 0 / 0 | `wizardSubmitsAnEmptyIconWithTheDescriptionAndRequestedPosition` 收到 `betterquesting:textures/items/quest_book.png`。 |
+
+恢复后执行 `./gradlew --offline test --rerun-tasks --console=plain`，453 份 XML 汇总 **4645 / 0 / 0 / 0**。
+
+图形客户端实机验收与指定异源审核待补。Claude 两次烟测返回 `403 Insufficient account balance`，Antigravity 的 Gemini 烟测返回 `403 PERMISSION_DENIED`。审核渠道只收到 OK 探针。
+
 ## 13. 阶段 10 可选兼容模块
 
 ### 13.1 任务书物品与命令方块探针

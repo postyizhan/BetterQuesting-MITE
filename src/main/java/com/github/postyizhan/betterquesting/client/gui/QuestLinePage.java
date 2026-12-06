@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.client.gui;
 
+import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineSource.Tab;
 import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog;
 import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot;
@@ -13,6 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 /** One interactive view of a quest graph and its selected quest. */
@@ -56,6 +58,15 @@ public final class QuestLinePage {
                          Optional<List<Tab>> chapterTabs, CanvasDrawTarget target, UnaryOperator<String> translate,
                          QuestClaimSession claims, Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance,
                          QuestEditAccess edits, Predicate<String> itemIds, Optional<Predicate<String>> commandAllowlist) {
+        this(layout, source, line, chapterTabs, target, translate, claims, itemAppearance, edits, itemIds,
+            commandAllowlist, List::of);
+    }
+
+    public QuestLinePage(QuestListPanelLayout layout, QuestLineSource source, QuestLineSource.Line line,
+                         Optional<List<Tab>> chapterTabs, CanvasDrawTarget target, UnaryOperator<String> translate,
+                         QuestClaimSession claims, Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance,
+                         QuestEditAccess edits, Predicate<String> itemIds, Optional<Predicate<String>> commandAllowlist,
+                         Supplier<List<ResourceKey>> lineIcons) {
         this.source = source;
         this.edits = edits;
         this.layout = layout;
@@ -79,7 +90,7 @@ public final class QuestLinePage {
         }).orElse(null);
         management = toolbarHeight == 0 ? null : new QuestLineManagement(
             new CanvasRect(content.x(), content.y() + tabHeight, content.width(), toolbarHeight),
-            dialogBounds, theme, target, translate, edits, this::catalogPublished);
+            dialogBounds, theme, target, translate, edits, this::catalogPublished, itemAppearance, lineIcons);
 
         QuestLineSource details = new QuestLineSource() {
             @Override
@@ -153,7 +164,7 @@ public final class QuestLinePage {
             switchDialog.press(x, y);
             return true;
         }
-        if (tabs != null && tabs.press(x, y)) return true;
+        if (tabs != null && (management == null || !management.pickingIcon()) && tabs.press(x, y)) return true;
         if (management != null && (management.press(x, y, line.id(), !treeEditing() && !detail.modal()) || managing())) {
             return true;
         }
@@ -249,7 +260,12 @@ public final class QuestLinePage {
             choices.scroll(x, y, delta);
             return true;
         }
-        if (switchDialog != null || (tabs != null && tabs.scroll(x, y, delta)) || managing()) return true;
+        if (switchDialog != null) return true;
+        if (management != null && management.pickingIcon()) {
+            management.scroll(x, y, delta);
+            return true;
+        }
+        if ((tabs != null && tabs.scroll(x, y, delta)) || managing()) return true;
         return treeEditing() ? editor.scroll(x, y, delta) : detail.scroll(x, y, delta);
     }
 
