@@ -33,6 +33,10 @@ public final class LoginBulkPayloadCodec {
     }
 
     public static byte[] encode(LoginBulkPayload payload) {
+        return encode(payload, true);
+    }
+
+    public static byte[] encode(LoginBulkPayload payload, boolean includeChapterIcons) {
         Objects.requireNonNull(payload, "payload");
         byte[] id;
         byte[] body;
@@ -41,7 +45,7 @@ public final class LoginBulkPayloadCodec {
             body = LoginQuestSnapshotCodec.encode(payload.quest());
         } else if (payload.chapter() != null) {
             id = CHAPTER_ID;
-            body = LoginChapterSnapshotCodec.encode(payload.chapter());
+            body = LoginChapterSnapshotCodec.encode(payload.chapter(), includeChapterIcons);
         } else if (payload.life() != null) {
             id = LIFE_ID;
             body = LoginLifeSnapshotCodec.encode(payload.life());

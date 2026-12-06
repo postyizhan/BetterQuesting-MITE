@@ -5,50 +5,82 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import com.github.postyizhan.betterquesting.api.enums.EnumLogic;
 import com.github.postyizhan.betterquesting.api.enums.EnumQuestVisibility;
+import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
+import com.github.postyizhan.betterquesting.client.gui.BQTheme;
 import com.github.postyizhan.betterquesting.client.gui.CanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.CanvasNineSliceCommand;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRenderAdapter;
+import com.github.postyizhan.betterquesting.client.gui.CanvasTextCommand;
+import com.github.postyizhan.betterquesting.client.gui.DatabaseQuestLineSource;
+import com.github.postyizhan.betterquesting.client.gui.ItemSlotRenderer;
+import com.github.postyizhan.betterquesting.client.gui.QuestClaimSession;
+import com.github.postyizhan.betterquesting.client.gui.QuestEditAccess;
 import com.github.postyizhan.betterquesting.client.gui.QuestListPanelLayout;
 import com.github.postyizhan.betterquesting.client.gui.ThemeRegistry;
 import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
+import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.questing.QuestLine;
+import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
+import javax.imageio.ImageIO;
 import net.minecraft.FallbackResourceManager;
 import net.minecraft.GuiScreen;
 import net.minecraft.MetadataSection;
 import net.minecraft.MetadataSerializer;
 import net.minecraft.ResourceLocation;
 import net.minecraft.ResourcePack;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class QuestListPanelRasterTest {
     private static final int WIDTH = 112;
     private static final int HEIGHT = 96;
     private static final LoginQuestSnapshot EMPTY = new LoginQuestSnapshot(List.of());
+    private static final String ASSETS = "assets/betterquesting/";
+    private static final ResourceKey DEFAULT_PANEL = new ResourceKey("betterquesting", "textures/gui/panel_default.png");
+    private static final ResourceKey FIXTURE_PANEL = new ResourceKey("betterquesting", "textures/gui/panel-test.png");
+    private static final ResourceKey BOOK_ICON = new ResourceKey("betterquesting", "textures/items/quest_book.png");
+    private static final ResourceKey CUSTOM_ICON = new ResourceKey("betterquesting", "textures/gui/chapter_test.png");
 
     @TempDir
     Path temp;
@@ -57,30 +89,34 @@ class QuestListPanelRasterTest {
     void defaultThemePaintsCornersHeaderAndContentAtExpectedPixels() throws Exception {
         SoftwareCanvasDrawTarget raster = render(null, EMPTY);
 
-        assertCorners(raster, 0xFF3C3C3C);
-        assertPixel(raster, 42, 13, 0xE0101010);
+        assertPixel(raster, 12, 12, 0xFF515151);
+        assertPixel(raster, 99, 12, 0xFF484848);
+        assertPixel(raster, 12, 83, 0xFF424242);
+        assertPixel(raster, 99, 83, 0xFF3B3B3B);
+        assertPixel(raster, 42, 13, 0xFF161616);
+        assertPixel(raster, 42, 48, 0xFF161616);
         assertPixel(raster, 11, 12, 0);
         assertPixel(raster, 100, 83, 0);
-        assertRun(raster, 42, 19, 16, 0xFF282828, 0xE0101010);
+        assertRun(raster, 42, 19, 16, 0xFF282828, 0xFF161616);
         assertPixel(raster, 25, 22, 0xFFFFFFFF); // Title ink.
 
         assertPixel(raster, 19, 41, 0xFF779AC5);
         assertPixel(raster, 45, 41, 0xFF404040);
-        assertPixel(raster, 72, 41, 0xFF686868);
+        assertPixel(raster, 72, 41, 0xFF404040);
         assertPixel(raster, 30, 41, 0xFFFFFFFF); // Last pixel of the six-code-point English tab label.
         assertPixel(raster, 31, 41, 0xFF779AC5);
-        assertPixel(raster, 39, 41, 0xE0101010);
-        assertPixel(raster, 66, 41, 0xE0101010);
-        assertPixel(raster, 19, 51, 0xE0101010);
+        assertPixel(raster, 39, 41, 0xFF161616);
+        assertPixel(raster, 66, 41, 0xFF161616);
+        assertPixel(raster, 19, 51, 0xFF161616);
 
         assertPixel(raster, 19, 57, 0xFF1A1A1A);
         assertPixel(raster, 92, 76, 0xFF1A1A1A);
-        assertPixel(raster, 18, 57, 0xE0101010);
-        assertPixel(raster, 19, 56, 0xE0101010);
-        assertPixel(raster, 93, 76, 0xE0101010);
-        assertPixel(raster, 92, 77, 0xE0101010);
+        assertPixel(raster, 18, 57, 0xFF161616);
+        assertPixel(raster, 19, 56, 0xFF161616);
+        assertPixel(raster, 93, 76, 0xFF161616);
+        assertPixel(raster, 92, 77, 0xFF161616);
         assertPixel(raster, 25, 63, 0xFF808080); // Empty-list ink inside the content viewport.
-        assertTrue(raster.attemptedTextures().isEmpty());
+        assertEquals(List.of(DEFAULT_PANEL), raster.attemptedTextures());
     }
 
     @Test
@@ -104,8 +140,7 @@ class QuestListPanelRasterTest {
         assertPixel(raster, 94, 77, 0xFF201A34);
         assertPixel(raster, 21, 61, 0xFF808080);
         assertNotEquals(render(null, EMPTY).pixel(42, 20), raster.pixel(42, 20));
-        assertEquals(List.of(new ResourceKey("betterquesting", "textures/gui/panel-test.png")),
-            raster.attemptedTextures());
+        assertEquals(List.of(FIXTURE_PANEL), raster.attemptedTextures());
     }
 
     @Test
@@ -118,10 +153,11 @@ class QuestListPanelRasterTest {
     }
 
     @Test
-    void missingThemeInTheZipUsesTheDefaultColors() throws Exception {
+    void missingThemeInTheZipUsesThePackagedDefault() throws Exception {
         SoftwareCanvasDrawTarget raster = render("unlisted", EMPTY);
 
-        assertCorners(raster, 0xFF3C3C3C);
+        assertPixel(raster, 12, 12, 0xFF515151);
+        assertEquals(List.of(DEFAULT_PANEL), raster.attemptedTextures());
         assertPixel(raster, 42, 19, 0xFF282828);
         assertPixel(raster, 42, 57, 0xFF1A1A1A);
     }
@@ -130,8 +166,8 @@ class QuestListPanelRasterTest {
     void smallPanelRetainsItsFrameWhenThereIsNoRoomForContent() throws Exception {
         SoftwareCanvasDrawTarget raster = render(null, EMPTY, 14, 14);
 
-        assertPixel(raster, 6, 6, 0xFF3C3C3C);
-        assertPixel(raster, 7, 7, 0xFF3C3C3C);
+        assertPixel(raster, 6, 6, 0xFF515151);
+        assertPixel(raster, 7, 7, 0xFF3B3B3B);
         assertPixel(raster, 5, 6, 0);
         assertPixel(raster, 8, 7, 0);
     }
@@ -145,7 +181,7 @@ class QuestListPanelRasterTest {
         SoftwareCanvasDrawTarget raster = render(null, new LoginQuestSnapshot(List.of(quest)));
 
         assertPixel(raster, 92, 63, 0xFFFFFFFF);
-        assertPixel(raster, 93, 63, 0xE0101010);
+        assertPixel(raster, 93, 63, 0xFF161616);
         assertPixel(raster, 33, 83, 0xFF3C3C3C);
     }
 
@@ -172,12 +208,164 @@ class QuestListPanelRasterTest {
             CanvasNineSliceCommand.destinationCuts(12, 88, 3));
         assertArrayEquals(new int[] {12, 14, 14, 15},
             CanvasNineSliceCommand.destinationCuts(12, 3, 3));
-        assertArrayEquals(new double[] {0.0, 0.1875, 0.8125, 1.0},
-            CanvasDrawGeometry.nineSliceTextureCuts(16, 3));
-        assertArrayEquals(new double[] {0.0, 0.375, 0.625, 1.0},
-            CanvasDrawGeometry.nineSliceTextureCuts(8, 3));
-        assertNull(CanvasDrawGeometry.nineSliceTextureCuts(6, 3));
-        assertNull(CanvasDrawGeometry.nineSliceTextureCuts(0, 3));
+        var slices = CanvasDrawGeometry.nineSlices(new CanvasRect(12, 12, 3, 3), 9, 9, 3, true);
+        assertEquals(List.of(new CanvasRect(0, 0, 2, 2), new CanvasRect(8, 0, 1, 2),
+            new CanvasRect(0, 8, 2, 1), new CanvasRect(8, 8, 1, 1)),
+            slices.stream().map(CanvasDrawGeometry.TextureSlice::source).toList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void realTextureKeepsCornersAndEdgesAndUsesTheConfiguredCenter(boolean tiled) throws Exception {
+        var image = new BufferedImage(9, 9, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 9; y++) {
+            for (int x = 0; x < 9; x++) image.setRGB(x, y, 0xFF0000A0 | (x << 16) | (y << 8));
+        }
+        try (ZipFile pack = new ZipFile(createThemePack(Map.of(FIXTURE_PANEL.getPath(), png(image))).toFile())) {
+            FallbackResourceManager resources = resources(pack);
+            var raster = new SoftwareCanvasDrawTarget(WIDTH, HEIGHT, resources);
+            BQTheme theme = registry(resources).resolve(tiled ? "tiled" : "fixture");
+            var panel = QuestListPanelLayout.of(new CanvasRect(4, 4, 18, 16), theme);
+            var command = assertInstanceOf(CanvasNineSliceCommand.class, panel.chrome().commands().get(1));
+            new CanvasRenderAdapter(raster).draw(CanvasModel.builder().add(command).build());
+
+            assertPixel(raster, 4, 4, 0xFF0000A0);
+            assertPixel(raster, 21, 4, 0xFF0800A0);
+            assertPixel(raster, 4, 19, 0xFF0008A0);
+            assertPixel(raster, 21, 19, 0xFF0808A0);
+            assertPixel(raster, 6, 6, 0xFF0202A0);
+            assertPixel(raster, 19, 6, 0xFF0602A0);
+            assertPixel(raster, 6, 17, 0xFF0206A0);
+            assertPixel(raster, 19, 17, 0xFF0606A0);
+            assertPixel(raster, 12, 6, 0xFF0402A0);
+            assertPixel(raster, 13, 18, 0xFF0407A0);
+            assertPixel(raster, 6, 12, 0xFF0204A0);
+            assertPixel(raster, 20, 11, 0xFF0704A0);
+            assertPixel(raster, 8, 8, tiled ? 0xFF0404A0 : 0xFF0303A0);
+            assertPixel(raster, 10, 10, tiled ? 0xFF0303A0 : 0xFF0304A0);
+            assertPixel(raster, 13, 12, tiled ? 0xFF0305A0 : 0xFF0404A0);
+            assertPixel(raster, 18, 16, tiled ? 0xFF0503A0 : 0xFF0505A0);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "corrupt", "undersized"})
+    void unavailablePanelTextureWarnsOnceAndKeepsTheSolidColors(String problem) throws Exception {
+        Map<String, byte[]> assets = switch (problem) {
+            case "corrupt" -> Map.of(FIXTURE_PANEL.getPath(), new byte[] {1, 2, 3});
+            case "undersized" -> Map.of(FIXTURE_PANEL.getPath(), png(new BufferedImage(6, 9, BufferedImage.TYPE_INT_ARGB)));
+            default -> Map.of();
+        };
+        var warnings = new ArrayList<String>();
+        var logger = (Logger) LogManager.getLogger(MitePanelTexture.class);
+        var appender = new AbstractAppender("panel warnings", null, null, true, Property.EMPTY_ARRAY) {
+            @Override
+            public void append(LogEvent event) {
+                if (event.getLevel() == Level.WARN) warnings.add(event.getMessage().getFormattedMessage());
+            }
+        };
+        appender.start();
+        logger.addAppender(appender);
+        try (ZipFile pack = new ZipFile(createThemePack(assets).toFile())) {
+            FallbackResourceManager resources = resources(pack);
+            var raster = new SoftwareCanvasDrawTarget(WIDTH, HEIGHT, resources);
+            BQTheme theme = registry(resources).resolve("fixture");
+            var panel = QuestListPanelLayout.of(new CanvasRect(12, 12, 88, 72), theme);
+            var renderer = new CanvasRenderAdapter(raster);
+            renderer.draw(panel.chrome());
+            renderer.draw(panel.chrome());
+            assertCorners(raster, 0xFF6350AE);
+            assertPixel(raster, 42, 15, 0xFF201A34);
+            assertEquals(List.of(FIXTURE_PANEL, FIXTURE_PANEL), raster.attemptedTextures());
+            assertEquals(1, warnings.size());
+            assertTrue(warnings.get(0).contains(FIXTURE_PANEL.toString()));
+
+            warnings.clear();
+            var managed = new MitePanelTexture(FIXTURE_PANEL, theme.borderWidth(), false);
+            managed.loadTexture(resources);
+            managed.loadTexture(resources);
+            assertEquals(0, managed.width());
+            assertEquals(1, warnings.size());
+        } finally {
+            logger.removeAppender(appender);
+            appender.stop();
+        }
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"bad format", "minecraft:absent", "minecraft:missing_sprite", "minecraft:broken", "betterquesting:custom"})
+    void chapterTabRendersTheItemIconOrFallsBackToTheQuestBook(String iconId) throws Exception {
+        var custom = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        custom.setRGB(0, 0, 0xFFBC7234);
+        try (ZipFile pack = new ZipFile(createThemePack(Map.of(CUSTOM_ICON.getPath(), png(custom))).toFile())) {
+            var raster = new SoftwareCanvasDrawTarget(432, 270, resources(pack));
+            var chapters = new QuestLineDatabase();
+            var chapter = chapters.createNew(new UUID(0, 1));
+            chapter.setProperty(NativeProps.NAME, "Chapter");
+            if (iconId != null) chapter.setProperty(QuestLine.ICON_ID, iconId);
+            var source = new DatabaseQuestLineSource(new QuestDatabase(), chapters, null);
+            var screen = MiteCanvasScreen.forQuestLine(new CanvasRect(12, 12, 400, 240), source, BQTheme.DEFAULT,
+                raster, UnaryOperator.identity(), ignored -> {}, null, spec -> switch (spec.itemId) {
+                    case "betterquesting:custom" -> new ItemSlotRenderer.Appearance("Custom", CUSTOM_ICON);
+                    case "minecraft:missing_sprite" -> new ItemSlotRenderer.Appearance("Unavailable", FIXTURE_PANEL);
+                    case "minecraft:broken" -> throw new IllegalStateException("sprite resolution failed");
+                    case "minecraft:absent" -> null;
+                    default -> fail("Invalid or omitted icon IDs must fall back before item lookup");
+                });
+            init(screen, 432, 270).drawScreen(0, 0, 0);
+
+            boolean hasCustomIcon = "betterquesting:custom".equals(iconId);
+            assertPixel(raster, 31, 64, hasCustomIcon ? 0xFFBC7234 : 0xFF161005);
+            List<ResourceKey> attempted = "minecraft:missing_sprite".equals(iconId) ? List.of(FIXTURE_PANEL, BOOK_ICON)
+                : List.of(hasCustomIcon ? CUSTOM_ICON : BOOK_ICON);
+            assertEquals(attempted, raster.attemptedItemIcons());
+            assertTrue(raster.textCommands().contains(new CanvasTextCommand(40, 59, "Chapter (0)", 0xFFFFFFFF)));
+            assertPixel(raster, 40, 59, 0xFFFFFFFF);
+        }
+    }
+
+    @Test
+    void bookmarksSwitchLocallyAndRenderTheChineseEmptyState() throws Exception {
+        try (ZipFile pack = new ZipFile(createThemePack(Map.of()).toFile())) {
+            var resources = resources(pack);
+            var raster = new SoftwareCanvasDrawTarget(WIDTH, HEIGHT, resources);
+            AtomicReference<GuiScreen> opened = new AtomicReference<>();
+            AtomicInteger listLoads = new AtomicInteger();
+            var claims = new QuestClaimSession(() -> 0, request -> fail("Unexpected claim query"),
+                request -> fail("Unexpected claim request"));
+            var edits = (QuestEditAccess) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {QuestEditAccess.class}, (proxy, method, args) -> fail("Unexpected edit call " + method.getName()));
+            var book = new QuestListScreenOpener.QuestBook(() -> QuestListScreenOpener.panelBounds(WIDTH, HEIGHT),
+                registry(resources), null, raster, language("zh_CN"),
+                () -> fail("Bookmarks should not load the quest line"), () -> {
+                    listLoads.incrementAndGet();
+                    return Optional.of(EMPTY);
+                }, claims, item -> fail("Bookmarks should not load an item"), edits, opened::set);
+            assertTrue(book.open(QuestListPanelLayout.QUESTS_TAB));
+            var quests = init(opened.get(), WIDTH, HEIGHT);
+
+            quests.mouseClicked(82, 46, 0);
+            quests.mouseMovedOrUp(82, 46, 0);
+            var bookmarks = init(opened.get(), WIDTH, HEIGHT);
+            assertNotSame(quests, bookmarks);
+            bookmarks.updateScreen();
+            bookmarks.drawScreen(0, 0, 0);
+            assertEquals(1, listLoads.get());
+            assertTrue(raster.textCommands().contains(new CanvasTextCommand(25, 63, "暂无书签", 0xFFFFFFFF)));
+            assertPixel(raster, 25, 63, 0xFFFFFFFF);
+            assertPixel(raster, 28, 63, 0xFFFFFFFF);
+            assertPixel(raster, 29, 63, 0xFF1A1A1A);
+            assertPixel(raster, 82, 46, 0xFF779AC5);
+
+            bookmarks.mouseClicked(82, 46, 0);
+            bookmarks.mouseMovedOrUp(82, 46, 0);
+            assertSame(bookmarks, opened.get());
+            bookmarks.mouseClicked(29, 46, 0);
+            bookmarks.mouseMovedOrUp(29, 46, 0);
+            assertNotSame(bookmarks, opened.get());
+            assertEquals(2, listLoads.get());
+        }
     }
 
     private SoftwareCanvasDrawTarget render(String id, LoginQuestSnapshot snapshot) throws Exception {
@@ -191,49 +379,83 @@ class QuestListPanelRasterTest {
 
     private SoftwareCanvasDrawTarget render(String id, LoginQuestSnapshot snapshot, int width, int height, String lang)
         throws Exception {
-        SoftwareCanvasDrawTarget raster = new SoftwareCanvasDrawTarget(width, height);
         AtomicReference<GuiScreen> opened = new AtomicReference<>();
+        try (ZipFile pack = new ZipFile(createThemePack(Map.of()).toFile())) {
+            FallbackResourceManager resources = resources(pack);
+            SoftwareCanvasDrawTarget raster = new SoftwareCanvasDrawTarget(width, height, resources);
+            assertTrue(new QuestListScreenOpener.QuestBook(
+                () -> QuestListScreenOpener.panelBounds(width, height), registry(resources), id, raster, language(lang),
+                Optional::empty, () -> Optional.of(snapshot), opened::set).open(QuestListPanelLayout.QUESTS_TAB));
+            init(opened.get(), width, height).drawScreen(0, 0, 0);
+            return raster;
+        }
+    }
+
+    private UnaryOperator<String> language(String lang) throws IOException {
         Properties translations = new Properties();
         try (var asset = getClass().getResourceAsStream("/assets/betterquesting/lang/" + lang + ".lang")) {
             assertNotNull(asset);
             translations.load(new InputStreamReader(asset, StandardCharsets.UTF_8));
         }
-        try (ZipFile pack = new ZipFile(createThemePack().toFile())) {
-            FallbackResourceManager resources = new FallbackResourceManager(new MetadataSerializer());
-            resources.addResourcePack(new HeadlessZipPack(pack));
-            ThemeRegistry registry = new ThemeRegistry(key -> MiteCanvasResources.open(resources, key));
-            assertTrue(new QuestListScreenOpener.QuestBook(
-                () -> QuestListScreenOpener.panelBounds(width, height), registry, id, raster, key -> {
-                    String label = translations.getProperty(key);
-                    assertNotNull(label, lang + " missing " + key);
-                    return label;
-                }, Optional::empty, () -> Optional.of(snapshot), opened::set).open(QuestListPanelLayout.QUESTS_TAB));
-        }
-        MiteCanvasScreen screen = assertInstanceOf(MiteCanvasScreen.class, opened.get());
+        return key -> {
+            String label = translations.getProperty(key);
+            assertNotNull(label, lang + " missing " + key);
+            return label;
+        };
+    }
+
+    private static MiteCanvasScreen init(GuiScreen opened, int width, int height) throws Exception {
+        MiteCanvasScreen screen = assertInstanceOf(MiteCanvasScreen.class, opened);
         screen.width = width;
         screen.height = height;
         var buttonList = GuiScreen.class.getDeclaredField("buttonList");
         buttonList.setAccessible(true);
         buttonList.set(screen, new ArrayList<>());
         screen.initGui();
-        screen.drawScreen(0, 0, 0);
-        return raster;
+        return screen;
     }
 
-    private Path createThemePack() throws IOException {
+    private static FallbackResourceManager resources(ZipFile pack) {
+        FallbackResourceManager manager = new FallbackResourceManager(new MetadataSerializer());
+        manager.addResourcePack(new HeadlessZipPack(pack));
+        return manager;
+    }
+
+    private static ThemeRegistry registry(FallbackResourceManager manager) {
+        return new ThemeRegistry(key -> MiteCanvasResources.open(manager, key));
+    }
+
+    private Path createThemePack(Map<String, byte[]> extras) throws IOException {
         Path zip = temp.resolve("themes.zip");
         try (ZipOutputStream entries = new ZipOutputStream(Files.newOutputStream(zip))) {
-            for (String id : List.of("default", "fixture")) {
-                String path = "assets/betterquesting/themes/" + id + ".json";
-                entries.putNextEntry(new ZipEntry(path));
-                try (var asset = getClass().getResourceAsStream("/" + path)) {
-                    assertNotNull(asset, path);
-                    asset.transferTo(entries);
-                }
-                entries.closeEntry();
+            for (String path : List.of("themes/default.json", "themes/fixture.json", DEFAULT_PANEL.getPath(), BOOK_ICON.getPath())) {
+                addEntry(entries, path, asset(path));
             }
+            String fixture = new String(asset("themes/fixture.json"), StandardCharsets.UTF_8);
+            addEntry(entries, "themes/tiled.json", fixture.replace("{", "{\n  \"tileNineSliceCenter\": true,")
+                .getBytes(StandardCharsets.UTF_8));
+            for (var extra : extras.entrySet()) addEntry(entries, extra.getKey(), extra.getValue());
         }
         return zip;
+    }
+
+    private byte[] asset(String path) throws IOException {
+        try (var input = getClass().getResourceAsStream("/" + ASSETS + path)) {
+            assertNotNull(input, path);
+            return input.readAllBytes();
+        }
+    }
+
+    private static void addEntry(ZipOutputStream entries, String path, byte[] bytes) throws IOException {
+        entries.putNextEntry(new ZipEntry(ASSETS + path));
+        entries.write(bytes);
+        entries.closeEntry();
+    }
+
+    private static byte[] png(BufferedImage image) throws IOException {
+        var bytes = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(image, "png", bytes));
+        return bytes.toByteArray();
     }
 
     /** MITE's FileResourcePack initializes a client logger before serving any ZIP entries. */

@@ -61,6 +61,10 @@ public interface CanvasDrawTarget {
      * Returns false without painting when the texture is unavailable, so the renderer can paint
      * the command's fallback border. Active clip scopes also apply to this primitive.
      */
+    default boolean drawNineSlice(CanvasRect rect, ResourceKey texture, int border, boolean tileCenter) {
+        return drawNineSlice(rect, texture, border);
+    }
+
     default boolean drawNineSlice(CanvasRect rect, ResourceKey texture, int border) {
         return false;
     }

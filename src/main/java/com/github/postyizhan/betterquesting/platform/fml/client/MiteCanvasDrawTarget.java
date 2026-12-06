@@ -2,7 +2,6 @@ package com.github.postyizhan.betterquesting.platform.fml.client;
 
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.client.gui.CanvasDrawTarget;
-import com.github.postyizhan.betterquesting.client.gui.CanvasNineSliceCommand;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import java.nio.IntBuffer;
 import java.util.HashSet;
@@ -85,23 +84,27 @@ public final class MiteCanvasDrawTarget implements CanvasDrawTarget {
 
     @Override
     public boolean drawNineSlice(CanvasRect rect, ResourceKey texture, int border) {
-        if (texture == null || failedTextureLoads.contains(texture)) {
-            return false;
-        }
+        return drawNineSlice(rect, texture, border, false);
+    }
+
+    @Override
+    public boolean drawNineSlice(CanvasRect rect, ResourceKey texture, int border, boolean tileCenter) {
+        if (texture == null || rect.width() == 0 || rect.height() == 0) return false;
         TextureManager textures = requireClient().getTextureManager();
-        ResourceLocation location = MiteCanvasResources.location(texture);
+        ResourceLocation location = MitePanelTexture.location(texture, border, tileCenter);
         GL11.glPushAttrib(TEXTURE_STATE);
         try {
-            if (!bindTexture(textures, location, texture)) {
-                return false;
+            MitePanelTexture panel;
+            if (textures.getTexture(location) instanceof MitePanelTexture existing) {
+                panel = existing;
+            } else {
+                panel = new MitePanelTexture(texture, border, tileCenter);
+                textures.loadTexture(location, panel);
             }
-            double[] u = CanvasDrawGeometry.nineSliceTextureCuts(textureSize(GL11.GL_TEXTURE_WIDTH), border);
-            double[] v = CanvasDrawGeometry.nineSliceTextureCuts(textureSize(GL11.GL_TEXTURE_HEIGHT), border);
-            if (u == null || v == null) {
-                return false;
-            }
+            if (panel.width() == 0) return false;
+            textures.bindTexture(location);
             enableTextureBlend();
-            drawSlices(rect, border, u, v);
+            drawSlices(rect, border, tileCenter, panel);
             return true;
         } finally {
             GL11.glPopAttrib();
@@ -132,8 +135,7 @@ public final class MiteCanvasDrawTarget implements CanvasDrawTarget {
             enableTextureBlend();
             Tessellator tessellator = Tessellator.instance;
             tessellator.startDrawingQuads();
-            addTexturedQuad(tessellator, rect.x(), rect.y(), rect.x() + rect.width(), rect.y() + rect.height(),
-                0, 0, 1, (double) width / height);
+            addTexturedQuad(tessellator, rect, 0, 0, 1, (double) width / height);
             tessellator.draw();
             return true;
         } finally {
@@ -172,29 +174,41 @@ public final class MiteCanvasDrawTarget implements CanvasDrawTarget {
         return GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, axis);
     }
 
-    private static void drawSlices(CanvasRect rect, int border, double[] u, double[] v) {
-        int[] x = CanvasNineSliceCommand.destinationCuts(rect.x(), rect.width(), border);
-        int[] y = CanvasNineSliceCommand.destinationCuts(rect.y(), rect.height(), border);
+    private static void drawSlices(CanvasRect rect, int border, boolean tileCenter, MitePanelTexture panel) {
+        double width = panel.width();
+        double height = panel.height();
+        var slices = CanvasDrawGeometry.nineSlices(rect, panel.width(), panel.height(), border, tileCenter);
+        CanvasDrawGeometry.TextureSlice center = null;
         Tessellator tessellator = Tessellator.instance;
         tessellator.startDrawingQuads();
-        for (int row = 0; row < y.length - 1; row++) {
-            for (int column = 0; column < x.length - 1; column++) {
-                int right = column + 1;
-                int bottom = row + 1;
-                if (x[column] == x[right] || y[row] == y[bottom]) {
-                    continue;
-                }
-                addTexturedQuad(tessellator, x[column], y[row], x[right], y[bottom],
-                    u[column], v[row], u[right], v[bottom]);
+        for (var slice : slices) {
+            if (slice.tiled()) {
+                center = slice;
+            } else {
+                CanvasRect dest = slice.destination();
+                CanvasRect src = slice.source();
+                addTexturedQuad(tessellator, dest, src.x() / width, src.y() / height,
+                    (src.x() + src.width()) / width, (src.y() + src.height()) / height);
             }
         }
         tessellator.draw();
+        if (center != null) {
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, panel.centerId());
+            CanvasRect dest = center.destination();
+            CanvasRect src = center.source();
+            tessellator.startDrawingQuads();
+            addTexturedQuad(tessellator, dest, 0, 0, (double) dest.width() / src.width(), (double) dest.height() / src.height());
+            tessellator.draw();
+        }
     }
 
     private static void addTexturedQuad(
-        Tessellator tessellator, int left, int top, int right, int bottom,
-        double minU, double minV, double maxU, double maxV
+        Tessellator tessellator, CanvasRect rect, double minU, double minV, double maxU, double maxV
     ) {
+        int left = rect.x();
+        int top = rect.y();
+        int right = left + rect.width();
+        int bottom = top + rect.height();
         tessellator.addVertexWithUV(left, bottom, 0, minU, maxV);
         tessellator.addVertexWithUV(right, bottom, 0, maxU, maxV);
         tessellator.addVertexWithUV(right, top, 0, maxU, minV);

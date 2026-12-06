@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+阶段 5 主题贴图、章节图标与书签空态从干净副本 `0990175` 的 **4454 / 0 / 0 / 0** 增至 **4472 / 0 / 0 / 0**。离线全量重跑汇总 449 份 JUnit XML，资源路径、像素和三次变异见 §12.163。
+
 阶段 10 命令方块进度从 `59964c8` 的 **4443 / 0 / 0 / 0** 增至 **4454 / 0 / 0 / 0**。运行 `./gradlew --offline clean test --rerun-tasks --console=plain` 后汇总 449 份 JUnit XML。语法、三次变异和 Mac 专服红石取证见 §13.2。
 
 阶段 7 硬核生命接线从干净副本的 **4430 / 0 / 0 / 0** 增至 **4443 / 0 / 0 / 0**。执行 `./gradlew --offline clean test --rerun-tasks --console=plain` 后汇总 448 份 JUnit XML，接线与三次变异见 §12.161。
@@ -4088,7 +4090,7 @@ Linux aarch64 / Java 17 隔离专服通过原版放置和 `onPlayerRightClickChe
 
 打开任务书时，`QuestListScreenOpener.openQuestList()` 读取 `default`，需要指定主题的调用方传入 `openQuestList(themeId)`。`ThemeRegistry` 通过客户端当前资源管理器读取 `assets/betterquesting/themes/<id>.json`。主题 ID 接受小写字母、数字、下划线和连字符。颜色用 `#AARRGGBB`，布局尺寸用缩放后的 GUI 单位。可选的 `nineSliceTexture` 接受 `域:路径.png`，省略域时使用 `betterquesting`。主题缺失或损坏时发一行 WARN 并读取资源中的 `default`，该资源也不可用时使用 `BQTheme.DEFAULT`。
 
-`QuestListPanelLayout` 复用居中面板的外部尺寸，按边框和内边距排出固定标题、三个装饰性页签和列表视口。列表使用原有滚动投影，绘制裁剪取列表视口与当前屏幕的交集。面板放不下列表时仍绘制外框。`CanvasNineSliceCommand` 在 MITE 目标通过 `TextureManager` 绑定纹理并用 `Tessellator` 绘制九块。纹理的每个轴须比两倍边框宽度多至少一像素。无可用贴图时用不重叠的四段纯色边框填充。**贴图待补**。
+`QuestListPanelLayout` 复用居中面板的外部尺寸，按边框和内边距排出固定标题、三个装饰性页签和列表视口。列表使用原有滚动投影，绘制裁剪取列表视口与当前屏幕的交集。面板放不下列表时仍绘制外框。`CanvasNineSliceCommand` 在 MITE 目标通过 `TextureManager` 绑定纹理并用 `Tessellator` 绘制九块。纹理的每个轴须比两倍边框宽度多至少一像素。无可用贴图时用不重叠的四段纯色边框填充。贴图实装见 §12.163。
 
 平台接线用 Loom 重映射中间 jar 的 `javap -p -s -c` 核对了 `Minecraft.getResourceManager`、`ResourceManager.getResource`、`Resource.getInputStream`、`ResourceLocation(String,String,boolean)`、`TextureManager.loadTexture/bindTexture` 和 `Tessellator.addVertexWithUV`。资源定位显式传 `verify=false`，由资源管理器处理读取失败。Gson 2.2.2 的 `JsonReader` 流式 API 也已核对。
 
@@ -4575,6 +4577,37 @@ Linux aarch64、Java 17 上用隔离专服执行真实服务端玩家的致死�
 两条无头 TCP 连接完成 FishModLoader 登录并检查原生死亡界面标志。零命连接的命令被拦截，重生倒计时信号仍有回包。另一位管理员读取 0 命并恢复到 2 命，原旁观连接随即可以执行管理命令，读取确认更新到 3 命。取证专服通过控制台停止。
 
 图形客户端和内置服的实机验收待补。指定异源审核待补。Claude 两次烟测返回 `403 Insufficient account balance`，Antigravity 返回 `403 PERMISSION_DENIED`，已配置的 Gemini Carbon 与 Hydrogen Sonar 返回 `404 model_not_found`。各渠道只接收了 OK 探针。
+
+### 12.163 阶段 5 主题贴图、章节图标和书签空态
+
+默认主题从当前资源包解码 `assets/betterquesting/textures/gui/panel_default.png`。主题 JSON 的 `nineSliceTexture` 指定路径，`tileNineSliceCenter` 为 `true` 时平铺中心，省略或为 `false` 时拉伸。四角逐纹素映射，窄面板从外缘保留可用纹素，四边只沿边长伸缩。`MitePanelTexture` 由 `TextureManager` 管理，平铺模式上传独立的中心区域并以 `GL_REPEAT` 绘制。Loom 命名 intermediate jar 的 `javap` 核实了 `AbstractTexture.getGlTextureId`、`TextureManager.loadTexture/getTexture/bindTexture/onResourceManagerReload` 和 `TextureUtil.uploadTextureImageAllocate`。声明的图片缺失、损坏或尺寸不足时沿用纯色背景和边框，同一贴图配置连续失败期间只记一次 WARN，资源包重载会重试。没有声明贴图的主题直接使用纯色。
+
+章节页签读取已有的 `betterquesting:line_icon_id` 物品标识，绘制图标、名称和节点数。内置服读取任务线库，远程会话通过可选能力 `CHAPTER_ICONS` 在登录章节和 `LINE_READY` 目录刷新时携带图标。旧端按原格式收发并使用默认图标，启用图标后如果登录快照触及原有字节上限，也会发送纯章节数据。缺失、无效、无法解析或纹理不可用的图标回退到随包的 `quest_book.png`。
+
+`QuestBook` 路由书签页签到本地空态页面。`betterquesting.gui.bookmarks.empty` 在中文显示“暂无书签”，英文显示“No bookmarks yet.”。切换、绘制及更新该页时不读取任务数据或发送编辑、领奖请求。
+
+无头栅格通过注入 ZIP 资源包的 `FallbackResourceManager` 打开真实 PNG，复用生产解码和切片几何。下表色值为 ARGB。
+
+| 场景 | 坐标与色值 |
+|---|---|
+| 默认面板四角及中心区域 | `(12,12)=FF515151`、`(99,12)=FF484848`、`(12,83)=FF424242`、`(99,83)=FF3B3B3B`、`(42,48)=FF161616` |
+| 9×9 测试 PNG 的外侧角像素 | `(4,4)=FF0000A0`、`(21,4)=FF0800A0`、`(4,19)=FF0008A0`、`(21,19)=FF0808A0` |
+| 9×9 测试 PNG 的内侧角像素 | `(6,6)=FF0202A0`、`(19,6)=FF0602A0`、`(6,17)=FF0206A0`、`(19,17)=FF0606A0` |
+| 测试 PNG 的四边 | `(12,6)=FF0402A0`、`(13,18)=FF0407A0`、`(6,12)=FF0204A0`、`(20,11)=FF0704A0` |
+| 测试 PNG 的中心 | 拉伸 `(8,8)=FF0303A0`、`(10,10)=FF0304A0`、`(13,12)=FF0404A0`、`(18,16)=FF0505A0`。平铺同坐标依次为 `FF0404A0`、`FF0303A0`、`FF0305A0`、`FF0503A0` |
+| 声明的贴图不可用 | 四角 `FF6350AE`，`(42,15)=FF201A34`。缺失、损坏、尺寸不足各验证 1 条 WARN |
+| 章节图标和名称计数 | `(31,64)` 默认书图标 `FF161005`，指定的测试图标 `FFBC7234`。`(40,59)` 的 `Chapter (0)` 文字为 `FFFFFFFF` |
+| 书签空态和选中态 | `(25,63)`、`(28,63)` 为 `FFFFFFFF`，`(29,63)=FF1A1A1A`。`(82,46)=FF779AC5` |
+
+| 临时变异 | JUnit XML 四元组（tests / failures / errors / skipped） | 失败证据 |
+|---|---|---|
+| 将整张 PNG 拉伸为一个矩形 | 2 / 2 / 0 / 0 | `realTextureKeepsCornersAndEdgesAndUsesTheConfiguredCenter` 的两种模式都在 `(6,6)` 期望 `FF0202A0`，实际 `FF0101A0` |
+| 图标标识为空时抛异常 | 7 / 3 / 0 / 0 | `chapterTabRendersTheItemIconOrFallsBackToTheQuestBook` 的缺字段、空值和非法格式用例收到 `IllegalStateException` |
+| 点击书签仍停留当前页 | 1 / 1 / 0 / 0 | `bookmarksSwitchLocallyAndRenderTheChineseEmptyState` 的屏幕实例断言失败 |
+
+三项变异均在核对源码和 XML 后恢复。执行 `./gradlew --offline clean test --rerun-tasks --console=plain`，449 份 JUnit XML 汇总 **4472 / 0 / 0 / 0**，其中无头面板栅格 21 项。
+
+图形客户端的 GL 绘制和 GUI 缩放验收待补，书签的数据接入留给后续切片。Claude 两次烟测返回 `403 Insufficient account balance`，Antigravity 返回 `403 PERMISSION_DENIED`，网关两条 Gemini 路由返回 `404 model_not_found`。这些渠道只收到 OK 探针。GLM 补审输出截断且报告为空，Qwen 补审未返回 HTTP 响应。指定的 Claude/Gemini 审核待补。
 
 ## 13. 阶段 10 可选兼容模块
 

@@ -4,7 +4,9 @@ import com.github.postyizhan.betterquesting.api.enums.EnumQuestVisibility;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuestLine;
 import com.github.postyizhan.betterquesting.api.questing.IQuestLineEntry;
+import com.github.postyizhan.betterquesting.questing.QuestLine;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
+import com.github.postyizhan.betterquesting.questing.edit.EditFieldLimits;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -76,7 +78,8 @@ public record LoginChapterSnapshot(List<LoginChapterSnapshot.Chapter> chapters) 
                 line.getProperty(NativeProps.VISIBILITY, EnumQuestVisibility.NORMAL),
                 line.getProperty(NativeProps.BG_IMAGE, ""),
                 line.getProperty(NativeProps.BG_SIZE, 256),
-                nodes));
+                nodes,
+                line.getProperty(QuestLine.ICON_ID)));
         }
         return new LoginChapterSnapshot(captured);
     }
@@ -96,14 +99,21 @@ public record LoginChapterSnapshot(List<LoginChapterSnapshot.Chapter> chapters) 
         EnumQuestVisibility visibility,
         String backgroundImage,
         int backgroundSize,
-        List<Node> nodes
+        List<Node> nodes,
+        String iconId
     ) {
+        public Chapter(UUID chapterId, String name, String description, EnumQuestVisibility visibility,
+                       String backgroundImage, int backgroundSize, List<Node> nodes) {
+            this(chapterId, name, description, visibility, backgroundImage, backgroundSize, nodes, "");
+        }
+
         public Chapter {
             Objects.requireNonNull(chapterId, "chapterId");
             validateText(name, MAX_NAME_UTF16, "name");
             validateText(description, MAX_DESCRIPTION_UTF16, "description");
             Objects.requireNonNull(visibility, "visibility");
             validateText(backgroundImage, MAX_BACKGROUND_UTF16, "backgroundImage");
+            iconId = EditFieldLimits.lineIconOrEmpty(iconId);
             Objects.requireNonNull(nodes, "nodes");
             if (nodes.size() > MAX_NODES_PER_CHAPTER) {
                 throw new IllegalArgumentException("chapter node count exceeds the login bound");

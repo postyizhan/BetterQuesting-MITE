@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.network.sync;
 import com.github.postyizhan.betterquesting.api.enums.EnumQuestVisibility;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.network.BoundedNbtWireCodec;
+import com.github.postyizhan.betterquesting.network.NbtBounds;
 import com.github.postyizhan.betterquesting.network.NbtLimits;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
@@ -15,7 +16,7 @@ import net.minecraft.NBTBase;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
 
-/** Exact-schema bounded NBT codec for the server-authored login chapter snapshot. */
+/** Bounded NBT codec for the login chapter snapshot, with an optional negotiated icon ID. */
 public final class LoginChapterSnapshotCodec {
     private static final String CHAPTERS = "chapters";
     private static final String CHAPTER_ID = "chapterId";
@@ -24,6 +25,7 @@ public final class LoginChapterSnapshotCodec {
     private static final String VISIBILITY = "visibility";
     private static final String BACKGROUND_IMAGE = "backgroundImage";
     private static final String BACKGROUND_SIZE = "backgroundSize";
+    private static final String ICON_ID = "iconId";
     private static final String NODES = "nodes";
     private static final String QUEST_ID = "questId";
     private static final int TAG_STRING = 8;
@@ -35,8 +37,8 @@ public final class LoginChapterSnapshotCodec {
     public static final int MAX_ENCODED_BYTES = 8_388_544;
     private static final NbtLimits LIMITS = new NbtLimits(
         6,
-        425_986,
-        7,
+        425_986 + LoginChapterSnapshot.MAX_CHAPTERS,
+        8,
         65_536,
         LoginChapterSnapshot.MAX_DESCRIPTION_UTF16,
         0,
@@ -47,11 +49,16 @@ public final class LoginChapterSnapshotCodec {
     }
 
     public static byte[] encode(LoginChapterSnapshot snapshot) {
+        return encode(snapshot, true);
+    }
+
+    static byte[] encode(LoginChapterSnapshot snapshot, boolean includeIcons) {
         if (snapshot == null) {
             throw new NullPointerException("snapshot");
         }
         NBTTagCompound root = new NBTTagCompound();
         NBTTagList chapterList = emptyOrTypedList();
+        boolean hasIcons = false;
         for (LoginChapterSnapshot.Chapter chapter : snapshot.chapters()) {
             NBTTagCompound serialized = new NBTTagCompound();
             serialized.setString(CHAPTER_ID, chapter.chapterId().toString());
@@ -60,6 +67,10 @@ public final class LoginChapterSnapshotCodec {
             serialized.setString(VISIBILITY, chapter.visibility().name());
             serialized.setString(BACKGROUND_IMAGE, chapter.backgroundImage());
             serialized.setInteger(BACKGROUND_SIZE, chapter.backgroundSize());
+            if (includeIcons && !chapter.iconId().isEmpty()) {
+                serialized.setString(ICON_ID, chapter.iconId());
+                hasIcons = true;
+            }
             NBTTagList nodes = emptyOrTypedList();
             for (LoginChapterSnapshot.Node node : chapter.nodes()) {
                 NBTTagCompound serializedNode = new NBTTagCompound();
@@ -74,7 +85,16 @@ public final class LoginChapterSnapshotCodec {
             chapterList.appendTag(serialized);
         }
         root.setTag(CHAPTERS, chapterList);
-        byte[] encoded = BoundedNbtWireCodec.encode(root, LIMITS);
+        byte[] encoded;
+        try {
+            encoded = BoundedNbtWireCodec.encode(root, LIMITS);
+        } catch (IllegalArgumentException rejected) {
+            if (!hasIcons || NbtBounds.validate(root, LIMITS).rejectionReason() != NbtBounds.RejectionReason.MAX_SERIALIZED_BYTES) {
+                throw rejected;
+            }
+            // Keep chapter data available when the optional icons would exceed the transfer budget.
+            return encode(snapshot, false);
+        }
         if (encoded.length < MIN_ENCODED_BYTES || encoded.length > MAX_ENCODED_BYTES) {
             throw new IllegalArgumentException("login chapter snapshot has an invalid wire size");
         }
@@ -110,8 +130,9 @@ public final class LoginChapterSnapshotCodec {
             int totalNodes = 0;
             for (int chapterIndex = 0; chapterIndex < chapterList.tagCount(); chapterIndex++) {
                 NBTBase tag = chapterList.tagAt(chapterIndex);
-                if (!(tag instanceof NBTTagCompound chapter)
-                    || !hasExactFields(chapter, 7,
+                if (!(tag instanceof NBTTagCompound chapter)) return Optional.empty();
+                boolean hasIcon = chapter.getTag(ICON_ID) != null;
+                if (!hasExactFields(chapter, hasIcon ? 8 : 7,
                         CHAPTER_ID, NAME, DESCRIPTION, VISIBILITY,
                         BACKGROUND_IMAGE, BACKGROUND_SIZE, NODES)
                     || NbtCompat.getTagId(chapter, CHAPTER_ID) != TAG_STRING
@@ -120,6 +141,7 @@ public final class LoginChapterSnapshotCodec {
                     || NbtCompat.getTagId(chapter, VISIBILITY) != TAG_STRING
                     || NbtCompat.getTagId(chapter, BACKGROUND_IMAGE) != TAG_STRING
                     || NbtCompat.getTagId(chapter, BACKGROUND_SIZE) != TAG_INT
+                    || (hasIcon && NbtCompat.getTagId(chapter, ICON_ID) != TAG_STRING)
                     || NbtCompat.getTagId(chapter, NODES) != TAG_LIST) {
                     return Optional.empty();
                 }
@@ -176,7 +198,8 @@ public final class LoginChapterSnapshotCodec {
                     visibility,
                     chapter.getString(BACKGROUND_IMAGE),
                     chapter.getInteger(BACKGROUND_SIZE),
-                    nodes));
+                    nodes,
+                    hasIcon ? chapter.getString(ICON_ID) : ""));
             }
             return Optional.of(new LoginChapterSnapshot(chapters));
         } catch (RuntimeException invalid) {

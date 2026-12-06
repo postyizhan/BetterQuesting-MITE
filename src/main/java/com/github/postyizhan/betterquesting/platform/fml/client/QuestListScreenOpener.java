@@ -219,16 +219,17 @@ public final class QuestListScreenOpener {
                 return false;
             }
             BQTheme theme = themes.resolve(themeId);
-            boolean showLine = QuestListPanelLayout.QUEST_LINES_TAB.equals(tab);
-            String otherTab = showLine ? QuestListPanelLayout.QUESTS_TAB : QuestListPanelLayout.QUEST_LINES_TAB;
+            String selected = QuestListPanelLayout.QUEST_LINES_TAB.equals(tab) || QuestListPanelLayout.BOOKMARKS_TAB.equals(tab)
+                ? tab : QuestListPanelLayout.QUESTS_TAB;
             Consumer<String> action = id -> {
-                if (otherTab.equals(id)) {
-                    open(otherTab);
-                }
+                if (!selected.equals(id)) open(id);
             };
-            MiteCanvasScreen screen = showLine
-                ? MiteCanvasScreen.forQuestLine(panelBounds, line, theme, target, translate, action, claims, itemAppearance, edits)
-                : listScreen(panelBounds, theme, action);
+            MiteCanvasScreen screen = switch (selected) {
+                case QuestListPanelLayout.QUEST_LINES_TAB ->
+                    MiteCanvasScreen.forQuestLine(panelBounds, line, theme, target, translate, action, claims, itemAppearance, edits);
+                case QuestListPanelLayout.BOOKMARKS_TAB -> MiteCanvasScreen.forBookmarks(panelBounds, theme, target, translate, action);
+                default -> listScreen(panelBounds, theme, action);
+            };
             sink.open(screen);
             return true;
         }

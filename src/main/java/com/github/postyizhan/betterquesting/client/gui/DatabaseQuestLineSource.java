@@ -71,7 +71,8 @@ public final class DatabaseQuestLineSource implements QuestLineSource {
         synchronized (chapters) {
             return Optional.of(chapters.copyForDefinitionEdit().getOrderedEntries().stream()
                 .filter(entry -> entry.getValue() != null)
-                .map(entry -> new Tab(entry.getKey(), entry.getValue().getProperty(NativeProps.NAME), entry.getValue().size()))
+                .map(entry -> new Tab(entry.getKey(), entry.getValue().getProperty(NativeProps.NAME),
+                    entry.getValue().size(), entry.getValue().getProperty(QuestLine.ICON_ID)))
                 .toList());
         }
     }

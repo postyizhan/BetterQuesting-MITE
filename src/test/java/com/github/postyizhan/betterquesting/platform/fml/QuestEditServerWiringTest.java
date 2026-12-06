@@ -499,6 +499,7 @@ class QuestEditServerWiringTest {
         var line = world.lines().createNew(LINE);
         line.setProperty(NativeProps.NAME, "Original chapter");
         line.setProperty(NativeProps.DESC, "Keep this lore");
+        line.setProperty(QuestLine.ICON_ID, "minecraft:book");
         line.createNew(A);
         LoginChapterSnapshot login = LoginChapterSnapshot.capture(world.lines());
         register(world.database(), true, TOKEN);
@@ -509,6 +510,10 @@ class QuestEditServerWiringTest {
         Result refreshed = roundTripReply("refresh-lines", results.get(1));
         assertEquals(Status.LINE_READY, refreshed.status());
         assertEquals(1, refreshed.lines().revision());
+        assertEquals("minecraft:book", refreshed.lines().chapters().get(0).iconId());
+        Result legacy = roundTripReply("refresh-lines", results.get(1), false);
+        assertEquals("", legacy.lines().chapters().get(0).iconId());
+        assertEquals(List.of(A), legacy.lines().chapters().get(0).members());
         var connected = new SnapshotQuestLineSource(() -> Optional.of(LoginQuestSnapshot.capture(world.quests())),
             () -> Optional.of(login), () -> Set.of(A), id -> Optional.empty(),
             () -> Optional.of(refreshed.lines()), Optional::empty);
@@ -522,6 +527,7 @@ class QuestEditServerWiringTest {
         assertEquals(Set.of(A), connected.load(LINE).orElseThrow().requirements().keySet());
         assertEquals(connected.load(LINE), reconnected.load(LINE));
         assertEquals(connected.tabs(), reconnected.tabs());
+        assertEquals("minecraft:book", reconnected.tabs().orElseThrow().get(0).iconId());
         assertEquals("Keep this lore", reloaded.lines().get(LINE).getProperty(NativeProps.DESC));
     }
 
@@ -619,13 +625,17 @@ class QuestEditServerWiringTest {
     }
 
     private static Result roundTripReply(String operationId, Result result) {
+        return roundTripReply(operationId, result, true);
+    }
+
+    private static Result roundTripReply(String operationId, Result result, boolean includeIcons) {
         var assembler = QuestEditReply.newAssembler();
         var received = new AtomicReference<QuestEditReply>();
         PacketSupplier previousClient = PacketReader.clientReaders.get(CHANNEL);
         try {
             QuestEditReply.registerClient((ignored, fragment) -> assembler.accept(fragment, 1L).payload()
                 .flatMap(QuestEditReply::decode).ifPresent(received::set));
-            for (Packet packet : new QuestEditReply(TOKEN, operationId, result).packets()) {
+            for (Packet packet : new QuestEditReply(TOKEN, operationId, result).packets(includeIcons)) {
                 PacketReader.clientReaders.get(CHANNEL).readPacket(PacketByteBuf.in(
                     new DataInputStream(new ByteArrayInputStream(serialize(packet))))).apply(null);
             }

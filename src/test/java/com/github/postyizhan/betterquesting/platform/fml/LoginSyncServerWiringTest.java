@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.postyizhan.betterquesting.api.enums.EnumQuestVisibility;
 import com.github.postyizhan.betterquesting.api.storage.ILifeDatabase;
 import com.github.postyizhan.betterquesting.network.fragment.FragmentAssemblyLimits;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragmentCodec;
@@ -40,6 +41,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import moddedmite.rustedironcore.network.Packet;
 import net.minecraft.NBTTagCompound;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class LoginSyncServerWiringTest {
     private static final UUID TOKEN =
@@ -54,9 +57,10 @@ class LoginSyncServerWiringTest {
         long legacyFeatures = LoginSyncProtocol.QUEST_EDIT_GUI | LoginSyncProtocol.QUEST_TREE_EDIT;
         assertEquals(4L, LoginSyncProtocol.QUEST_LINE_EDIT);
         long editorFeatures = legacyFeatures | LoginSyncProtocol.QUEST_LINE_EDIT;
-        assertEquals(editorFeatures, LoginSyncProtocol.CAPABILITIES.supportedFeatureBits());
+        long currentFeatures = editorFeatures | LoginSyncProtocol.CHAPTER_ICONS;
+        assertEquals(currentFeatures, LoginSyncProtocol.CAPABILITIES.supportedFeatureBits());
         assertEquals(0L, LoginSyncProtocol.CAPABILITIES.requiredFeatureBits());
-        assertEquals(editorFeatures, LoginSyncProtocol.LIMITS.knownFeatureBits());
+        assertEquals(currentFeatures, LoginSyncProtocol.LIMITS.knownFeatureBits());
         assertEquals(0L, LoginSyncProtocol.LIMITS.reservedFeatureBits());
 
         var current = new HandshakeSession(LoginSyncProtocol.CAPABILITIES, LoginSyncProtocol.LIMITS);
@@ -78,6 +82,38 @@ class LoginSyncServerWiringTest {
             LoginSyncProtocol.LOGIN_FRAME_HEADER_BYTES
                 + LoginSyncProtocol.FRAGMENT_WIRE_HEADER_BYTES
                 + LoginSyncProtocol.FRAGMENT_LIMITS.maxFragmentBytes());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void chapterIconsAreSentOnlyWhenNegotiated(boolean supportsIcons) {
+        LoginSyncConnectionOwner owner = owner(LoginSyncSession.Role.SERVER);
+        List<LoginSyncFrame> sent = new ArrayList<>();
+        var withIcon = new LoginChapterSnapshot.Chapter(PLAYER_ID, "Chapter", "", EnumQuestVisibility.NORMAL,
+            "", 256, List.of(), "minecraft:book");
+        var legacy = new LoginChapterSnapshot.Chapter(PLAYER_ID, "Chapter", "", EnumQuestVisibility.NORMAL,
+            "", 256, List.of());
+        var wiring = new LoginSyncServerWiring(owner,
+            (recipient, packet) -> sent.add(LoginSyncTransportPackets.extract(packet).orElseThrow()),
+            (server, handler, recipient) -> snapshot("chapters"), (server, handler, recipient) -> List.of(),
+            (server, handler, recipient) -> Optional.of(LoginBulkPayload.chapter(new LoginChapterSnapshot(List.of(withIcon)))),
+            (server, handler, recipient) -> Optional.empty(), null, LoginSyncProtocol.FRAGMENT_LIMITS);
+        long features = LoginSyncProtocol.CAPABILITIES.supportedFeatureBits();
+        if (!supportsIcons) features &= ~LoginSyncProtocol.CHAPTER_ICONS;
+        var capabilities = new HandshakeCapabilities(LoginSyncProtocol.PROTOCOL_VERSION, LoginSyncProtocol.DATA_FORMAT_VERSION,
+            features, 0L);
+        Object server = new Object();
+        Object handler = new Object();
+        wiring.bind(server, handler);
+        wiring.receive(server, handler, new Object(), LoginSyncFrame.clientHello(new HandshakeHello(TOKEN, capabilities)));
+
+        assertEquals(3, sent.size());
+        var chapter = decodeSingleFragment(sent.get(2)).chapter();
+        assertEquals(List.of(supportsIcons ? withIcon : legacy), chapter.chapters());
+        if (!supportsIcons) {
+            byte[] body = LoginSyncProtocol.FRAGMENT_CODEC.decode(sent.get(2).bulkFragment().orElseThrow()).orElseThrow().bytes();
+            assertArrayEquals(LoginBulkPayloadCodec.encode(LoginBulkPayload.chapter(new LoginChapterSnapshot(List.of(legacy)))), body);
+        }
     }
 
     @Test

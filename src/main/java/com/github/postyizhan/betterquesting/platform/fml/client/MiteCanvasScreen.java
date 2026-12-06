@@ -269,6 +269,14 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         return forNotice(panel, tab, QUEST_LINE_ERROR, target, translate, action);
     }
 
+    static MiteCanvasScreen forBookmarks(CanvasRect panelBounds, BQTheme theme, CanvasDrawTarget target,
+        UnaryOperator<String> translate, Consumer<String> action) {
+        QuestListPanelLayout panel = QuestListPanelLayout.of(panelBounds, theme,
+            translate.apply("betterquesting.gui.tab.bookmarks"));
+        return forNotice(panel, QuestListPanelLayout.BOOKMARKS_TAB, "betterquesting.gui.bookmarks.empty",
+            target, translate, action);
+    }
+
     private static MiteCanvasScreen forNotice(
         QuestListPanelLayout panel, String tab, String messageKey, CanvasDrawTarget target,
         UnaryOperator<String> translate, Consumer<String> action
