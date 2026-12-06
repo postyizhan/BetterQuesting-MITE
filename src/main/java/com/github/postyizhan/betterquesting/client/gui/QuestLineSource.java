@@ -23,13 +23,25 @@ public interface QuestLineSource {
         return integratedHost ? database : snapshot;
     }
 
-    record Line(String name, Map<UUID, List<UUID>> requirements, Set<UUID> completed) {
+    record Line(String name, Map<UUID, List<UUID>> requirements, Set<UUID> completed, UUID id, List<UUID> order) {
         public Line {
             Objects.requireNonNull(name, "name");
             requirements = requirements.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey, entry -> List.copyOf(entry.getValue())));
             var ids = requirements.keySet();
             completed = completed.stream().filter(ids::contains).collect(Collectors.toUnmodifiableSet());
+            order = List.copyOf(order);
+            if (order.size() != ids.size() || !Set.copyOf(order).equals(ids)) {
+                throw new IllegalArgumentException("Invalid quest line order");
+            }
+        }
+
+        public Line(String name, Map<UUID, List<UUID>> requirements, Set<UUID> completed, UUID id) {
+            this(name, requirements, completed, id, requirements.keySet().stream().sorted().toList());
+        }
+
+        public Line(String name, Map<UUID, List<UUID>> requirements, Set<UUID> completed) {
+            this(name, requirements, completed, null);
         }
     }
 }

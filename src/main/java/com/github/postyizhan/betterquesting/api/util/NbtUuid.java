@@ -15,7 +15,8 @@ public final class NbtUuid {
 
     public enum UuidValueType {
         QUEST("questID"),
-        QUEST_LINE("questLineID");
+        QUEST_LINE("questLineID"),
+        QUEST_TEMPLATE("questTemplateID");
 
         private final String idFieldName;
         private final String highIdFieldName;

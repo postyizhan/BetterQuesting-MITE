@@ -1,9 +1,13 @@
 package com.github.postyizhan.betterquesting.network.quest;
 
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
+import com.github.postyizhan.betterquesting.api.questing.IQuest.RequirementType;
+import com.github.postyizhan.betterquesting.api.util.NbtUuid.UuidValueType;
 import net.minecraft.NBTTagCompound;
+import net.minecraft.NBTTagList;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -79,6 +83,9 @@ public final class QuestEditPayload {
         boolean usesIds = action == Action.DELETE || action == Action.COMPLETE || action == Action.SORT;
         this.entries = List.copyOf(
                 usesEntries ? Objects.requireNonNull(entries, "entries") : List.<Entry>of());
+        if (action != Action.CREATE && this.entries.stream().anyMatch(entry -> entry.templateId() != null)) {
+            throw new IllegalArgumentException("Only CREATE can use a quest template");
+        }
         this.questIds = List.copyOf(
                 usesIds ? Objects.requireNonNull(questIds, "questIds") : List.<UUID>of());
         this.complete = action == Action.COMPLETE && complete;
@@ -91,6 +98,27 @@ public final class QuestEditPayload {
 
     /** Creates a text-only property patch. A null field keeps the stored value. */
     public static QuestEditPayload editText(UUID quest, String title, String description) {
+        return new QuestEditPayload(Action.EDIT, List.of(new Entry(quest, textConfig(title, description))), List.of(), false);
+    }
+
+    public static Entry newQuest(UUID quest, String title) {
+        return new Entry(quest, textConfig(title, ""));
+    }
+
+    /** Replaces the prerequisite list while retaining the types of existing links. */
+    public static Entry prerequisites(UUID quest, Map<UUID, RequirementType> parents) {
+        NBTTagCompound config = new NBTTagCompound();
+        NBTTagList requirements = new NBTTagList();
+        parents.forEach((id, type) -> {
+            NBTTagCompound tag = UuidValueType.QUEST.writeId(id);
+            tag.setByte("type", type.id());
+            requirements.appendTag(tag);
+        });
+        config.setTag("preRequisites", requirements);
+        return new Entry(quest, config);
+    }
+
+    private static NBTTagCompound textConfig(String title, String description) {
         NBTTagCompound config = new NBTTagCompound();
         NBTTagCompound properties = new NBTTagCompound();
         NBTTagCompound values = new NBTTagCompound();
@@ -98,7 +126,7 @@ public final class QuestEditPayload {
         if (description != null) values.setTag(NativeProps.DESC.getKey().getPath(), NativeProps.DESC.writeValue(description));
         properties.setTag(NativeProps.NAME.getKey().getDomain(), values);
         config.setTag("properties", properties);
-        return new QuestEditPayload(Action.EDIT, List.of(new Entry(quest, config)), List.of(), false);
+        return config;
     }
 
     /**
@@ -182,14 +210,29 @@ public final class QuestEditPayload {
     public static final class Entry {
         private final UUID questId;
         private final NBTTagCompound config;
+        private final UUID templateId;
 
         /**
          * @param questId the quest id, may be null
          * @param config  the quest config, may be null (copied when non-null)
          */
         public Entry(UUID questId, NBTTagCompound config) {
+            this(questId, config, null);
+        }
+
+        private Entry(UUID questId, NBTTagCompound config, UUID templateId) {
             this.questId = questId;
             this.config = config == null ? null : (NBTTagCompound) config.copy();
+            this.templateId = templateId;
+        }
+
+        /** The server takes the definition from this existing quest at the requested revision. */
+        public static Entry copy(UUID questId, UUID templateId) {
+            return new Entry(Objects.requireNonNull(questId), null, Objects.requireNonNull(templateId));
+        }
+
+        public UUID templateId() {
+            return templateId;
         }
 
         /**

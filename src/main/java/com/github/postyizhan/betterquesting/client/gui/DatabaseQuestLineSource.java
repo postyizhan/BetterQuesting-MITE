@@ -4,6 +4,7 @@ import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuest;
 import com.github.postyizhan.betterquesting.api.questing.IQuestLine;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.questing.QuestLine;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -35,26 +36,32 @@ public final class DatabaseQuestLineSource implements QuestLineSource {
     @Override
     public Optional<Line> load() {
         synchronized (quests) {
-            if (quests.isEmpty()) {
-                return Optional.empty();
-            }
             synchronized (chapters) {
+                Line empty = null;
                 // Ordering can fill in missing indices. Keep those changes off the live database.
                 for (var entry : chapters.copyForDefinitionEdit().getOrderedEntries()) {
                     IQuestLine chapter = entry.getValue();
                     if (chapter != null) {
-                        Optional<Line> line = capture(chapter.getProperty(NativeProps.NAME), chapter.keySet());
-                        if (line.isPresent()) {
-                            return line;
+                        Line line = capture(chapter.getProperty(NativeProps.NAME), entry.getKey(), chapter.keySet());
+                        if (!line.requirements().isEmpty()) {
+                            if (chapter instanceof QuestLine concrete && line.order().stream().anyMatch(concrete::hasExplicitOrder)) {
+                                return Optional.of(new Line(line.name(), line.requirements(), line.completed(), line.id(),
+                                    concrete.orderedEntries().map(Map.Entry::getKey)
+                                        .filter(line.requirements()::containsKey).toList()));
+                            }
+                            return Optional.of(line);
                         }
+                        if (empty == null) empty = line;
                     }
                 }
-                return capture(ALL_QUESTS_TITLE, quests.keySet());
+                if (empty != null && quests.isEmpty()) return Optional.of(empty);
+                Line all = capture(ALL_QUESTS_TITLE, null, quests.keySet());
+                return all.requirements().isEmpty() ? Optional.empty() : Optional.of(all);
             }
         }
     }
 
-    private Optional<Line> capture(String name, Set<UUID> members) {
+    private Line capture(String name, UUID lineId, Set<UUID> members) {
         Map<UUID, List<UUID>> graph = new HashMap<>();
         Set<UUID> completed = new HashSet<>();
         for (UUID id : members) {
@@ -66,6 +73,6 @@ public final class DatabaseQuestLineSource implements QuestLineSource {
                 }
             }
         }
-        return graph.isEmpty() ? Optional.empty() : Optional.of(new Line(name, graph, completed));
+        return new Line(name, graph, completed, lineId);
     }
 }

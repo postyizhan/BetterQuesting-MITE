@@ -38,6 +38,10 @@ public record QuestDetail(String title, String description, List<UUID> prerequis
         return new QuestDetail(title, description, prerequisites, objectives, rewards, objectiveEntries, rewardEntries);
     }
 
+    QuestDetail withPrerequisites(List<UUID> ids) {
+        return new QuestDetail(title, description, ids, objectives, rewards, objectiveEntries, rewardEntries);
+    }
+
     public record Reward(String name, List<ItemSlotView.Stack> items, int choiceSlot, List<Integer> optionIndices) {
         public Reward {
             items = List.copyOf(items);

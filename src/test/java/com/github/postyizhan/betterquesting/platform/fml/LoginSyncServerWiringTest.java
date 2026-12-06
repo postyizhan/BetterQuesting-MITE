@@ -46,12 +46,13 @@ class LoginSyncServerWiringTest {
         UUID.fromString("00000000-0000-0000-0000-000000000042");
 
     @Test
-    void protocolVersionOneClaimsNoFeatures() {
+    void protocolVersionOneAdvertisesBothEditorsAsOptional() {
         assertEquals(1, LoginSyncProtocol.CAPABILITIES.protocolVersion());
         assertEquals(5, LoginSyncProtocol.CAPABILITIES.dataFormatVersion());
-        assertEquals(LoginSyncProtocol.QUEST_EDIT_GUI, LoginSyncProtocol.CAPABILITIES.supportedFeatureBits());
+        long editorFeatures = LoginSyncProtocol.QUEST_EDIT_GUI | LoginSyncProtocol.QUEST_TREE_EDIT;
+        assertEquals(editorFeatures, LoginSyncProtocol.CAPABILITIES.supportedFeatureBits());
         assertEquals(0L, LoginSyncProtocol.CAPABILITIES.requiredFeatureBits());
-        assertEquals(LoginSyncProtocol.QUEST_EDIT_GUI, LoginSyncProtocol.LIMITS.knownFeatureBits());
+        assertEquals(editorFeatures, LoginSyncProtocol.LIMITS.knownFeatureBits());
         assertEquals(0L, LoginSyncProtocol.LIMITS.reservedFeatureBits());
         assertEquals(32766, LoginSyncProtocol.MAX_BULK_FRAME_BYTES);
         assertEquals(32710, LoginSyncProtocol.MAX_FRAGMENT_BYTES);

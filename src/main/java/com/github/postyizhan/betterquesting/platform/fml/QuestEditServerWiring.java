@@ -91,9 +91,14 @@ final class QuestEditServerWiring {
         if (QuestEditRequest.INSPECT_OPERATION_TYPE.equals(request.operationType())) {
             return new Response(null, inspect(request, editor, loggedIn, database));
         }
+        if (QuestEditRequest.TREE_INSPECT_OPERATION_TYPE.equals(request.operationType())) {
+            return new Response(null, inspectTree(request, editor, loggedIn, database));
+        }
         long now = clock.getAsLong();
         String player = session == null ? "<unbound>" : session.playerIdentity().normalizedUsername();
-        boolean gui = QuestEditRequest.GUI_OPERATION_TYPE.equals(request.operationType());
+        boolean fields = QuestEditRequest.GUI_OPERATION_TYPE.equals(request.operationType());
+        boolean tree = QuestEditRequest.TREE_EDIT_OPERATION_TYPE.equals(request.operationType());
+        boolean gui = fields || tree;
         if (!editor) return reject(gui, Status.DENIED, player, now, OP_REQUIRED, null);
         if (!loggedIn) {
             return reject(gui, Status.FAILED, player, now, "Quest editing requires your current logged-in connection.", null);
@@ -103,8 +108,11 @@ final class QuestEditServerWiring {
         if (decoded.isEmpty()) return reject(gui, Status.FAILED, player, now, "Malformed quest edit request.", null);
 
         QuestEditRequest edit = decoded.get();
-        if (gui && (edit.edit().action() != Action.EDIT || edit.edit().entries().size() != 1)) {
+        if (fields && (edit.edit().action() != Action.EDIT || edit.edit().entries().size() != 1)) {
             return reject(true, Status.FAILED, player, now, "The quest edit GUI requires a single quest edit.", null);
+        }
+        if (tree && edit.edit().action() == Action.CREATE && edit.edit().entries().stream().anyMatch(entry -> entry.questId() == null)) {
+            return reject(true, Status.FAILED, player, now, "The quest tree requires explicit IDs for new quests.", null);
         }
         Applied applied;
         try {
@@ -126,14 +134,16 @@ final class QuestEditServerWiring {
             if (stale) {
                 message += " The current revision is " + database.editRevision() + ".";
             }
-            return reject(gui, stale ? Status.STALE : Status.FAILED, player, now, message, null);
+            Response response = reject(gui, stale ? Status.STALE : Status.FAILED, player, now, message, null);
+            return tree ? new Response(null, Result.treeRejected(rejected.reason())) : response;
         } catch (Exception failure) {
             return reject(gui, Status.FAILED, player, now, "The quest edit could not be saved.", failure);
         }
 
         String chat = "Quest edit saved at revision " + applied.revision() + "."
             + (applied.createdId() == null ? "" : " Created quest " + applied.createdId() + ".");
-        return gui ? new Response(null, snapshot(database, applied.editedId(), Status.SAVED, Status.REFRESH_FAILED))
+        if (tree) return new Response(null, Result.treeSaved(applied.revision()));
+        return fields ? new Response(null, snapshot(database, applied.editedId(), Status.SAVED, Status.REFRESH_FAILED))
             : new Response(chat, null);
     }
 
@@ -153,6 +163,23 @@ final class QuestEditServerWiring {
         } catch (RuntimeException failure) {
             BetterQuestingMod.LOGGER.warn("Could not read the quest definition {} for the editor", id, failure);
             return new Result(unavailable);
+        }
+    }
+
+    private static Result inspectTree(MutationRequest request, boolean editor, boolean loggedIn,
+        QuestDatabaseLifecycle database) {
+        if (!editor || !loggedIn || database == null) return new Result(Status.DENIED);
+        byte[] payload = request.payload();
+        if (payload.length != 0 && payload.length != 2 * Long.BYTES) return new Result(Status.FAILED);
+        ByteBuffer id = ByteBuffer.wrap(payload);
+        UUID lineId = payload.length == 0 ? null : new UUID(id.getLong(), id.getLong());
+        try {
+            return Result.treeReady(database.editTreeSnapshot(lineId));
+        } catch (Rejected rejected) {
+            return Result.treeRejected(rejected.reason());
+        } catch (RuntimeException failure) {
+            BetterQuestingMod.LOGGER.warn("Could not read the quest tree for the editor", failure);
+            return new Result(Status.FAILED);
         }
     }
 

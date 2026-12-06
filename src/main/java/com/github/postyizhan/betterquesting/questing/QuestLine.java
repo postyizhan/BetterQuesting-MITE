@@ -76,6 +76,10 @@ public class QuestLine extends UuidDatabase<IQuestLineEntry> implements IQuestLi
         }
     }
 
+    public boolean hasExplicitOrder(UUID questId) {
+        return questOrder.containsKey(questId);
+    }
+
     @Override
     public Stream<Map.Entry<UUID, IQuestLineEntry>> orderedEntries() {
         var entries = super.orderedEntries();

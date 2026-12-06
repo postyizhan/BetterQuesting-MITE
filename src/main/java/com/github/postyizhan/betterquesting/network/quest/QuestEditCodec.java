@@ -94,6 +94,8 @@ public final class QuestEditCodec {
     private static final String ID_LOW_FIELD = "questIDLow";
     private static final String LINE_ID_HIGH_FIELD = "questLineIDHigh";
     private static final String LINE_ID_LOW_FIELD = "questLineIDLow";
+    private static final String TEMPLATE_ID_HIGH_FIELD = "questTemplateIDHigh";
+    private static final String TEMPLATE_ID_LOW_FIELD = "questTemplateIDLow";
 
     private QuestEditCodec() {
         // static utility
@@ -214,7 +216,7 @@ public final class QuestEditCodec {
         switch (action) {
             case EDIT:
             case CREATE: {
-                Optional<List<Entry>> entries = readEntries(payload);
+                Optional<List<Entry>> entries = readEntries(payload, action);
                 return entries.map(list -> new QuestEditPayload(action, list, List.of(), false, targetLine));
             }
             case DELETE:
@@ -251,6 +253,7 @@ public final class QuestEditCodec {
             if (config != null) {
                 entryTag.setTag(TAG_QUEST_CONFIG, config);
             }
+            NbtUuid.UuidValueType.QUEST_TEMPLATE.tryWriteId(entry.templateId(), entryTag);
             list.appendTag(entryTag);
         }
         return list;
@@ -261,7 +264,7 @@ public final class QuestEditCodec {
      * is not a list, contains a non-compound element, carries a non-compound
      * config, or carries a truncated id (only one of the two id fields).
      */
-    private static Optional<List<Entry>> readEntries(NBTTagCompound payload) {
+    private static Optional<List<Entry>> readEntries(NBTTagCompound payload, Action action) {
         if (NbtCompat.getTagId(payload, TAG_QUEST_LIST) != TAG_LIST) {
             return Optional.empty();
         }
@@ -296,7 +299,15 @@ public final class QuestEditCodec {
             NBTTagCompound config = configTagId == TAG_COMPOUND
                     ? (NBTTagCompound) entry.getTag(TAG_QUEST_CONFIG)
                     : null;
-            result.add(new Entry(questId, config));
+            if (entry.hasKey(TEMPLATE_ID_HIGH_FIELD) || entry.hasKey(TEMPLATE_ID_LOW_FIELD)) {
+                UUID template = NbtUuid.UuidValueType.QUEST_TEMPLATE.tryReadLongId(entry).orElse(null);
+                if (action != Action.CREATE || questId == null || config != null || template == null) {
+                    return Optional.empty();
+                }
+                result.add(Entry.copy(questId, template));
+            } else {
+                result.add(new Entry(questId, config));
+            }
         }
         return Optional.of(result);
     }

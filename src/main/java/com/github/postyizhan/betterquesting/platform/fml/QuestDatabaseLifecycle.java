@@ -2,11 +2,14 @@ package com.github.postyizhan.betterquesting.platform.fml;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
+import com.github.postyizhan.betterquesting.api.questing.IQuest.RequirementType;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Snapshot;
+import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.questing.QuestLine;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Rejected;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
@@ -15,7 +18,9 @@ import com.github.postyizhan.betterquesting.storage.QuestDatabasePersistence.Edi
 import com.github.postyizhan.betterquesting.storage.migration.MigrationReport;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -27,6 +32,7 @@ public final class QuestDatabaseLifecycle {
     private static final int MAX_EDITORS_BYTES = 16 * 1024;
     private final WorldStorage storage;
     private final QuestDatabase quests;
+    private final QuestLineDatabase questLines;
     private final QuestDatabasePersistence persistence;
     private final String build;
     private boolean retryOnWorldSave;
@@ -41,6 +47,7 @@ public final class QuestDatabaseLifecycle {
     ) {
         this.storage = Objects.requireNonNull(storage, "storage");
         this.quests = Objects.requireNonNull(quests, "quests");
+        this.questLines = Objects.requireNonNull(questLines, "questLines");
         this.persistence = new QuestDatabasePersistence(
             quests,
             questLines,
@@ -102,6 +109,30 @@ public final class QuestDatabaseLifecycle {
         var quest = id == null || !availableForEdit ? null : quests.get(id);
         return quest == null ? null : new Snapshot(editRevision(), quest.getProperty(NativeProps.NAME),
             quest.getProperty(NativeProps.DESC));
+    }
+
+    /** Captures the order and dependencies on the same server tick as the revision. */
+    QuestTreeSnapshot editTreeSnapshot(UUID lineId) throws Rejected {
+        if (!availableForEdit) throw new Rejected(Reason.DATABASE_UNAVAILABLE);
+        long revision = editRevision();
+        synchronized (quests) {
+            synchronized (questLines) {
+                var line = lineId == null ? null : questLines.get(lineId);
+                if (lineId != null && line == null) throw new Rejected(Reason.UNKNOWN_LINE);
+                Map<UUID, QuestTreeSnapshot.Node> graph = new HashMap<>();
+                quests.forEach((id, quest) -> {
+                    if (quest == null) return;
+                    Map<UUID, RequirementType> parents = new HashMap<>();
+                    for (UUID parent : quest.getRequirements()) parents.put(parent, quest.getRequirementType(parent));
+                    graph.put(id, new QuestTreeSnapshot.Node(quest.getProperty(NativeProps.NAME), parents));
+                });
+                var order = line == null ? graph.keySet().stream().sorted().toList()
+                    : line.orderedEntries().map(Map.Entry::getKey).filter(graph::containsKey).toList();
+                int ranked = line instanceof QuestLine concrete
+                    ? (int) order.stream().filter(concrete::hasExplicitOrder).count() : 0;
+                return new QuestTreeSnapshot(revision, lineId, order, ranked, graph);
+            }
+        }
     }
 
     public void onWorldSave() throws IOException {

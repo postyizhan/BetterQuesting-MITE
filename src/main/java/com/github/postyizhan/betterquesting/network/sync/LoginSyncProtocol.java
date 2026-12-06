@@ -10,6 +10,8 @@ public final class LoginSyncProtocol {
     public static final int PROTOCOL_VERSION = 1;
     public static final int DATA_FORMAT_VERSION = 5;
     public static final long QUEST_EDIT_GUI = 1L;
+    public static final long QUEST_TREE_EDIT = 1L << 1;
+    private static final long OPTIONAL_FEATURES = QUEST_EDIT_GUI | QUEST_TREE_EDIT;
     public static final int LOGIN_FRAME_HEADER_BYTES = Integer.BYTES + 3
         + Long.BYTES * 2 + Integer.BYTES;
     public static final int FRAGMENT_WIRE_HEADER_BYTES = QuestingFragmentCodec.HEADER_BYTES;
@@ -26,9 +28,9 @@ public final class LoginSyncProtocol {
     public static final HandshakeCapabilities CAPABILITIES = new HandshakeCapabilities(
         PROTOCOL_VERSION,
         DATA_FORMAT_VERSION,
-        QUEST_EDIT_GUI,
+        OPTIONAL_FEATURES,
         0L);
-    public static final HandshakeLimits LIMITS = new HandshakeLimits(63, QUEST_EDIT_GUI, 0L);
+    public static final HandshakeLimits LIMITS = new HandshakeLimits(63, OPTIONAL_FEATURES, 0L);
     public static final FragmentAssemblyLimits FRAGMENT_LIMITS = new FragmentAssemblyLimits(
         MAX_FRAGMENT_BYTES,
         MAX_TRANSFER_BYTES,

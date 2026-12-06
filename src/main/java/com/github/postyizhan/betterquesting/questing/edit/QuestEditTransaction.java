@@ -82,7 +82,14 @@ public final class QuestEditTransaction {
             QuestInstance edited;
             if (create) {
                 if (quests.containsKey(id) || quests.isQuestRetired(id)) throw new Rejected(Reason.DUPLICATE_QUEST);
+                IQuest template = entry.templateId() == null ? null : quests.get(entry.templateId());
+                if (entry.templateId() != null && template == null) throw new Rejected(Reason.UNKNOWN_QUEST);
                 edited = (QuestInstance) quests.createNew(id);
+                if (template != null) {
+                    NBTTagCompound definition = (NBTTagCompound) template.writeToNBT(new NBTTagCompound()).copy();
+                    definition.removeTag("preRequisites");
+                    edited.readFromNBT(definition);
+                }
                 createdIds.add(id);
                 if (line != null && !line.containsKey(id)) line.createNew(id);
             } else {

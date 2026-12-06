@@ -8,6 +8,8 @@ import com.github.postyizhan.betterquesting.network.fragment.FragmentAssemblyLim
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragmentCodec;
 import com.github.postyizhan.betterquesting.network.operation.MutationProtocol;
+import com.github.postyizhan.betterquesting.network.sync.LoginSyncProtocol;
+import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -31,11 +33,11 @@ import net.minecraft.ResourceLocation;
 public record QuestEditReply(UUID connectionToken, String operationId, Result result) {
     private static final int MAGIC = 0x42514501; // BQE, version 1. Distinct from C2S mutation frames.
     private static final int MAX_TEXT_BYTES = 0xffff; // The modified UTF limit used by saved NBT strings.
-    private static final int MAX_REPLY_BYTES = 2 * MAX_TEXT_BYTES + 128;
+    private static final int MAX_REPLY_BYTES = LoginSyncProtocol.MAX_TRANSFER_BYTES;
     private static final int MAX_FRAGMENT_BYTES = PacketLimits.MAX_ENVELOPE_BYTES - QuestingFragmentCodec.HEADER_BYTES;
     private static final FragmentAssemblyLimits LIMITS = new FragmentAssemblyLimits(
         MAX_FRAGMENT_BYTES, MAX_REPLY_BYTES, (MAX_REPLY_BYTES + MAX_FRAGMENT_BYTES - 1) / MAX_FRAGMENT_BYTES,
-        2, 4L * MAX_REPLY_BYTES + 1024, 64, Duration.ofSeconds(10).toNanos());
+        2, 2L * MAX_REPLY_BYTES + 1024, 64, Duration.ofSeconds(10).toNanos());
     private static final QuestingFragmentCodec FRAGMENTS = new QuestingFragmentCodec(LIMITS);
     private static final BoundedFragmenter FRAGMENTER = new BoundedFragmenter(LIMITS);
     private static final AtomicLong TRANSFERS = new AtomicLong(1L);
@@ -49,7 +51,7 @@ public record QuestEditReply(UUID connectionToken, String operationId, Result re
 
     /** Ordinals are part of the reply format. */
     public enum Status {
-        ALLOWED, DENIED, READY, SAVED, STALE, FAILED, REFRESH_FAILED
+        ALLOWED, DENIED, READY, SAVED, STALE, FAILED, REFRESH_FAILED, TREE_READY, TREE_SAVED, TREE_REJECTED
     }
 
     /** The raw strings and the database revision are captured together on the server tick thread. */
@@ -61,16 +63,37 @@ public record QuestEditReply(UUID connectionToken, String operationId, Result re
         }
     }
 
-    public record Result(Status status, Snapshot snapshot) {
+    public record Result(Status status, Snapshot snapshot, QuestTreeSnapshot tree, long revision, Reason reason) {
         public Result {
             Objects.requireNonNull(status, "status");
             if ((status == Status.READY || status == Status.SAVED) != (snapshot != null)) {
                 throw new IllegalArgumentException("Quest edit reply has an unexpected snapshot");
             }
+            if ((status == Status.TREE_READY) != (tree != null)
+                || (status == Status.TREE_SAVED) != (revision >= 0)
+                || (status == Status.TREE_REJECTED) != (reason != null)) {
+                throw new IllegalArgumentException("Quest tree reply has unexpected data");
+            }
+        }
+
+        public Result(Status status, Snapshot snapshot) {
+            this(status, snapshot, null, -1, null);
         }
 
         public Result(Status status) {
             this(status, null);
+        }
+
+        public static Result treeReady(QuestTreeSnapshot tree) {
+            return new Result(Status.TREE_READY, null, tree, -1, null);
+        }
+
+        public static Result treeSaved(long revision) {
+            return new Result(Status.TREE_SAVED, null, null, revision, null);
+        }
+
+        public static Result treeRejected(Reason reason) {
+            return new Result(Status.TREE_REJECTED, null, null, -1, reason);
         }
     }
 
@@ -118,10 +141,16 @@ public record QuestEditReply(UUID connectionToken, String operationId, Result re
                 out.writeUTF(snapshot.title());
                 out.writeUTF(snapshot.description());
             }
+            switch (value.status()) {
+                case TREE_READY -> value.tree().write(out, MAX_REPLY_BYTES);
+                case TREE_SAVED -> out.writeLong(value.revision());
+                case TREE_REJECTED -> out.writeUTF(value.reason().name());
+                default -> { }
+            }
         } catch (IOException oversizedText) {
             return null;
         }
-        return bytes.toByteArray();
+        return bytes.size() <= MAX_REPLY_BYTES ? bytes.toByteArray() : null;
     }
 
     public static Optional<QuestEditReply> decode(byte[] bytes) {
@@ -134,9 +163,14 @@ public record QuestEditReply(UUID connectionToken, String operationId, Result re
             Status[] statuses = Status.values();
             if (code >= statuses.length) return Optional.empty();
             Status status = statuses[code];
-            Snapshot snapshot = status == Status.READY || status == Status.SAVED
-                ? new Snapshot(input.readLong(), input.readUTF(), input.readUTF()) : null;
-            return input.read() == -1 ? Optional.of(new QuestEditReply(token, operation, new Result(status, snapshot)))
+            Result result = switch (status) {
+                case READY, SAVED -> new Result(status, new Snapshot(input.readLong(), input.readUTF(), input.readUTF()));
+                case TREE_READY -> Result.treeReady(QuestTreeSnapshot.read(input));
+                case TREE_SAVED -> Result.treeSaved(input.readLong());
+                case TREE_REJECTED -> Result.treeRejected(Reason.valueOf(input.readUTF()));
+                default -> new Result(status);
+            };
+            return input.read() == -1 ? Optional.of(new QuestEditReply(token, operation, result))
                 : Optional.empty();
         } catch (IOException | IllegalArgumentException invalid) {
             return Optional.empty();

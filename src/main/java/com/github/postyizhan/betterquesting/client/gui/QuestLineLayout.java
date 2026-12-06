@@ -17,7 +17,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import org.apache.logging.log4j.LogManager;
 
-/** Immutable quest graph arranged by dependency depth and then by UUID within each column. */
+/** Immutable quest graph arranged by dependency depth and line order within each column. */
 public final class QuestLineLayout {
     public static final double MIN_ZOOM = 0.5;
     public static final double MAX_ZOOM = 2.0;
@@ -32,10 +32,19 @@ public final class QuestLineLayout {
     }
 
     QuestLineLayout(Map<UUID, ? extends Collection<UUID>> graph, BQTheme theme, Consumer<String> warn) {
+        this(graph, theme, graph.keySet().stream().sorted().toList(), warn);
+    }
+
+    QuestLineLayout(Map<UUID, ? extends Collection<UUID>> graph, BQTheme theme, List<UUID> order) {
+        this(graph, theme, order, LogManager.getLogger(QuestLineLayout.class)::warn);
+    }
+
+    private QuestLineLayout(Map<UUID, ? extends Collection<UUID>> graph, BQTheme theme, List<UUID> order,
+                            Consumer<String> warn) {
         this.theme = Objects.requireNonNull(theme, "theme");
         requirements = new LinkedHashMap<>();
         Map<UUID, List<UUID>> dependents = new LinkedHashMap<>();
-        for (UUID id : graph.keySet().stream().sorted().toList()) {
+        for (UUID id : order) {
             requirements.put(id, graph.get(id).stream().filter(graph::containsKey).distinct().sorted().toList());
             dependents.put(id, new ArrayList<>());
         }
@@ -59,7 +68,7 @@ public final class QuestLineLayout {
     }
 
     /**
-     * Returns every node's unclipped screen rectangle in UUID order, including offscreen nodes.
+     * Returns every node's unclipped screen rectangle in line order, including offscreen nodes.
      * Screen position is viewport origin + signed pan in screen units + zoom times content position.
      */
     public Map<UUID, ScreenRect> project(CanvasRect viewport, double zoom, double panX, double panY) {

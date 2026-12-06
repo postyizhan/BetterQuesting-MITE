@@ -242,17 +242,18 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
     ) {
         Optional<QuestLineSource.Line> data;
         try {
-            data = source.load().filter(line -> !line.requirements().isEmpty());
+            data = source.load();
         } catch (RuntimeException failure) {
             QuestListPanelLayout panel = QuestListPanelLayout.of(panelBounds, theme, translate.apply(QUEST_LINE_TITLE));
             return forLoadError(panel, QuestListPanelLayout.QUEST_LINES_TAB, target, translate, action, failure);
         }
         QuestListPanelLayout panel = QuestListPanelLayout.of(panelBounds, theme,
             translate.apply(data.map(QuestLineSource.Line::name).orElse(QUEST_LINE_TITLE)));
-        if (data.isEmpty()) {
+        if (edits == null && data.filter(line -> !line.requirements().isEmpty()).isEmpty()) {
             return forNotice(panel, QuestListPanelLayout.QUEST_LINES_TAB, QUEST_LINE_EMPTY, target, translate, action);
         }
-        QuestLinePage page = new QuestLinePage(panel, source, data.get(), target, translate, claims, itemAppearance, edits,
+        var line = data.orElseGet(() -> new QuestLineSource.Line(QUEST_LINE_TITLE, java.util.Map.of(), java.util.Set.of()));
+        QuestLinePage page = new QuestLinePage(panel, source, line, target, translate, claims, itemAppearance, edits,
             itemIds, edits == null ? Optional.empty() : MiteRewardCommands.editorAllowlist());
         Panel controls = new Panel(panel, panel.createControls(QuestListPanelLayout.QUEST_LINES_TAB), translate, action);
         return new MiteCanvasScreen(controls, new CanvasRenderAdapter(target), CanvasAdapterListener.NO_OP, null, page);

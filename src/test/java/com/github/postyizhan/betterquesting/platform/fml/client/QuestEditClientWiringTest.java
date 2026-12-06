@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.postyizhan.betterquesting.api.questing.IQuest.RequirementType;
 import com.github.postyizhan.betterquesting.network.PacketLimits;
 import com.github.postyizhan.betterquesting.network.operation.MutationCodec;
 import com.github.postyizhan.betterquesting.network.operation.MutationRequest;
@@ -13,12 +14,15 @@ import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Result;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Snapshot;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Status;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditRequest;
+import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot;
+import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import moddedmite.rustedironcore.network.Packet;
 import moddedmite.rustedironcore.network.PacketByteBuf;
@@ -35,8 +39,9 @@ class QuestEditClientWiringTest {
     private final List<UUID> refreshed = new ArrayList<>();
     private UUID loginToken;
     private long now;
+    private boolean treeSupported;
     private final QuestEditClientWiring wiring = new QuestEditClientWiring(() -> loginToken, () -> now,
-        packets::add, refreshed::add);
+        packets::add, refreshed::add, () -> treeSupported);
 
     @Test
     void permissionWaitsForLoginAndOnlyAppliesToTheMatchingTokenAndOperation() {
@@ -116,6 +121,53 @@ class QuestEditClientWiringTest {
         deliver(replyFrames(new Result(Status.SAVED, snapshot)).get(0));
         assertEquals(List.of(new Result(Status.FAILED), new Result(Status.REFRESH_FAILED)), results);
         assertEquals(List.of(QUEST), refreshed);
+    }
+
+    @Test
+    void negotiatedTreeRoundTripsAFragmentedSnapshotAndTypedRejection() {
+        allowEditing();
+        wiring.inspectTree(OTHER_TOKEN, results::add);
+        assertEquals(List.of(new Result(Status.DENIED)), results);
+        assertEquals(1, packets.size());
+        results.clear();
+        treeSupported = true;
+        wiring.inspectTree(OTHER_TOKEN, results::add);
+        assertEquals(QuestEditRequest.TREE_INSPECT_OPERATION_TYPE, lastRequest().operationType());
+        var node = new QuestTreeSnapshot.Node("题".repeat(12_000), Map.of(TOKEN, RequirementType.IMPLICIT));
+        var graph = new QuestTreeSnapshot(4, OTHER_TOKEN, List.of(QUEST), 1, Map.of(QUEST, node));
+        var result = Result.treeReady(graph);
+        var frames = replyFrames(result);
+        assertEquals(2, frames.size());
+        assertTrue(frames.stream().allMatch(frame -> frame.length <= PacketLimits.MAX_ENVELOPE_BYTES));
+        deliver(frames.get(1));
+        assertTrue(results.isEmpty());
+        deliver(frames.get(0));
+        assertEquals(List.of(result), results);
+        wiring.rememberTree(graph);
+        wiring.requestAccess();
+        assertEquals(graph, wiring.lastTree(OTHER_TOKEN).orElseThrow());
+        deliver(replyFrames(new Result(Status.ALLOWED)).get(0));
+
+        wiring.saveTree(4, QuestEditPayload.editText(QUEST, "Changed", null), results::add);
+        var rejection = Result.treeRejected(Reason.STALE_REVISION);
+        deliver(replyFrames(rejection).get(0));
+        assertEquals(List.of(result, rejection), results);
+        assertTrue(refreshed.isEmpty());
+        loginToken = OTHER_TOKEN;
+        assertTrue(wiring.lastTree(OTHER_TOKEN).isEmpty());
+    }
+
+    @Test
+    void sequentialTreeAcknowledgementsReleaseTheirAssemblyBudget() {
+        treeSupported = true;
+        allowEditing();
+        var edit = QuestEditPayload.editText(QUEST, "Changed", null);
+        for (long revision = 0; revision < 80; revision++) {
+            wiring.saveTree(revision, edit, results::add);
+            deliver(replyFrames(Result.treeSaved(revision + 1)).get(0));
+            assertEquals(Result.treeSaved(revision + 1), results.get((int) revision));
+        }
+        assertEquals(80, refreshed.size());
     }
 
     private void allowEditing() {

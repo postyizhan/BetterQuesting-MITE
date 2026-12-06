@@ -55,6 +55,19 @@ public final class QuestLineCanvasModel {
         return commands;
     }
 
+    static CanvasModel connectionPreview(QuestLineLayout.ScreenRect from, int x, int y,
+                                        CanvasRect viewport, BQTheme theme) {
+        List<CanvasRectCommand> fills = new ArrayList<>(3);
+        double startX = from.right() - 1;
+        double startY = from.centerY();
+        double bendX = Math.floor((startX + x) / 2);
+        int color = theme.selectionColor();
+        addFill(fills, viewport, Math.min(startX, bendX), startY, Math.max(startX, bendX) + 1, startY + 1, color);
+        addFill(fills, viewport, bendX, Math.min(startY, y), bendX + 1, Math.max(startY, y) + 1, color);
+        addFill(fills, viewport, Math.min(bendX, x), y, Math.max(bendX, x) + 1, y + 1, color);
+        return CanvasModel.of(fills);
+    }
+
     private static void addConnection(
         List<CanvasRectCommand> commands, CanvasRect viewport,
         QuestLineLayout.ScreenRect from, QuestLineLayout.ScreenRect to, double stroke, int color

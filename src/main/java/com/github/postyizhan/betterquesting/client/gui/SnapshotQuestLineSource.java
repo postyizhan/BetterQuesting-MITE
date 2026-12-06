@@ -43,14 +43,12 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
     @Override
     public Optional<Line> load() {
         List<LoginQuestSnapshot.Quest> definitions = quests.get().map(LoginQuestSnapshot::quests).orElse(List.of());
-        if (definitions.isEmpty()) {
-            return Optional.empty();
-        }
         Map<UUID, List<UUID>> graph = new HashMap<>();
         for (LoginQuestSnapshot.Quest quest : definitions) {
             graph.put(quest.questId(), quest.requirements().stream().map(LoginQuestSnapshot.Requirement::questId).toList());
         }
-        for (LoginChapterSnapshot.Chapter chapter : chapters.get().map(LoginChapterSnapshot::chapters).orElse(List.of())) {
+        List<LoginChapterSnapshot.Chapter> lines = chapters.get().map(LoginChapterSnapshot::chapters).orElse(List.of());
+        for (LoginChapterSnapshot.Chapter chapter : lines) {
             Map<UUID, List<UUID>> members = new HashMap<>();
             for (LoginChapterSnapshot.Node node : chapter.nodes()) {
                 List<UUID> requirements = graph.get(node.questId());
@@ -59,8 +57,11 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
                 }
             }
             if (!members.isEmpty()) {
-                return Optional.of(new Line(chapter.name(), members, completed.get()));
+                return Optional.of(new Line(chapter.name(), members, completed.get(), chapter.chapterId()));
             }
+        }
+        if (graph.isEmpty()) {
+            return lines.stream().findFirst().map(line -> new Line(line.name(), Map.of(), Set.of(), line.chapterId()));
         }
         return Optional.of(new Line(ALL_QUESTS_TITLE, graph, completed.get()));
     }

@@ -4,10 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
+import com.github.postyizhan.betterquesting.api.questing.IQuest.RequirementType;
 import com.github.postyizhan.betterquesting.core.storage.DirectoryWorldStorage;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.network.PacketLimits;
@@ -28,7 +30,16 @@ import com.github.postyizhan.betterquesting.platform.api.PlayerIdentity;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
+import com.github.postyizhan.betterquesting.questing.QuestLine;
+import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
+import com.github.postyizhan.betterquesting.questing.rewards.RewardRegistry;
+import com.github.postyizhan.betterquesting.questing.tasks.TaskRegistry;
+import com.github.postyizhan.betterquesting.standard.rewards.RewardItem;
+import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardItem;
+import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskHunt;
+import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskHunt;
 import com.github.postyizhan.betterquesting.storage.QuestDatabasePersistence;
 import com.github.postyizhan.betterquesting.storage.QuestProgressPersistence;
 import java.io.ByteArrayInputStream;
@@ -42,6 +53,7 @@ import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import moddedmite.rustedironcore.network.Packet;
 import moddedmite.rustedironcore.network.PacketByteBuf;
@@ -334,6 +346,117 @@ class QuestEditServerWiringTest {
         assertTrue(world.quests().get(A).isComplete(PLAYER));
         assertEquals(task, world.quests().get(A).getTasks().getValue(3));
         assertEquals("Saved title", world().quests().get(A).getProperty(NativeProps.NAME));
+    }
+
+    @Test
+    void treeCopyUsesTheStoredDefinitionAndDetachesTasksRewardsAndProgress() throws Exception {
+        var taskFactory = FactoryTaskHunt.INSTANCE;
+        if (TaskRegistry.INSTANCE.getFactory(taskFactory.getRegistryName()) == null) {
+            TaskRegistry.INSTANCE.register(taskFactory);
+        }
+        var rewardFactory = FactoryRewardItem.INSTANCE;
+        if (RewardRegistry.INSTANCE.getFactory(rewardFactory.getRegistryName()) == null) {
+            RewardRegistry.INSTANCE.register(rewardFactory);
+        }
+        UUID copyId = new UUID(6, 6);
+        World world = world();
+        world.quests().createNew(A);
+        var source = world.quests().createNew(B);
+        source.setProperty(NativeProps.NAME, "Source quest");
+        source.setProperty(NativeProps.DESC, "Stored description");
+        source.setProperty(NativeProps.REPEAT_TIME, 210);
+        source.setRequirements(List.of(A));
+        source.setRequirementType(A, RequirementType.HIDDEN);
+        source.setComplete(PLAYER, 2);
+        var task = new TaskHunt();
+        task.required = 9;
+        task.targetTags.setString("marker", "source task");
+        assertTrue(task.applyKill(PLAYER, "Zombie", true, "", new NBTTagCompound()));
+        source.getTasks().add(3, task);
+        var reward = new RewardItem();
+        var item = new ItemTypeSpec();
+        item.itemId = "minecraft:diamond";
+        item.amount = 7;
+        item.tags.setString("marker", "source reward");
+        reward.items.add(item);
+        source.getRewards().add(4, reward);
+        var line = (QuestLine) world.lines().createNew(LINE);
+        line.createNew(A);
+        line.createNew(B);
+        line.setQuestOrder(List.of(B, A));
+        var request = new QuestEditRequest(0, new QuestEditPayload(Action.CREATE, List.of(Entry.copy(copyId, B)),
+            List.of(), false, LINE));
+        assertTrue(request.packet(TOKEN, "legacy-template").isEmpty());
+        var frame = request.treePacket(TOKEN, "tree-copy").orElseThrow();
+
+        register(world.database(), false, TOKEN);
+        deliver(frame);
+        assertEquals(List.of(new Result(Status.DENIED)), results);
+        assertFalse(world.storage().exists(QuestDatabasePersistence.PATH));
+        register(world.database(), true, TOKEN);
+        deliver(frame);
+        deliver(frame);
+        assertEquals(List.of(new Result(Status.DENIED), Result.treeSaved(1), Result.treeSaved(1)), results);
+        assertEquals(1, dedup.cachedOperationCount());
+
+        var copy = world.quests().get(copyId);
+        assertEquals("Source quest", copy.getProperty(NativeProps.NAME));
+        assertEquals("Stored description", copy.getProperty(NativeProps.DESC));
+        assertEquals(210, copy.getProperty(NativeProps.REPEAT_TIME));
+        assertTrue(copy.getRequirements().isEmpty());
+        assertFalse(copy.isComplete(PLAYER));
+        TaskHunt copiedTask = (TaskHunt) copy.getTasks().getValue(3);
+        assertNotSame(task, copiedTask);
+        assertEquals(9, copiedTask.required);
+        assertEquals(0, copiedTask.getUsersProgress(PLAYER));
+        task.targetTags.setString("marker", "source changed");
+        assertEquals("source task", copiedTask.targetTags.getString("marker"));
+        ItemTypeSpec copiedItem = ((RewardItem) copy.getRewards().getValue(4)).items.get(0);
+        assertNotSame(item, copiedItem);
+        item.tags.setString("marker", "source changed");
+        assertEquals("source reward", copiedItem.tags.getString("marker"));
+        assertEquals(7, copiedItem.amount);
+        assertEquals(Set.of(A), source.getRequirements());
+        assertTrue(source.isComplete(PLAYER));
+        assertEquals(List.of(B, A, copyId), world().database().editTreeSnapshot(LINE).order());
+    }
+
+    @Test
+    void treeInspectionAndSequencedEditsReturnExactRevisionAndRejectionReason() throws Exception {
+        UUID otherLine = new UUID(5, 6);
+        World world = world();
+        world.quests().createNew(A);
+        world.quests().createNew(B).setRequirements(List.of(A));
+        world.lines().createNew(LINE).createNew(A);
+        world.lines().get(LINE).createNew(B);
+        world.lines().createNew(otherLine).createNew(B);
+        register(world.database(), true, TOKEN);
+        deliver(QuestEditRequest.inspectTreePacket(TOKEN, "tree-inspect", LINE));
+        assertEquals(Status.TREE_READY, results.get(0).status());
+        assertEquals(0, results.get(0).tree().revision());
+        assertEquals(Map.of(A, RequirementType.NORMAL), results.get(0).tree().quests().get(B).parents());
+        assertFalse(world.storage().exists(QuestDatabasePersistence.PATH));
+
+        var reversal = QuestEditPayload.prerequisites(A, Map.of(B, RequirementType.NORMAL));
+        var invalid = new QuestEditPayload(Action.EDIT, List.of(reversal), List.of(), false);
+        deliver(new QuestEditRequest(0, invalid).treePacket(TOKEN, "tree-cycle").orElseThrow());
+        assertEquals(Result.treeRejected(Reason.CYCLIC_REQUIREMENTS), results.get(1));
+        assertEquals(0, world.database().editRevision());
+        assertTrue(world.quests().get(A).getRequirements().isEmpty());
+
+        var sort = new QuestEditPayload(Action.SORT, List.of(), List.of(B, A), false, LINE);
+        deliver(new QuestEditRequest(0, sort).treePacket(TOKEN, "tree-sort").orElseThrow());
+        deliver(new QuestEditRequest(0, delete(A)).treePacket(TOKEN, "tree-delete-stale").orElseThrow());
+        assertEquals(Result.treeSaved(1), results.get(2));
+        assertEquals(Result.treeRejected(Reason.STALE_REVISION), results.get(3));
+        assertEquals(List.of(B, A), world().database().editTreeSnapshot(LINE).order());
+
+        deliver(new QuestEditRequest(1, delete(A)).treePacket(TOKEN, "tree-delete").orElseThrow());
+        assertEquals(Result.treeSaved(2), results.get(4));
+        var restarted = world();
+        assertEquals(List.of(B), restarted.database().editTreeSnapshot(LINE).order());
+        assertTrue(restarted.quests().get(B).getRequirements().isEmpty());
+        assertNull(restarted.quests().get(A));
     }
 
     private World world() throws IOException {
