@@ -126,13 +126,13 @@ public final class QuestDatabasePersistence {
         }
         onStageComplete.accept(LoadStage.ROOT_VALIDATED);
 
-        QuestDatabase loadedQuests = new QuestDatabase();
+        QuestDatabase loadedQuests;
         QuestLineDatabase loadedQuestLines = new QuestLineDatabase();
         NBTBase loadedEmbeddedQuestSettings = result.root().hasKey("questSettings")
             ? result.root().getTag("questSettings").copy()
             : null;
         try {
-            loadedQuests.readFromNBT(NbtCompat.getListOrEmpty(result.root(), "questDatabase"), false);
+            loadedQuests = QuestDatabase.readDefinitions(NbtCompat.getListOrEmpty(result.root(), "questDatabase"));
             loadedQuestLines.readFromNBT(NbtCompat.getListOrEmpty(result.root(), "questLines"), false);
         } catch (RuntimeException failure) {
             clearDatabases();

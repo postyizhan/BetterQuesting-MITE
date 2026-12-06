@@ -263,7 +263,7 @@ public final class NbtJsonCodec {
             int lastColon = key.lastIndexOf(':');
             if (lastColon != -1) {
                 try {
-                    id = Byte.parseByte(key.substring(lastColon + 1));
+                    id = parseTagId(key, lastColon + 1);
                     keyToUse = key.substring(0, lastColon);
                 } catch (NumberFormatException malformedSuffix) {
                     // Upstream assigns the id before the key, so a failed parse keeps both the raw
@@ -355,7 +355,7 @@ public final class NbtJsonCodec {
                 int lastColon = key.lastIndexOf(':');
                 if (lastColon != -1) {
                     try {
-                        elementId = Byte.parseByte(key.substring(lastColon + 1));
+                        elementId = parseTagId(key, lastColon + 1);
                     } catch (NumberFormatException malformedSuffix) {
                         // Matches upstream NBTConverter.java:387-389: an unparsable index suffix
                         // falls back to inference instead of dropping the element.
@@ -366,6 +366,15 @@ public final class NbtJsonCodec {
             }
         }
         return list;
+    }
+
+    private static byte parseTagId(String key, int suffixStart) {
+        // Keep Byte.parseByte's signed decimal range while reading directly from the key.
+        int id = Integer.parseInt(key, suffixStart, key.length(), 10);
+        if (id < Byte.MIN_VALUE || id > Byte.MAX_VALUE) {
+            throw new NumberFormatException();
+        }
+        return (byte) id;
     }
 
     /**

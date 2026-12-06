@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
 import org.apache.logging.log4j.LogManager;
@@ -155,14 +156,29 @@ public class QuestDatabase extends UuidDatabase<IQuest> implements IQuestDatabas
     @Override
     public synchronized void readFromNBT(NBTTagList nbt, boolean merge) {
         if (!merge) clear();
+        readDefinitions(nbt, (id, tag) -> createNew(id).readFromNBT(tag));
+    }
+
+    /** Restores definitions into a new database for publication after storage validation. */
+    public static QuestDatabase readDefinitions(NBTTagList nbt) {
+        QuestDatabase restored = new QuestDatabase();
+        restored.readDefinitions(nbt, (id, tag) ->
+            restored.put(id, QuestInstance.readDefinition(restored.dirtyPlayers, tag)));
+        return restored;
+    }
+
+    private void readDefinitions(NBTTagList nbt, BiConsumer<UUID, NBTTagCompound> readNewQuest) {
         for (int i = 0; i < nbt.tagCount(); i++) {
             NBTTagCompound tag = NbtCompat.getCompoundAt(nbt, i);
             if (tag == null) continue;
             UUID questId = readQuestId(tag);
             if (questId == null) continue;
             IQuest quest = get(questId);
-            if (quest == null) quest = createNew(questId);
-            quest.readFromNBT(tag);
+            if (quest == null) {
+                readNewQuest.accept(questId, tag);
+            } else {
+                quest.readFromNBT(tag);
+            }
         }
     }
 

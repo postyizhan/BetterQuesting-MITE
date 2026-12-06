@@ -58,12 +58,23 @@ public class QuestInstance implements IQuest {
     }
 
     public QuestInstance(DirtyPlayerSink dirtyPlayers) {
+        this(dirtyPlayers, true);
+    }
+
+    private QuestInstance(DirtyPlayerSink dirtyPlayers, boolean initializeDefaults) {
         tasks = new TaskStorage();
         rewards = new RewardStorage();
         completeUsers = new HashMap<>();
         commandProgress = new HashMap<>();
         this.dirtyPlayers = dirtyPlayers == null ? DirtyPlayerSink.NO_OP : dirtyPlayers;
-        setupProps();
+        if (initializeDefaults) setupProps();
+    }
+
+    static QuestInstance readDefinition(DirtyPlayerSink dirtyPlayers, NBTTagCompound nbt) {
+        // readFromNBT replaces the properties before applying their defaults.
+        QuestInstance quest = new QuestInstance(dirtyPlayers, false);
+        quest.readFromNBT(nbt);
+        return quest;
     }
 
     private QuestInstance(QuestInstance source) {
