@@ -43,8 +43,7 @@ public final class HardcoreLives {
     /**
      * Result of processing a player death.
      *
-     * @param livesChanged whether the life count actually decreased; when
-     *                     {@code false} the caller need not persist anything
+     * @param livesChanged whether the life count actually decreased
      * @param livesAfter   the life count after applying the death, clamped at
      *                     zero on the lower end
      */
@@ -74,8 +73,7 @@ public final class HardcoreLives {
      * the outcome reports {@code livesChanged == false} with the input count
      * unchanged. When {@code hardcore} is {@code true} one life is deducted,
      * floored at zero: a negative input behaves exactly like zero
-     * ({@code livesChanged == false}, {@code livesAfter == 0}). The
-     * {@code Math.max(0, ...)} here mirrors the lower bound of the upstream
+     * ({@code livesChanged == false}, {@code livesAfter == 0}). This mirrors the lower bound of the upstream
      * {@code LifeDatabase.setLives} clamp to {@code [0, max]}; the upper
      * bound is the caller's {@code LifeDatabase} concern and is deliberately
      * not enforced here.</p>
@@ -88,9 +86,10 @@ public final class HardcoreLives {
         if (!hardcore) {
             return new DeathOutcome(false, currentLives);
         }
-        int livesAfter = Math.max(0, currentLives - 1);
-        boolean changed = currentLives > 0;
-        return new DeathOutcome(changed, livesAfter);
+        if (currentLives <= 0) {
+            return new DeathOutcome(false, 0);
+        }
+        return new DeathOutcome(true, currentLives - 1);
     }
 
     /**

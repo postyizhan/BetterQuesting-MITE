@@ -575,6 +575,22 @@ RIC 把 `IGameRegistry.onGameRegistry()` 接在 `StatList.initStats` 返回处�
 
 上游 `drethic.questbook` 的任务书使用独立贴图，右键在客户端打开任务界面。 [ItemQuestBook.java:20](../BetterQuesting-master/src/main/java/drethic/questbook/item/ItemQuestBook.java#L20) · [ItemQuestBook.java:35](../BetterQuesting-master/src/main/java/drethic/questbook/item/ItemQuestBook.java#L35)
 
+## 阶段 7 硬核生命的死亡、重生和道具
+
+Minecraft 签名取自 Loom 中间 jar。FishModLoader 3.4.2 及 RustedIronCore 1.5.0 的玩家事件覆盖登录，RIC 还覆盖登出。两者均未提供替代以下死亡与重生入口的玩家事件。用 `jar tf` 查看事件列表，再用 `javap -p -c -s` 核对对应类。
+
+| 行为 | 字节码证据与接线 |
+|---|---|
+| 死亡 | `EntityLivingBase.attackEntityFrom(Damage)` 在判定致死后调用 `ServerPlayer.onDeath(DamageSource)V`。服务端玩家覆写该方法。方法体从广播死亡消息开始，随后处理 drop、统计与重生倒计时，内置服末尾保存。Mixin 在 HEAD 提交扣命，RETURN 应用踢出策略。 |
+| 重生包 | `NetServerHandler.handleClientCommand(Packet205ClientCommand)V` 在 `forceRespawn == 1` 时先处理中转末地，再检查 `WorldInfo.isHardcoreModeEnabled()Z`。BQ 开启时，普通死亡在该调用点转入原生 `respawnPlayer`，由 BQ 策略接管零命判定。 |
+| 重生实体 | `ServerConfigurationManager.respawnPlayer(ServerPlayer,int,boolean)ServerPlayer` 先移除旧实体，再创建新玩家并调用 `clonePlayer`。它保留 MITE 的营养状态，验证床位或选择初始出生点，校正碰撞位置，发出 `Packet9Respawn` 和位置，最后调用 `ServerPlayer.afterRespawn()V`。BQ 在 HEAD 校验生命，RETURN 对完成的重生发消息或进入旁观。 |
+| 登录 | `NetLoginHandler` 调用 `allowUserToConnect(SocketAddress,String)String`，原判定通过后再核对生命。 `initializeConnectionToPlayer(INetworkManager,ServerPlayer)V` 中的 `Packet1Login` 第四个构造实参是原生硬核位。 `NetClientHandler.handleLogin` 将它传给 `WorldSettings`，`GuiGameOver.initGui` 据此选择重生按钮或离开／删档。BQ 启用时仅把这个登录实参设为 false。 |
+| 旁观 | `EnumGameType` 提供 `NOT_SET`、`SURVIVAL`、`CREATIVE` 和 `ADVENTURE`。复用 `EntityPlayer.isGhost()Z` 对无敌、碰撞及 `EntityItem.onCollideWithPlayer` 拾取的判断。额外拦截 XP 拾取、脚步与方块碰撞回调。 `TcpConnection.readPacket/processReadPackets` 和 `MemoryConnection.processOrCachePacket/processReadPackets` 两条连接的即时及排队分发均检查旁观状态。 |
+| 额外生命 | `EntityPlayer.onPlayerRightClickChecked` 走 `Item.onItemRightClick(EntityPlayer,float,boolean)Z`，使用服务端当前手持栈。 `ItemStack.writeToNBT(NBTTagCompound)NBTTagCompound` 将物品 tag 带入玩家、容器和掉落物存档，写入前为完整心形补序号。 |
+| 管理命令 | RIC 的 `CommandRegisterEvent.register(ICommand)V` 注册 `bq_admin`。目标 jar 的 `ServerConfigurationManager.isPlayerOpped(String)Z` 实现是常量 false，`addOp(String)V` 是空方法，`DedicatedPlayerList.addOp` 调用该父类实现。玩家沿用任务编辑和代领奖入口的管理员判定，可在专服 `QuestEditors.txt` 授权。控制台与 RCON 走命令发送者权限。 |
+
+上游的死亡扣命、复活消息和完整心形判定见各方法的行号。 [EventHandler.java:428](../BetterQuesting-master/src/main/java/betterquesting/handlers/EventHandler.java#L428) · [EventHandler.java:471](../BetterQuesting-master/src/main/java/betterquesting/handlers/EventHandler.java#L471) · [ItemExtraLife.java:52](../BetterQuesting-master/src/main/java/betterquesting/items/ItemExtraLife.java#L52)
+
 上游的无序配方使用书和 `stickWood`。本片按需求使用书和纸。 [CraftQuestBook.java:13](../BetterQuesting-master/src/main/java/drethic/questbook/crafting/CraftQuestBook.java#L13)
 
 CB4BQ 定义了四个命令方块，例如 `BlockDLB` 在服务端右键时调用默认库加载动作。 [CB4BQ.java:21](../BetterQuesting-master/src/main/java/lokko12/CB4BQ/CB4BQ.java#L21) · [BlockDLB.java:21](../BetterQuesting-master/src/main/java/lokko12/CB4BQ/BlockDLB.java#L21)

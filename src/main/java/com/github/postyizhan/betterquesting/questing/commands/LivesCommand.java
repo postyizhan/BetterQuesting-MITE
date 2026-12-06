@@ -176,17 +176,11 @@ public final class LivesCommand {
      * still negative ({@code Math.abs(Integer.MIN_VALUE) == Integer.MIN_VALUE}); the raw {@code int} is kept
      * on purpose, neither widened to {@code long} nor special-cased, because upstream does the same
      * (QuestCommandLives.java:126, 142).
-     * <p>
-     * <b>Upstream bug kept on purpose:</b> {@code DEFAULT} uses the translation key
-     * {@code "betterquesting.cmd.lives.default" + value} and no arguments: upstream concatenates the value
-     * onto the key (QuestCommandLives.java:152), so the key can never match a lang entry and the value is not
-     * a format argument. This port reproduces that concatenation verbatim instead of
-     * {@code "betterquesting.cmd.lives.default"} with {@code (value)}; the behaviour is locked by tests. It is
-     * not to be "fixed" here without a deliberate decision to deviate from upstream.
+     * The default value is passed as a substitution so it can be rendered by the lang entry.
      *
      * @param invocation the parsed invocation; must not be {@code null}
      * @param playerName display name of the target player; only used for {@link Scope#PLAYER} messages
-     * @param livesAfter the target's life count after the write; only used by the {@code ADD} player message
+     * @param livesAfter the persisted count for {@code SET} and the {@code ADD} player message
      * @return the translation key and its arguments; the argument array is empty when the key takes none
      */
     public static Message message(Invocation invocation, String playerName, int livesAfter) {
@@ -196,9 +190,9 @@ public final class LivesCommand {
 
         if (action == Action.SET) {
             if (player) {
-                return new Message("betterquesting.cmd.lives.set_player", new Object[] { playerName, value });
+                return new Message("betterquesting.cmd.lives.set_player", new Object[] { playerName, livesAfter });
             }
-            return new Message("betterquesting.cmd.lives.set_all", new Object[] { value });
+            return new Message("betterquesting.cmd.lives.set_all", new Object[] { livesAfter });
         } else if (action == Action.ADD) {
             if (player) {
                 if (value >= 0) {
@@ -216,6 +210,6 @@ public final class LivesCommand {
         } else if (action == Action.MAX) {
             return new Message("betterquesting.cmd.lives.max", new Object[] { value });
         }
-        return new Message("betterquesting.cmd.lives.default" + value, new Object[0]);
+        return new Message("betterquesting.cmd.lives.default", new Object[] { value });
     }
 }

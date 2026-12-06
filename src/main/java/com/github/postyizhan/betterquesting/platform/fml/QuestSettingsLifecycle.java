@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.api.properties.IPropertyType;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.network.sync.LoginSettingsSnapshot;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
@@ -32,6 +33,20 @@ public final class QuestSettingsLifecycle {
     public JsonDocumentStore.Outcome onServerStarted() throws IOException {
         snapshotFallbackLogged = false;
         return persistence.load();
+    }
+
+    void saveLifeSetting(IPropertyType<Integer> property, int value) throws IOException {
+        if (persistence.isWritesDisabled() || retryOnWorldSave) {
+            throw new IOException("QuestSettings.json is write-disabled");
+        }
+        int previous = settings.getProperty(property);
+        settings.setProperty(property, value);
+        try {
+            persistence.save(build);
+        } catch (IOException | RuntimeException failure) {
+            settings.setProperty(property, previous);
+            throw failure;
+        }
     }
 
     LoginSettingsSnapshot captureSyncSnapshot() {

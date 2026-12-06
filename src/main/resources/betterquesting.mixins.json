@@ -5,15 +5,23 @@
   "target": "DEFAULT",
   "minVersion": "0.8.3",
   "mixins": [
+    "EntityLifeObserverMixin",
     "EntityListAccessor",
+    "EntityPlayerLifeObserverMixin",
+    "EntityXpObserverMixin",
+    "ExtraLifeStackMixin",
     "ItemInWorldManagerQuestMixin",
     "LootChestContainerMixin",
+    "MemoryLifeObserverMixin",
     "MinecraftServerLifecycleMixin",
     "NetServerHandlerLoginSyncMixin",
     "NetServerHandlerQuestEventMixin",
     "NetServerHandlerSubmitStationMixin",
+    "ServerLifePlayerManagerMixin",
+    "ServerLifeRespawnPacketMixin",
     "ServerPlayerQuestDeathMixin",
-    "SlotCraftingQuestMixin"
+    "SlotCraftingQuestMixin",
+    "TcpLifeObserverMixin"
   ],
   "client": [
     "FontRendererMixin",

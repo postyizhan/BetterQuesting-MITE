@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+阶段 7 硬核生命接线从干净副本的 **4430 / 0 / 0 / 0** 增至 **4443 / 0 / 0 / 0**。执行 `./gradlew --offline clean test --rerun-tasks --console=plain` 后汇总 448 份 JUnit XML，接线与三次变异见 §12.161。
+
 阶段 10 任务书物品与平台探针从干净副本的 **4425 / 0 / 0 / 0** 增至 **4430 / 0 / 0 / 0**，由离线全量重跑的 447 份 JUnit XML 汇总。物品、合成、专服开关及三次变异见 §13.1。
 
 阶段 9 任务线管理与章节切换从干净副本的 **4414 / 0 / 0 / 0** 增至 **4425 / 0 / 0 / 0**，由离线全量重跑的 446 份 JUnit XML 汇总。章节协议、草稿保护及取证见 §12.159。
@@ -4541,6 +4543,36 @@ Linux aarch64 的隔离专服以临时夹具准备任务、队伍和满背包。
 ```
 
 图形客户端实机验收待补，交互已有无头栅格覆盖。Claude 两次烟测均返回 `403 Insufficient account balance`，Antigravity 的 Gemini 返回 `403 PERMISSION_DENIED`，已配置网关的 Gemini Carbon 与 Hydrogen Sonar 都返回 `model_not_found`。这些请求只发送了 OK 探针，指定异源审核待补。
+
+### 12.161 阶段 7 硬核生命接线
+
+`QuestSettings.json` 的 `betterquesting:10` 内将 `hardcore:1` 设为 1 可启用硬核生命。新旧存档默认关闭。初始数和上限沿用 `livesDef:3`、`livesMax:3`。 `LifeDatabase.json` 的 `lifeDatabase:10` 内用 `zeroLifeAction:8` 选择策略，旧存档缺该字段时用 `BLOCK_RESPAWN`。配置随世界加载，未知值会隔离原文件并禁用写入。
+
+| 零命策略 | 当前连接 | 重登 |
+|---|---|---|
+| `BLOCK_RESPAWN` | 保留死亡状态，拒绝重生并提示联系管理员 | 恢复正数生命后允许 |
+| `SPECTATE` | 用原生出生流程创建实体并进入 MITE ghost 旁观。可移动和转向，服务端拦截交互、聊天命令、物品及经验拾取 | 登录时从生命数重新判定，管理员恢复正数生命后退出旁观 |
+| `KICK` | 死亡流程完成后踢出 | 恢复正数生命后允许 |
+
+死亡事务对独立的生命库副本扣命，JSON 临时文件同步、校验和替换完成后才发布计数并继续原生死亡流程。写入失败时保留旧计数，中止原生死亡回调，将血量恢复到 1。每个死亡实体只提交一次。重生使用 MITE 对血量、营养、床位、出生点与实体替换的既有流程。BQ 启用时用普通死亡按钮发重生请求，零命的准入限制可通过管理员恢复生命解除。 [platform-probes.md](platform-probes.md#阶段-7-硬核生命的死亡重生和道具)
+
+完整心形以 `betterquesting:extra_life` 注册。保存物品栈时写入序号，成功兑换时序号与生命数在同一份 `LifeDatabase.json` 提交，再消耗手持物品。已满命的生存玩家仍会消耗心形，创造玩家首次成功兑换保留手持栈，重复使用已经登记的序号只清理该物品。上游的完整心形判定和满命消耗见以下源码。 [BetterQuesting.java:99](../BetterQuesting-master/src/main/java/betterquesting/core/BetterQuesting.java#L99) · [ItemExtraLife.java:52](../BetterQuesting-master/src/main/java/betterquesting/items/ItemExtraLife.java#L52)
+
+`/bq_admin lives get|reset [玩家名或 UUID]` 省略玩家时操作命令发送者，控制台需显式指定。 `set|add <数量> [玩家名或 UUID]` 省略目标时作用于在线玩家。 `max|default <数量>` 保存到世界的任务设置。权限沿用任务编辑和代领奖的服务端管理员判定，专服可在 `QuestEditors.txt` 授权。控制台与 RCON 读取随包提供的英文 lang。客户端收到带参数的翻译组件，`set` 显示夹取后的已保存值，`default` 传固定语言键及一个数值参数。原命令的四个动作见上游。 [QuestCommandLives.java:57](../BetterQuesting-master/src/main/java/betterquesting/commands/admin/QuestCommandLives.java#L57)
+
+变异对照组为 **13 / 0 / 0 / 0**。每轮用 `./gradlew --offline test --rerun-tasks --console=plain --tests '*HardcoreLifeWiringTest'` 取 JUnit XML。核对每轮变异源码与失败用例后，用 `cmp` 恢复并比对原文件。
+
+| 临时变异 | 四元组 | 失败断言 |
+|---|---|---|
+| 死亡只修改内存 | 13 / 3 / 0 / 0 | `deathIsStoredBeforeItIsPublishedAndBeforeWorldSave` 重载读得 3，期望 2。 `deathWriteFailureKeepsPreviousCountAndAllowsOneRetry` 缺少写盘异常。 `zeroLifeRestrictionIsSelectedByEachSavedPolicy` 重载后的原计数未进入零命策略。 |
+| 兑换忽略配置上限 | 13 / 1 / 0 / 0 | `aFreshHeartAtTheCapIsConsumedWithoutAddingLife` 返回 `ADDED`，期望 `FULL_LIVES`。 |
+| 跳过已兑换序号检查 | 13 / 3 / 0 / 0 | `successfulHeartCannotCountAgainAfterRestartOrTransfer`、`creativeRetainsTheHeartButOneSerialAddsOnlyOneLife` 重放返回 `ADDED`，满命用例重放返回 `FULL_LIVES`，三者均期望 `ALREADY_USED`。 |
+
+Linux aarch64、Java 17 上用隔离专服执行真实服务端玩家的致死伤害、重生和物品右键回调。取证覆盖一次死亡只扣一次、模拟写入错误保留计数并取消死亡、正数生命走原生重生、三项零命策略、普通玩家权限拒绝、英文控制台输出、满命消耗和同一心形的重复使用。重启同一存档时，零命玩家仍受准入限制，管理员重置后可恢复重生，重放序号也仍被拒绝。
+
+两条无头 TCP 连接完成 FishModLoader 登录并检查原生死亡界面标志。零命连接的命令被拦截，重生倒计时信号仍有回包。另一位管理员读取 0 命并恢复到 2 命，原旁观连接随即可以执行管理命令，读取确认更新到 3 命。取证专服通过控制台停止。
+
+图形客户端和内置服的实机验收待补。指定异源审核待补。Claude 两次烟测返回 `403 Insufficient account balance`，Antigravity 返回 `403 PERMISSION_DENIED`，已配置的 Gemini Carbon 与 Hydrogen Sonar 返回 `404 model_not_found`。各渠道只接收了 OK 探针。
 
 ## 13. 阶段 10 可选兼容模块
 

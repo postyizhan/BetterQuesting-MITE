@@ -5,6 +5,7 @@ import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonSchemaFields;
 import java.io.IOException;
 import java.util.Objects;
+import java.util.function.Function;
 import net.minecraft.NBTTagCompound;
 
 /** Persistence boundary for the upstream-compatible world life-database document. */
@@ -42,19 +43,38 @@ public final class LifeDatabasePersistence {
         LifeDatabase loaded = new LifeDatabase();
         try {
             loaded.readFromNBT(result.root().getCompoundTag("lifeDatabase"), false);
-            lives.readFromNBT(loaded.writeToNBT(new NBTTagCompound(), null), false);
+        } catch (IllegalArgumentException malformed) {
+            store.quarantine(PATH);
+            return JsonDocumentStore.Outcome.QUARANTINED;
         } catch (RuntimeException failure) {
             lives.reset();
             throw failure;
         }
+        lives.replaceWith(loaded);
         writesDisabled = false;
         return result.outcome();
     }
 
     public synchronized void save(String build) throws IOException {
         if (writesDisabled) return;
+        save(lives, build);
+    }
+
+    /** Commits a detached change before publishing it to live readers. */
+    public synchronized <T> T commit(String build, Function<LifeDatabase, T> change) throws IOException {
+        if (writesDisabled) throw new IOException("LifeDatabase.json is write-disabled");
+        synchronized (lives) {
+            LifeDatabase next = lives.copy();
+            T result = change.apply(next);
+            save(next, build);
+            lives.replaceWith(next);
+            return result;
+        }
+    }
+
+    private void save(LifeDatabase source, String build) throws IOException {
         NBTTagCompound root = new NBTTagCompound();
-        root.setTag("lifeDatabase", lives.writeToNBT(new NBTTagCompound(), null));
+        root.setTag("lifeDatabase", source.writeToNBT(new NBTTagCompound(), null));
         JsonSchemaFields.stamp(root, build);
         store.save(PATH, root, true);
     }

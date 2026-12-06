@@ -244,17 +244,17 @@ class LivesCommandTest {
 
         @Test
         void setPlayer() {
-            assertMessage(of("set", "7", true, 0), "betterquesting.cmd.lives.set_player", NAME, 7);
+            assertMessage(of("set", "7", true, 7), "betterquesting.cmd.lives.set_player", NAME, 7);
         }
 
         @Test
         void setPlayerUsesClampedValue() {
-            assertMessage(of("set", "0", true, 0), "betterquesting.cmd.lives.set_player", NAME, 1);
+            assertMessage(of("set", "20", true, 10), "betterquesting.cmd.lives.set_player", NAME, 10);
         }
 
         @Test
         void setAll() {
-            assertMessage(of("set", "7", false, 0), "betterquesting.cmd.lives.set_all", 7);
+            assertMessage(of("set", "7", false, 7), "betterquesting.cmd.lives.set_all", 7);
         }
 
         @Test
@@ -295,16 +295,9 @@ class LivesCommandTest {
         }
 
         @Test
-        void defaultConcatenatesValueOntoKeyWithNoArgs() {
-            // Upstream QuestCommandLives.java:152 concatenates the value onto the translation key and passes
-            // no format argument: kept verbatim on purpose
-            Message message = of("default", "5", false, 0);
-            assertEquals("betterquesting.cmd.lives.default5", message.key());
-            assertEquals(0, message.args().length);
-
-            Message clamped = of("default", "0", true, 0);
-            assertEquals("betterquesting.cmd.lives.default1", clamped.key());
-            assertEquals(0, clamped.args().length);
+        void defaultUsesStableKeyAndClampedFormatArgument() {
+            assertMessage(of("default", "5", false, 0), "betterquesting.cmd.lives.default", 5);
+            assertMessage(of("default", "0", true, 0), "betterquesting.cmd.lives.default", 1);
         }
 
         @Test
@@ -316,9 +309,9 @@ class LivesCommandTest {
         }
 
         @Test
-        void ignoresPlayerNameAndLivesAfterWhereUpstreamDoes() {
+        void ignoresPlayerNameForSetAllAndActualCountForMax() {
             Message setAll = LivesCommand.message(parseOrFail("set", "2", false), null, -1);
-            assertMessage(setAll, "betterquesting.cmd.lives.set_all", 2);
+            assertMessage(setAll, "betterquesting.cmd.lives.set_all", -1);
 
             Message max = LivesCommand.message(parseOrFail("max", "2", false), null, -1);
             assertMessage(max, "betterquesting.cmd.lives.max", 2);
@@ -344,7 +337,7 @@ class LivesCommandTest {
         void setMaxValueIsKeptAsIs() {
             Invocation invocation = parseOrFail("set", "2147483647", true);
             assertEquals(Integer.MAX_VALUE, invocation.value());
-            Object[] args = LivesCommand.message(invocation, "Bob", 0).args();
+            Object[] args = LivesCommand.message(invocation, "Bob", Integer.MAX_VALUE).args();
             assertEquals(Integer.MAX_VALUE, args[1]);
             assertEquals(Integer.class, args[1].getClass());
         }
