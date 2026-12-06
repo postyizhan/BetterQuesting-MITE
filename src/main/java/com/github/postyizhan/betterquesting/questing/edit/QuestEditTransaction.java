@@ -3,7 +3,6 @@ package com.github.postyizhan.betterquesting.questing.edit;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuest;
 import com.github.postyizhan.betterquesting.api.questing.IQuestLine;
-import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
 import com.github.postyizhan.betterquesting.network.quest.QuestLineEditRequest;
 import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
@@ -88,6 +87,7 @@ public final class QuestEditTransaction {
                 QuestLine line = copyLine(edit.lineId());
                 if (!EditFieldLimits.validLineName(edit.name())) throw new Rejected(Reason.INVALID_LINE_NAME);
                 line.setProperty(NativeProps.NAME, edit.name());
+                if (edit.iconId() != null) setLineIcon(line, edit.iconId(), true);
             }
             case DELETE -> {
                 IQuestLine line = lines.get(edit.lineId());
@@ -111,19 +111,27 @@ public final class QuestEditTransaction {
 
     private void createLine(QuestLineEditRequest edit) throws Rejected {
         if (!EditFieldLimits.validLineName(edit.name())) throw new Rejected(Reason.INVALID_LINE_NAME);
-        if (!EditFieldLimits.validLineIcon(edit.iconId())) throw new Rejected(Reason.INVALID_LINE_ICON);
+        QuestLine line = new QuestLine();
+        setLineIcon(line, edit.iconId(), edit.hasDetails());
+        if (edit.hasDetails()) {
+            if (!EditFieldLimits.validLineDescription(edit.description())) throw new Rejected(Reason.INVALID_LINE_DESCRIPTION);
+            line.setProperty(NativeProps.DESC, edit.description());
+        }
         var order = lines.getOrderedEntries();
         if (order.size() >= LoginChapterSnapshot.MAX_CHAPTERS) throw new Rejected(Reason.TOO_MANY_LINES);
         if (edit.index() < 0 || edit.index() > order.size()) throw new Rejected(Reason.INVALID_LINE_ORDER);
         UUID id = lines.generateKey();
-        QuestLine line = new QuestLine();
         line.setProperty(NativeProps.NAME, edit.name());
-        int separator = edit.iconId().indexOf(':');
-        ResourceKey icon = new ResourceKey(edit.iconId().substring(0, separator), edit.iconId().substring(separator + 1));
-        line.setProperty(QuestLine.ICON_ID, icon.toString());
         order.add(edit.index(), Map.entry(id, line));
         lines.setOrderedEntries(order);
         createdIds.add(id);
+    }
+
+    private static void setLineIcon(QuestLine line, String icon, boolean optional) throws Rejected {
+        if (!(optional && icon.isEmpty()) && !EditFieldLimits.validLineIcon(icon)) {
+            throw new Rejected(Reason.INVALID_LINE_ICON);
+        }
+        line.setProperty(QuestLine.ICON_ID, icon);
     }
 
     private void changeDefinitions(List<QuestEditPayload.Entry> entries, boolean create, UUID lineId)
@@ -297,6 +305,7 @@ public final class QuestEditTransaction {
         LINE_NOT_EMPTY("Only an empty quest line can be deleted."),
         INVALID_LINE_NAME("Enter a valid quest line name of at most 128 characters."),
         INVALID_LINE_ICON("Enter an item identifier such as minecraft:book."),
+        INVALID_LINE_DESCRIPTION("Enter a valid quest line description of at most 4096 characters."),
         INVALID_LINE_ORDER("The quest line position is out of range."),
         TOO_MANY_LINES("The quest database has reached its quest line limit."),
         MALFORMED_REQUEST("The quest line request is malformed."),

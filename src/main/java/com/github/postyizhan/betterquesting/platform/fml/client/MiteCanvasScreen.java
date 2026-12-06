@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.client.gui.BQTheme;
 import com.github.postyizhan.betterquesting.client.gui.BqButton;
 import com.github.postyizhan.betterquesting.client.gui.BqControls;
@@ -37,6 +38,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import net.minecraft.I18n;
 import org.lwjgl.input.Keyboard;
@@ -240,6 +242,16 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         UnaryOperator<String> translate, Consumer<String> action, QuestClaimSession claims,
         Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance, QuestEditAccess edits, Predicate<String> itemIds
     ) {
+        return forQuestLine(panelBounds, source, theme, target, translate, action, claims, itemAppearance, edits,
+            itemIds, MiteCanvasResources::lineIcons);
+    }
+
+    static MiteCanvasScreen forQuestLine(
+        CanvasRect panelBounds, QuestLineSource source, BQTheme theme, CanvasDrawTarget target,
+        UnaryOperator<String> translate, Consumer<String> action, QuestClaimSession claims,
+        Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance, QuestEditAccess edits, Predicate<String> itemIds,
+        Supplier<List<ResourceKey>> lineIcons
+    ) {
         Optional<QuestLineSource.Line> data;
         Optional<List<QuestLineSource.Tab>> tabs;
         try {
@@ -256,7 +268,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         }
         var line = data.orElseGet(() -> new QuestLineSource.Line(QUEST_LINE_TITLE, java.util.Map.of(), java.util.Set.of()));
         QuestLinePage page = new QuestLinePage(panel, source, line, tabs, target, translate, claims, itemAppearance, edits,
-            itemIds, edits == null ? Optional.empty() : MiteRewardCommands.editorAllowlist());
+            itemIds, edits == null ? Optional.empty() : MiteRewardCommands.editorAllowlist(), lineIcons);
         Panel controls = new Panel(panel, panel.createControls(QuestListPanelLayout.QUEST_LINES_TAB), translate, action);
         return new MiteCanvasScreen(controls, new CanvasRenderAdapter(target), CanvasAdapterListener.NO_OP, null, page);
     }

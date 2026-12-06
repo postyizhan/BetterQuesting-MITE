@@ -57,7 +57,9 @@ class LoginSyncServerWiringTest {
         long legacyFeatures = LoginSyncProtocol.QUEST_EDIT_GUI | LoginSyncProtocol.QUEST_TREE_EDIT;
         assertEquals(4L, LoginSyncProtocol.QUEST_LINE_EDIT);
         long editorFeatures = legacyFeatures | LoginSyncProtocol.QUEST_LINE_EDIT;
-        long currentFeatures = editorFeatures | LoginSyncProtocol.CHAPTER_ICONS;
+        long editorWithIcons = editorFeatures | LoginSyncProtocol.CHAPTER_ICONS;
+        assertEquals(16L, LoginSyncProtocol.QUEST_LINE_DETAILS);
+        long currentFeatures = editorWithIcons | LoginSyncProtocol.QUEST_LINE_DETAILS;
         assertEquals(currentFeatures, LoginSyncProtocol.CAPABILITIES.supportedFeatureBits());
         assertEquals(0L, LoginSyncProtocol.CAPABILITIES.requiredFeatureBits());
         assertEquals(currentFeatures, LoginSyncProtocol.LIMITS.knownFeatureBits());
@@ -72,6 +74,16 @@ class LoginSyncServerWiringTest {
         assertEquals(HandshakeSession.ReceiveOutcome.READY, legacy.receive(currentHello).outcome());
         assertEquals(legacyFeatures, current.negotiation().orElseThrow().featureBits());
         assertEquals(legacyFeatures, legacy.negotiation().orElseThrow().featureBits());
+
+        var olderEditor = new HandshakeSession(new HandshakeCapabilities(1, 5, editorWithIcons, 0L),
+            new HandshakeLimits(63, editorWithIcons, 0L));
+        var newEditor = new HandshakeSession(LoginSyncProtocol.CAPABILITIES, LoginSyncProtocol.LIMITS);
+        var olderHello = olderEditor.start(TOKEN);
+        var newerHello = newEditor.start(TOKEN);
+        assertEquals(HandshakeSession.ReceiveOutcome.READY, newEditor.receive(olderHello).outcome());
+        assertEquals(HandshakeSession.ReceiveOutcome.READY, olderEditor.receive(newerHello).outcome());
+        assertEquals(editorWithIcons, newEditor.negotiation().orElseThrow().featureBits());
+        assertEquals(editorWithIcons, olderEditor.negotiation().orElseThrow().featureBits());
 
         assertEquals(32766, LoginSyncProtocol.MAX_BULK_FRAME_BYTES);
         assertEquals(32710, LoginSyncProtocol.MAX_FRAGMENT_BYTES);

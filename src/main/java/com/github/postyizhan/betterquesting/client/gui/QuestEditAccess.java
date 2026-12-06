@@ -40,6 +40,10 @@ public interface QuestEditAccess {
         return false;
     }
 
+    default boolean lineDetailsAllowed() {
+        return false;
+    }
+
     default void inspectLines(Consumer<Result> reply) {
         reply.accept(new Result(Status.DENIED));
     }

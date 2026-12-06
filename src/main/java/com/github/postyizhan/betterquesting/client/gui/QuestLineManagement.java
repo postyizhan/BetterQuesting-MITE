@@ -1,5 +1,7 @@
 package com.github.postyizhan.betterquesting.client.gui;
 
+import com.github.postyizhan.betterquesting.api.util.ResourceKey;
+import com.github.postyizhan.betterquesting.client.gui.ItemSlotRenderer.Appearance;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Result;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Status;
 import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog;
@@ -7,6 +9,7 @@ import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog.Chapt
 import com.github.postyizhan.betterquesting.network.quest.QuestLineEditRequest;
 import com.github.postyizhan.betterquesting.questing.edit.EditFieldLimits;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
+import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -14,11 +17,19 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 /** Manages chapter edits using the latest catalog and one in-flight operation at a time. */
 final class QuestLineManagement {
     static final String LANG = "betterquesting.gui.line_manage.";
+    // Keep enough overflow to detect a name exceeding the UTF-16 limit by one code point.
+    private static final EditFieldLimits.Limits NAME_INPUT =
+        new EditFieldLimits.Limits(EditFieldLimits.QUEST_TITLE.maxChars() + 2, false);
+    private static final EditFieldLimits.Limits DESCRIPTION_INPUT =
+        new EditFieldLimits.Limits(EditFieldLimits.QUEST_DESCRIPTION.maxChars(), false);
+    private static final EditFieldLimits.Limits POSITION_INPUT = new EditFieldLimits.Limits(10, false);
     private final CanvasRect toolbar;
     private final CanvasRect area;
     private final BQTheme theme;
@@ -26,6 +37,8 @@ final class QuestLineManagement {
     private final UnaryOperator<String> translate;
     private final QuestEditAccess edits;
     private final BiConsumer<QuestLineCatalog, UUID> publish;
+    private final Function<ItemTypeSpec, Appearance> itemAppearance;
+    private final Supplier<List<ResourceKey>> lineIcons;
     private List<String> enabledIds = List.of();
     private BqControls controls = new BqControls(List.of());
     private QuestLineCatalog catalog;
@@ -35,7 +48,8 @@ final class QuestLineManagement {
     private String notice;
 
     QuestLineManagement(CanvasRect toolbar, CanvasRect area, BQTheme theme, CanvasDrawTarget target,
-                        UnaryOperator<String> translate, QuestEditAccess edits, BiConsumer<QuestLineCatalog, UUID> publish) {
+                        UnaryOperator<String> translate, QuestEditAccess edits, BiConsumer<QuestLineCatalog, UUID> publish,
+                        Function<ItemTypeSpec, Appearance> itemAppearance, Supplier<List<ResourceKey>> lineIcons) {
         this.toolbar = toolbar;
         this.area = area;
         this.theme = theme;
@@ -43,6 +57,8 @@ final class QuestLineManagement {
         this.translate = translate;
         this.edits = edits;
         this.publish = publish;
+        this.itemAppearance = itemAppearance;
+        this.lineIcons = lineIcons;
     }
 
     boolean open() { return open; }
@@ -50,6 +66,8 @@ final class QuestLineManagement {
     boolean busy() { return busy; }
 
     boolean hasDraft() { return dialog != null && dialog.changed(); }
+
+    boolean pickingIcon() { return dialog != null && dialog.pickingIcon(); }
 
     void discardForm() { dialog = null; }
 
@@ -76,7 +94,7 @@ final class QuestLineManagement {
         for (BqButton button : controls.inPaintOrder()) {
             renderer.draw(button.canvas(theme, translate.apply(button.labelKey())), button.bounds());
         }
-        if (open && notice != null) {
+        if (open && notice != null && (dialog == null || !dialog.hasIconField())) {
             int height = Math.min(2 * QuestListCanvasModel.LINE_HEIGHT, area.height());
             CanvasRect bounds = new CanvasRect(area.x(), area.y() + area.height() - height, area.width(), height);
             var model = CanvasModel.builder().addRectangle(bounds, theme.titleBackground());
@@ -117,7 +135,7 @@ final class QuestLineManagement {
                 case "new" -> {
                     if (canEdit()) createForm();
                 }
-                case "rename" -> {
+                case "rename", "edit" -> {
                     if (canEdit()) chapter(selected).ifPresent(this::renameForm);
                 }
                 case "delete" -> {
@@ -140,6 +158,10 @@ final class QuestLineManagement {
         if (dialog != null) dialog.resetPointer();
     }
 
+    void scroll(int x, int y, int delta) {
+        if (!busy && dialog != null) dialog.scroll(x, y, delta);
+    }
+
     void move(UUID id, int index) {
         if (canMove() && index >= 0 && index < catalog.chapters().size() && !catalog.chapters().get(index).id().equals(id)) {
             save(QuestLineEditRequest.move(catalog.revision(), id, index));
@@ -147,6 +169,10 @@ final class QuestLineManagement {
     }
 
     private void createForm() {
+        if (edits.lineDetailsAllowed()) {
+            createWizard();
+            return;
+        }
         long revision = catalog.revision();
         var name = new QuestLineDialog.Field(LANG + "name", EditFieldLimits.QUEST_TITLE, "");
         var icon = new QuestLineDialog.Field(LANG + "icon", EditFieldLimits.LINE_ICON, "minecraft:book");
@@ -155,12 +181,69 @@ final class QuestLineManagement {
             () -> save(QuestLineEditRequest.create(revision, name.value(), icon.value(), catalog.chapters().size())));
     }
 
+    private void createWizard() {
+        long revision = catalog.revision();
+        int positions = catalog.chapters().size() + 1;
+        var name = new QuestLineDialog.Field(LANG + "name", NAME_INPUT, "");
+        var description = new QuestLineDialog.Field(LANG + "description", DESCRIPTION_INPUT, "");
+        var position = new QuestLineDialog.Field(LANG + "position", POSITION_INPUT, Integer.toString(positions));
+        var icon = iconField(null);
+        detailsForm("create_title", List.of(name, description, position), icon,
+            () -> atRevision(revision) && EditFieldLimits.validLineName(name.value())
+                && EditFieldLimits.validLineDescription(optionalDescription(description))
+                && validPosition(position.value(), positions),
+            () -> save(QuestLineEditRequest.create(revision, name.value(), icon.value(),
+                Integer.parseInt(position.value()) - 1, optionalDescription(description))));
+    }
+
+    private static String optionalDescription(QuestLineDialog.Field field) {
+        return field.value().isBlank() ? "" : field.value();
+    }
+
+    private static boolean validPosition(String position, int max) {
+        try {
+            int value = Integer.parseInt(position);
+            return value >= 1 && value <= max;
+        } catch (NumberFormatException invalid) {
+            return false;
+        }
+    }
+
     private void renameForm(Chapter chapter) {
         long revision = catalog.revision();
+        if (edits.lineDetailsAllowed()) {
+            var name = new QuestLineDialog.Field(LANG + "name", NAME_INPUT, chapter.name());
+            var icon = iconField(chapter.iconId());
+            detailsForm("edit_title", List.of(name), icon,
+                () -> atRevision(revision) && EditFieldLimits.validLineName(name.value())
+                    && (!chapter.name().equals(name.value()) || icon.changed()),
+                () -> save(QuestLineEditRequest.rename(revision, chapter.id(), name.value(), icon.value())));
+            return;
+        }
         var name = new QuestLineDialog.Field(LANG + "name", EditFieldLimits.QUEST_TITLE, chapter.name());
         form("rename_title", List.of(name), "save",
             () -> atRevision(revision) && EditFieldLimits.validLineName(name.value()) && !chapter.name().equals(name.value()),
             () -> save(QuestLineEditRequest.rename(revision, chapter.id(), name.value())));
+    }
+
+    private QuestLineDialog.IconField iconField(String initial) {
+        List<ResourceKey> choices = lineIcons.get();
+        if (choices.isEmpty()) choices = List.of(QuestLineIcons.DEFAULT_TEXTURE);
+        return new QuestLineDialog.IconField(choices, initial == null ? choices.get(0).toString() : initial,
+            id -> QuestLineIcons.texture(id, itemAppearance));
+    }
+
+    private void detailsForm(String message, List<QuestLineDialog.Field> fields, QuestLineDialog.IconField icon,
+                             BooleanSupplier enabled, Runnable submit) {
+        notice = null;
+        dialog = new QuestLineDialog(area, theme, target, translate, LANG + message, fields, LANG + "save",
+            enabled, submit, this::discardForm, icon, () -> {
+                String name = fields.get(0).value();
+                if (notice == null && !name.isBlank() && !EditFieldLimits.validLineName(name)) {
+                    return LANG + "invalid_name";
+                }
+                return notice == null ? null : LANG + notice;
+            });
     }
 
     private void deleteForm(Chapter chapter) {
@@ -228,7 +311,8 @@ final class QuestLineManagement {
     }
 
     private void updateControls(UUID selected, boolean canOpen) {
-        List<String> ids = open ? List.of("done", "new", "rename", "delete")
+        String edit = edits.lineDetailsAllowed() ? "edit" : "rename";
+        List<String> ids = open ? List.of("done", "new", edit, "delete")
             : canOpen && edits.linesAllowed() ? List.of("open") : List.of();
         Optional<Chapter> current = chapter(selected);
         List<String> enabled = new ArrayList<>();
@@ -237,7 +321,7 @@ final class QuestLineManagement {
         if (open && canEdit()) {
             enabled.add("new");
             if (current.isPresent()) {
-                enabled.add("rename");
+                enabled.add(edit);
                 if (current.get().members().isEmpty()) enabled.add("delete");
             }
         }

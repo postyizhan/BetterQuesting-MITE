@@ -47,6 +47,14 @@ public final class EditFieldLimits {
         return id != null && id.length() <= LINE_ICON.maxChars() && ITEM_ID.matcher(id).matches();
     }
 
+    public static boolean validLineDescription(String description) {
+        if (description == null) return false;
+        if (description.isEmpty()) return true;
+        return check(description, QUEST_DESCRIPTION) == Violation.OK && description.codePoints().noneMatch(codePoint ->
+            (Character.isISOControl(codePoint) && codePoint != '\n' && codePoint != '\r' && codePoint != '\t')
+                || (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE));
+    }
+
     public static String lineIconOrEmpty(String id) {
         return validLineIcon(id) ? id : "";
     }

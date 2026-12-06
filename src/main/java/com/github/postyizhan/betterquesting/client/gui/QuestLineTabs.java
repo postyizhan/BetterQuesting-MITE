@@ -2,7 +2,6 @@ package com.github.postyizhan.betterquesting.client.gui;
 
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineSource.Tab;
-import com.github.postyizhan.betterquesting.core.BetterQuestingConstants;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -16,8 +15,7 @@ import java.util.function.UnaryOperator;
 final class QuestLineTabs {
     private static final int ICON_SIZE = 12;
     private static final int ICON_GAP = 3;
-    private static final ResourceKey DEFAULT_ICON = new ResourceKey(
-        BetterQuestingConstants.RESOURCE_DOMAIN, "textures/items/quest_book.png");
+    private static final ResourceKey DEFAULT_ICON = QuestLineIcons.DEFAULT_TEXTURE;
 
     private final CanvasRect bounds;
     private final BQTheme theme;
@@ -144,14 +142,8 @@ final class QuestLineTabs {
     }
 
     private ResourceKey resolveIcon(String id) {
-        ItemTypeSpec spec = new ItemTypeSpec();
-        spec.itemId = id;
-        try {
-            ItemSlotRenderer.Appearance appearance = itemAppearance.apply(spec);
-            return appearance == null || appearance.texture() == null ? DEFAULT_ICON : appearance.texture();
-        } catch (RuntimeException unavailableItem) {
-            return DEFAULT_ICON;
-        }
+        ResourceKey texture = QuestLineIcons.texture(id, itemAppearance);
+        return texture == null ? DEFAULT_ICON : texture;
     }
 
     boolean press(int x, int y) {

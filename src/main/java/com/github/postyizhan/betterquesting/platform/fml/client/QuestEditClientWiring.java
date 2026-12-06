@@ -42,6 +42,7 @@ public final class QuestEditClientWiring implements QuestEditAccess {
     private final Consumer<UUID> refresh;
     private final BooleanSupplier treeSupported;
     private final BooleanSupplier linesSupported;
+    private final BooleanSupplier lineDetailsSupported;
     private boolean accessRequested;
     private UUID allowedToken;
     private Pending pending;
@@ -62,12 +63,18 @@ public final class QuestEditClientWiring implements QuestEditAccess {
 
     QuestEditClientWiring(Supplier<UUID> loginToken, LongSupplier clock, Consumer<Packet> sender, Consumer<UUID> refresh,
                           BooleanSupplier treeSupported, BooleanSupplier linesSupported) {
+        this(loginToken, clock, sender, refresh, treeSupported, linesSupported, () -> false);
+    }
+
+    QuestEditClientWiring(Supplier<UUID> loginToken, LongSupplier clock, Consumer<Packet> sender, Consumer<UUID> refresh,
+                          BooleanSupplier treeSupported, BooleanSupplier linesSupported, BooleanSupplier lineDetailsSupported) {
         this.loginToken = loginToken;
         this.clock = clock;
         this.sender = sender;
         this.refresh = refresh;
         this.treeSupported = treeSupported;
         this.linesSupported = linesSupported;
+        this.lineDetailsSupported = lineDetailsSupported;
     }
 
     static void registerReader() {
@@ -92,7 +99,8 @@ public final class QuestEditClientWiring implements QuestEditAccess {
                     ? LoginSyncClientWiring.currentConnectionToken(handler, LoginSyncProtocol.QUEST_EDIT_GUI) : null;
             }, System::nanoTime, Network::sendToServer, id -> QuestSyncClientWiring.refreshDefinition(handler, id),
                 () -> LoginSyncClientWiring.currentConnectionToken(handler, LoginSyncProtocol.QUEST_TREE_EDIT) != null,
-                () -> LoginSyncClientWiring.currentConnectionToken(handler, LoginSyncProtocol.QUEST_LINE_EDIT) != null);
+                () -> LoginSyncClientWiring.currentConnectionToken(handler, LoginSyncProtocol.QUEST_LINE_EDIT) != null,
+                () -> LoginSyncClientWiring.currentConnectionToken(handler, LoginSyncProtocol.QUEST_LINE_DETAILS) != null);
         }
     }
 
@@ -203,6 +211,11 @@ public final class QuestEditClientWiring implements QuestEditAccess {
     }
 
     @Override
+    public boolean lineDetailsAllowed() {
+        return linesAllowed() && lineDetailsSupported.getAsBoolean();
+    }
+
+    @Override
     public void inspectLines(Consumer<Result> reply) {
         if (!linesAllowed()) {
             reply.accept(new Result(Status.DENIED));
@@ -220,7 +233,7 @@ public final class QuestEditClientWiring implements QuestEditAccess {
 
     @Override
     public void saveLine(QuestLineEditRequest edit, Consumer<Result> reply) {
-        if (!linesAllowed()) {
+        if (!linesAllowed() || (edit.hasDetails() && !lineDetailsAllowed())) {
             reply.accept(new Result(Status.DENIED));
             return;
         }
