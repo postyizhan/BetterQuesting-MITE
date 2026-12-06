@@ -11,9 +11,9 @@ import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.CanvasTextCommand;
 import com.github.postyizhan.betterquesting.client.gui.DatabaseQuestLineSource;
 import com.github.postyizhan.betterquesting.client.gui.ItemSlotRenderer;
-import com.github.postyizhan.betterquesting.client.gui.PanelInteractionController;
 import com.github.postyizhan.betterquesting.client.gui.QuestClaimSession;
 import com.github.postyizhan.betterquesting.client.gui.QuestDetail;
+import com.github.postyizhan.betterquesting.client.gui.QuestEditInput.Clipboard;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineSource;
 import com.github.postyizhan.betterquesting.client.gui.QuestListPanelLayout;
 import com.github.postyizhan.betterquesting.client.gui.ThemeRegistry;
@@ -33,10 +33,14 @@ import com.github.postyizhan.betterquesting.network.operation.MutationCodec;
 import com.github.postyizhan.betterquesting.network.operation.MutationRequest;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
+import com.github.postyizhan.betterquesting.questing.edit.EditFieldLimits;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardChoice;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardItem;
+import com.github.postyizhan.betterquesting.standard.rewards.StandardRewardFactories;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
+import com.github.postyizhan.betterquesting.standard.tasks.StandardTaskFactories;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskHunt;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.InputStreamReader;
@@ -54,7 +58,9 @@ import moddedmite.rustedironcore.network.Packet;
 import moddedmite.rustedironcore.network.PacketByteBuf;
 import moddedmite.rustedironcore.network.PacketReader;
 import net.minecraft.GuiScreen;
+import net.minecraft.NBTTagCompound;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.input.Keyboard;
 
 class QuestDetailPanelRasterTest {
     private static final CanvasRect PANEL = new CanvasRect(12, 12, 360, 204);
@@ -66,6 +72,7 @@ class QuestDetailPanelRasterTest {
     private static final int BUTTON_Y = 195;
     private static final int EDIT_X = 308;
     private static final int PANEL_BODY = 0xFF1A1A1A;
+    private static final int INPUT_BODY = 0xFF282828;
     private static final int HOVER = 0xFF536982;
     private static final int DISABLED = 0xFF686868;
     private static final int INACTIVE = 0xFF3C3C3C;
@@ -391,40 +398,286 @@ class QuestDetailPanelRasterTest {
     }
 
     @Test
-    void focusedFieldChangesColorAndTabMovesThroughAllFields() throws Exception {
-        var f = new Fixture("en_US", true);
-        f.allowEditing();
-        f.ready();
-        int x = DETAIL_X + 140;
+    void textInputDrawsACaretOnlyWhenFocusedAndRendersTheTypedValue() throws Exception {
+        var f = Fixture.editing("en_US");
+        int caretX = DETAIL_X + 2 + "First quest".length();
+        int belowGlyphs = BODY_Y + 18;
         f.draw();
-        assertEquals(PANEL_BODY, f.raster.pixel(x, BODY_Y));
-        assertEquals(PANEL_BODY, f.raster.pixel(x, BODY_Y + 20));
-
-        f.enterEdit();
-        f.draw();
-        assertEquals(SELECTION, f.raster.pixel(x, BODY_Y));
-        assertEquals(PANEL_BODY, f.raster.pixel(x, BODY_Y + 20));
+        assertEquals(SELECTION, f.raster.pixel(caretX, belowGlyphs));
+        assertEquals(INPUT_BODY, f.raster.pixel(caretX + 1, belowGlyphs));
         assertTrue(f.text().containsAll(List.of("Save", "Cancel")));
-        for (String label : List.of("Description", "Prerequisites", "Objectives", "Rewards")) {
-            f.screen.keyTyped('\t', PanelInteractionController.KEY_TAB);
-            f.draw();
-            assertEquals(PANEL_BODY, f.raster.pixel(x, BODY_Y));
-            int focusedRow = f.raster.textCommands().stream().filter(command -> label.equals(command.text()))
-                .findFirst().orElseThrow().y();
-            assertEquals(SELECTION, f.raster.pixel(x, focusedRow));
-        }
-        f.screen.keyTyped('\t', PanelInteractionController.KEY_TAB);
+        f.key(Keyboard.KEY_TAB);
         f.draw();
-        assertEquals(SELECTION, f.raster.pixel(x, BODY_Y));
+        assertEquals(INPUT_BODY, f.raster.pixel(caretX, belowGlyphs));
+        assertEquals(SELECTION, f.raster.pixel(DETAIL_X + 2 + "Find a diamond.".length(), BODY_Y + 38));
+
+        f.click(caretX + 1, BODY_Y + 11);
+        f.shift(Keyboard.KEY_LEFT);
+        f.shift(Keyboard.KEY_LEFT);
+        f.draw();
+        assertEquals(SELECTION, f.raster.pixel(caretX - 2, belowGlyphs));
+        assertEquals(HOVER, f.raster.pixel(caretX - 1, belowGlyphs));
+        f.type("!");
+        f.draw();
+        assertTrue(f.text().contains("First que!"));
+        assertEquals(SELECTION, f.raster.pixel(caretX - 1, belowGlyphs));
     }
 
     @Test
-    void failedSaveKeepsInjectedValuesAndUnlocksTheSamePatchForRetry() throws Exception {
+    void caretMovementDeleteBackspaceAndEnterReachTheSavePacket() throws Exception {
+        var f = Fixture.editing("en_US");
+        f.key(Keyboard.KEY_HOME);
+        f.key(Keyboard.KEY_DELETE);
+        f.type("B");
+        f.key(Keyboard.KEY_END);
+        f.key(Keyboard.KEY_BACK);
+        f.type("!");
+        f.key(Keyboard.KEY_LEFT);
+        f.type("t😀");
+        f.key(Keyboard.KEY_RETURN);
+        assertEquals(3, f.editPackets.size());
+        assertEquals("Birst quest😀!", f.sentProperties().getString("name"));
+        assertFalse(f.sentProperties().hasKey("desc"));
+    }
+
+    @Test
+    void multilineEnterAddsALineAndEscapeCancelsTheDraft() throws Exception {
+        var f = Fixture.editing("en_US");
+        f.key(Keyboard.KEY_TAB);
+        f.key(Keyboard.KEY_RETURN);
+        f.type("New line");
+        f.draw();
+        assertTrue(f.raster.textCommands().stream().anyMatch(c -> c.text().equals("New line") && c.x() == DETAIL_X + 2));
+        assertEquals(2, f.editPackets.size());
+        f.key(Keyboard.KEY_ESCAPE);
+        f.draw();
+        assertTrue(f.text().contains("Edit"));
+        assertFalse(f.text().contains("New line"));
+        assertEquals(2, f.editPackets.size());
+    }
+
+    @Test
+    void pastedTitleAndDescriptionAreClippedToTheirValidationLimits() throws Exception {
+        var f = Fixture.editing("en_US");
+        var clipboard = new MemoryClipboard();
+        int titleLimit = EditFieldLimits.QUEST_TITLE.maxChars();
+        int descriptionLimit = EditFieldLimits.QUEST_DESCRIPTION.maxChars();
+        clipboard.contents = "x".repeat(titleLimit) + "Y";
+        f.shortcut(Keyboard.KEY_A, clipboard);
+        f.shortcut(Keyboard.KEY_V, clipboard);
+        f.type("W");
+        f.draw();
+        assertEquals("x".repeat(titleLimit), f.raster.textCommands().stream()
+            .filter(c -> c.x() == DETAIL_X + 2 && c.y() == BODY_Y + 10).findFirst().orElseThrow().text());
+        f.key(Keyboard.KEY_TAB);
+        clipboard.contents = "文".repeat(descriptionLimit) + "Z";
+        f.shortcut(Keyboard.KEY_A, clipboard);
+        f.shortcut(Keyboard.KEY_V, clipboard);
+        f.clickClaim();
+        assertEquals(3, f.editPackets.size());
+        assertEquals("x".repeat(titleLimit), f.sentProperties().getString("name"));
+        assertEquals("文".repeat(descriptionLimit), f.sentProperties().getString("desc"));
+    }
+
+    @Test
+    void clipboardShortcutsReportMissingCapabilityAndCopyOrReplaceWhenAvailable() throws Exception {
+        var f = Fixture.editing("en_US");
+        for (int key : List.of(Keyboard.KEY_A, Keyboard.KEY_C, Keyboard.KEY_V)) {
+            f.shortcut(key, null);
+            f.draw();
+            assertTrue(f.text().contains("Clipboard disabled"));
+        }
+        f.type("!");
+        f.draw();
+        assertTrue(f.text().contains("First quest!"), "disabled Select All must leave the caret and selection alone");
+        assertFalse(f.text().contains("Clipboard disabled"));
+
+        var clipboard = new MemoryClipboard();
+        f.shortcut(Keyboard.KEY_A, clipboard);
+        f.shortcut(Keyboard.KEY_C, clipboard);
+        assertEquals("First quest!", clipboard.contents);
+        clipboard.contents = "A😀B\u0000";
+        f.shortcut(Keyboard.KEY_V, clipboard);
+        f.key(Keyboard.KEY_LEFT);
+        f.key(Keyboard.KEY_BACK);
+        f.draw();
+        assertTrue(f.text().contains("AB"), "Backspace removes the complete pasted code point");
+        assertFalse(f.text().contains("Clipboard disabled"));
+    }
+
+    @Test
+    void blankTitleCannotSendAndEmptyDescriptionCanClearTheField() throws Exception {
+        var f = Fixture.editing("en_US");
+        f.replaceField("   ");
+        f.draw();
+        assertTrue(f.text().contains("Enter text"));
+        assertEquals(DISABLED, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.key(Keyboard.KEY_RETURN);
+        f.clickClaim();
+        assertEquals(2, f.editPackets.size());
+
+        f.replaceField("Revised");
+        f.key(Keyboard.KEY_TAB);
+        f.replaceField("");
+        f.clickClaim();
+        assertEquals(3, f.editPackets.size());
+        assertTrue(f.sentProperties().hasKey("desc"));
+        assertEquals("", f.sentProperties().getString("desc"));
+    }
+
+    @Test
+    void invalidXpDisablesSaveDraftAndShowsTheFieldError() throws Exception {
+        var f = Fixture.editing("en_US");
+        f.openType("Items", "Experience");
+        f.clickText("XP amount");
+        for (String invalid : List.of("-1", "abc")) {
+            f.replaceField(invalid);
+            f.draw();
+            assertEquals(DISABLED, f.raster.pixel(DETAIL_X, BUTTON_Y), invalid);
+            assertTrue(f.raster.textCommands().stream().anyMatch(c -> c.text().equals("Use whole XP ≥ 0")
+                && c.color() == 0xFFFF9090));
+            f.key(Keyboard.KEY_RETURN);
+            f.clickClaim();
+            f.draw();
+            assertTrue(f.text().containsAll(List.of(invalid, "XP amount", "Save draft")));
+            assertEquals(2, f.editPackets.size());
+        }
+
+        f.replaceField("0");
+        f.draw();
+        assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        assertFalse(f.text().contains("Use whole XP ≥ 0"));
+        f.key(Keyboard.KEY_RETURN);
+        f.draw();
+        assertTrue(f.text().containsAll(List.of("Experience *", "Discard entry drafts")));
+        assertEquals(DISABLED, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.clickClaim();
+        assertEquals(2, f.editPackets.size());
+        assertInstanceOf(RewardItem.class, f.quests.get(QUEST).getRewards().getValue(0));
+        f.clickText("Discard entry drafts");
+        f.draw();
+        assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));
+    }
+
+    @Test
+    void choosingAnotherTaskTypeChangesTheSubEditorAndEscapeRestoresTheQuestForm() throws Exception {
+        var f = Fixture.editing("en_US");
+        f.draw();
+        f.clickText("Manual confirmation");
+        f.draw();
+        assertTrue(f.text().containsAll(List.of("Type", "Required")));
+        assertFalse(f.text().contains("Quantity"));
+        f.clickText("Manual confirmation [+]");
+        f.draw();
+        f.clickText("Hunt creatures");
+        f.draw();
+        assertTrue(f.text().containsAll(List.of("Target ID", "Zombie", "NBT tag count", "0", "Quantity", "1")));
+        f.clickText("Required");
+        f.draw();
+        assertTrue(f.text().contains("Optional"));
+        f.clickText("Zombie");
+        f.type("x");
+        f.draw();
+        assertTrue(f.text().contains("Zombie"));
+        assertFalse(f.text().contains("Zombiex"));
+        f.key(Keyboard.KEY_ESCAPE);
+        f.draw();
+        assertTrue(f.text().containsAll(List.of("Title", "Manual confirmation", "Items")));
+        assertFalse(f.text().contains("Hunt creatures *"));
+        assertEquals(2, f.editPackets.size());
+    }
+
+    @Test
+    void entryRowsUseStoredFieldsWithoutDisplayingTargetNbtContents() throws Exception {
+        var f = new Fixture("zh_CN", true);
+        var hunt = new TaskHunt();
+        hunt.idName = "Skeleton";
+        hunt.required = 17;
+        hunt.targetTags.setString("Fixture", "hidden fixture text");
+        f.quests.get(QUEST).getTasks().add(7, hunt);
+        f.allowEditing();
+        f.ready();
+        f.enterEdit();
+        f.draw();
+        f.clickText("狩猎生物");
+        f.draw();
+        assertTrue(f.text().containsAll(List.of("目标 ID", "Skeleton", "NBT 顶层标签数", "1", "数量", "17")));
+        assertFalse(f.text().stream().anyMatch(label -> label.contains("Fixture") || label.contains("hidden fixture text")));
+        assertEquals(2, f.editPackets.size());
+    }
+
+    @Test
+    void rewardFormsUseTheLocalCommandPrefixPolicyAndValidateItemIdsAndScores() throws Exception {
+        String property = "bq.reward.commandAllowlist";
+        String previous = System.setProperty(property, "say");
+        Fixture f;
+        try {
+            f = Fixture.editing("en_US");
+        } finally {
+            if (previous == null) System.clearProperty(property);
+            else System.setProperty(property, previous);
+        }
+        f.openType("Items", "Command");
+        f.clickText("Command text");
+        f.replaceField("sayx hi");
+        f.draw();
+        assertTrue(f.text().contains("Prefix is outside the local allowlist"));
+        assertEquals(DISABLED, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.replaceField("/say hi");
+        f.draw();
+        assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.key(Keyboard.KEY_ESCAPE);
+
+        f.openType("Items", "Item choice");
+        f.clickText("Item ID");
+        f.replaceField("minecraft:nonexistent_fixture_item");
+        f.draw();
+        assertTrue(f.text().contains("Unknown item ID"));
+        assertEquals(DISABLED, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.replaceField("minecraft:diamond");
+        f.draw();
+        assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.key(Keyboard.KEY_ESCAPE);
+
+        f.openType("Items", "Scoreboard");
+        f.clickText("Score value");
+        f.replaceField("-12");
+        f.draw();
+        assertTrue(f.text().containsAll(List.of("Score objective", "Score mode", "-12")));
+        assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.replaceField("1.5");
+        f.draw();
+        assertTrue(f.text().contains("Enter a whole score"));
+        assertEquals(DISABLED, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        assertEquals(2, f.editPackets.size());
+    }
+
+    @Test
+    void commandDraftShowsWhenNoLocalPrefixPolicyIsConfigured() throws Exception {
+        String property = "bq.reward.commandAllowlist";
+        String previous = System.clearProperty(property);
+        Fixture f;
+        try {
+            f = Fixture.editing("zh_CN");
+        } finally {
+            if (previous != null) System.setProperty(property, previous);
+        }
+        f.openType("物品", "命令");
+        f.clickText("命令文本");
+        f.replaceField("say hi");
+        f.draw();
+        assertTrue(f.text().contains("本地命令白名单不可用"));
+        assertEquals(DISABLED, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        assertEquals(2, f.editPackets.size());
+    }
+
+    @Test
+    void failedSaveKeepsTypedValuesAndUnlocksTheSamePatchForRetry() throws Exception {
         var f = new Fixture("zh_CN", true);
         f.allowEditing();
         f.ready();
         f.enterEdit();
-        f.injectDraft("Draft title", "Draft description");
+        f.typeDraft("Draft title", "Draft description");
 
         f.clickClaim(); // Save takes the primary footer button's place.
         f.draw(DETAIL_X + 1, BUTTON_Y + 1);
@@ -462,7 +715,7 @@ class QuestDetailPanelRasterTest {
         f.allowEditing();
         f.ready();
         f.enterEdit();
-        f.injectDraft("Discard this", "Discard that");
+        f.typeDraft("Discard this", "Discard that");
         f.clickEdit(); // Cancel takes the secondary footer button's place.
         f.draw();
         assertFalse(f.text().contains("Discard this"));
@@ -470,7 +723,7 @@ class QuestDetailPanelRasterTest {
         assertTrue(f.text().contains("First quest"));
 
         f.enterEdit();
-        f.injectDraft("Client draft", "Local description");
+        f.typeDraft("Client draft", "Local description");
         f.clickClaim();
         f.draw();
         assertEquals("First quest", f.detailText().get(0));
@@ -491,6 +744,19 @@ class QuestDetailPanelRasterTest {
         f.draw();
         assertTrue(f.detailText().containsAll(List.of("Title", "Second quest", "Description", "Prerequisites",
             QUEST.toString(), "Objectives", "Rewards")));
+    }
+
+    private static final class MemoryClipboard implements Clipboard {
+        String contents = "";
+
+        @Override
+        public Optional<String> read() { return Optional.of(contents); }
+
+        @Override
+        public boolean write(String text) {
+            contents = text;
+            return true;
+        }
     }
 
     private static final class Fixture {
@@ -527,6 +793,10 @@ class QuestDetailPanelRasterTest {
 
         Fixture(CanvasRect panel, String title, String description, String locale, boolean choice, boolean editable) throws Exception {
             edits = editable ? new QuestEditClientWiring(() -> TOKEN, () -> nanoTime, editPackets::add, refreshed::add) : null;
+            if (editable) {
+                StandardTaskFactories.register();
+                StandardRewardFactories.register();
+            }
             var quest = quests.createNew(QUEST);
             quest.setProperty(NativeProps.NAME, title);
             quest.setProperty(NativeProps.DESC, description);
@@ -566,11 +836,17 @@ class QuestDetailPanelRasterTest {
                     return detailAvailable ? database.detail(id) : Optional.empty();
                 }
             };
-            var book = new QuestListScreenOpener.QuestBook(() -> panel, themes, ThemeRegistry.DEFAULT_ID, raster,
-                translations(locale), source, Optional::empty, session,
-                spec -> new ItemSlotRenderer.Appearance("Diamond", ITEM_TEXTURE), edits, opened::set);
-            assertTrue(book.open(QuestListPanelLayout.QUEST_LINES_TAB));
-            screen = assertInstanceOf(MiteCanvasScreen.class, opened.get());
+            if (editable) {
+                screen = MiteCanvasScreen.forQuestLine(panel, source, themes.resolve(ThemeRegistry.DEFAULT_ID), raster,
+                    translations(locale), id -> {}, session, spec -> new ItemSlotRenderer.Appearance("Diamond", ITEM_TEXTURE),
+                    edits, "minecraft:diamond"::equals);
+            } else {
+                var book = new QuestListScreenOpener.QuestBook(() -> panel, themes, ThemeRegistry.DEFAULT_ID, raster,
+                    translations(locale), source, Optional::empty, session,
+                    spec -> new ItemSlotRenderer.Appearance("Diamond", ITEM_TEXTURE), opened::set);
+                assertTrue(book.open(QuestListPanelLayout.QUEST_LINES_TAB));
+                screen = assertInstanceOf(MiteCanvasScreen.class, opened.get());
+            }
             var buttonList = GuiScreen.class.getDeclaredField("buttonList");
             buttonList.setAccessible(true);
             buttonList.set(screen, new ArrayList<>());
@@ -580,6 +856,30 @@ class QuestDetailPanelRasterTest {
         void click(int x, int y) {
             screen.mouseClicked(x, y, 0);
             screen.mouseMovedOrUp(x, y, 0);
+        }
+
+        static Fixture editing(String locale) throws Exception {
+            var fixture = new Fixture(locale, true);
+            fixture.allowEditing();
+            fixture.ready();
+            fixture.enterEdit();
+            return fixture;
+        }
+
+        void clickText(String label) {
+            var row = raster.textCommands().stream().filter(c -> c.x() >= DETAIL_X && c.y() >= BODY_Y
+                && c.y() < BUTTON_Y && c.text().equals(label)).findFirst().orElseThrow(() -> new AssertionError(label));
+            click(row.x() + 1, row.y() + 1);
+        }
+
+        void openType(String row, String option) {
+            draw();
+            clickText(row);
+            draw();
+            clickText(row + " [+]");
+            draw();
+            clickText(option);
+            draw();
         }
 
         void clickNode() {
@@ -620,17 +920,38 @@ class QuestDetailPanelRasterTest {
             replyEdit(new Result(Status.READY, new Snapshot(7, "First quest", "Find a diamond.")));
         }
 
-        void injectDraft(String title, String description) throws ReflectiveOperationException {
-            // Test-only input seam. No production key handler invokes this method.
-            var pageField = MiteCanvasScreen.class.getDeclaredField("questLine");
-            pageField.setAccessible(true);
-            Object page = pageField.get(screen);
-            var panelField = page.getClass().getDeclaredField("detail");
-            panelField.setAccessible(true);
-            Object panel = panelField.get(page);
-            var input = panel.getClass().getDeclaredMethod("replaceDraftText", String.class, String.class);
-            input.setAccessible(true);
-            input.invoke(panel, title, description);
+        void key(int code) {
+            screen.keyTyped('\0', code);
+        }
+
+        void shift(int code) {
+            screen.editKeyTyped('\0', code, false, true, input -> Optional.empty());
+        }
+
+        void shortcut(int code, Clipboard clipboard) {
+            screen.editKeyTyped('\0', code, true, false, input -> Optional.ofNullable(clipboard));
+        }
+
+        void type(String text) {
+            for (int i = 0; i < text.length(); i++) screen.keyTyped(text.charAt(i), Keyboard.KEY_NONE);
+        }
+
+        void replaceField(String text) {
+            key(Keyboard.KEY_HOME);
+            shift(Keyboard.KEY_END);
+            key(Keyboard.KEY_BACK);
+            type(text);
+        }
+
+        void typeDraft(String title, String description) {
+            replaceField(title);
+            key(Keyboard.KEY_TAB);
+            replaceField(description);
+        }
+
+        NBTTagCompound sentProperties() {
+            var request = QuestEditRequest.decode(lastEditRequest()).orElseThrow();
+            return request.edit().entries().get(0).config().getCompoundTag("properties").getCompoundTag("betterquesting");
         }
 
         MutationRequest lastEditRequest() {

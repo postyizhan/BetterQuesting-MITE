@@ -4,6 +4,7 @@ import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuest;
 import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
 import com.github.postyizhan.betterquesting.api.storage.DBEntry;
+import com.github.postyizhan.betterquesting.questing.edit.QuestEditEntry;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardChoice;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardItem;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
@@ -14,11 +15,19 @@ import java.util.UUID;
 
 /** Detached presentation of a quest definition, shared by the remote and integrated quest books. */
 public record QuestDetail(String title, String description, List<UUID> prerequisites,
-                          List<String> objectives, List<Reward> rewards) {
+                          List<String> objectives, List<Reward> rewards,
+                          List<QuestEditEntry> objectiveEntries, List<QuestEditEntry> rewardEntries) {
     public QuestDetail {
         prerequisites = List.copyOf(prerequisites);
         objectives = List.copyOf(objectives);
         rewards = List.copyOf(rewards);
+        objectiveEntries = List.copyOf(objectiveEntries);
+        rewardEntries = List.copyOf(rewardEntries);
+    }
+
+    public QuestDetail(String title, String description, List<UUID> prerequisites, List<String> objectives,
+                       List<Reward> rewards) {
+        this(title, description, prerequisites, objectives, rewards, List.of(), List.of());
     }
 
     public QuestDetail(String title, String description, List<String> objectives, List<Reward> rewards) {
@@ -26,7 +35,7 @@ public record QuestDetail(String title, String description, List<UUID> prerequis
     }
 
     QuestDetail withText(String title, String description) {
-        return new QuestDetail(title, description, prerequisites, objectives, rewards);
+        return new QuestDetail(title, description, prerequisites, objectives, rewards, objectiveEntries, rewardEntries);
     }
 
     public record Reward(String name, List<ItemSlotView.Stack> items, int choiceSlot, List<Integer> optionIndices) {
@@ -41,12 +50,14 @@ public record QuestDetail(String title, String description, List<UUID> prerequis
     }
 
     public static QuestDetail capture(IQuest quest) {
+        var tasks = quest.getTasks().getEntries().stream().map(DBEntry::getValue).filter(Objects::nonNull).toList();
+        var rewards = quest.getRewards().getEntries().stream().filter(entry -> entry.getValue() != null).toList();
         return new QuestDetail(quest.getProperty(NativeProps.NAME), quest.getProperty(NativeProps.DESC),
             quest.getRequirements().stream().sorted().toList(),
-            quest.getTasks().getEntries().stream().map(DBEntry::getValue).filter(Objects::nonNull)
-                .map(task -> task.getUnlocalisedName()).toList(),
-            quest.getRewards().getEntries().stream().filter(entry -> entry.getValue() != null)
-                .map(QuestDetail::captureReward).toList());
+            tasks.stream().map(task -> task.getUnlocalisedName()).toList(),
+            rewards.stream().map(QuestDetail::captureReward).toList(),
+            tasks.stream().map(QuestEditEntry::task).toList(),
+            rewards.stream().map(entry -> QuestEditEntry.reward(entry.getValue())).toList());
     }
 
     private static Reward captureReward(DBEntry<IReward> entry) {

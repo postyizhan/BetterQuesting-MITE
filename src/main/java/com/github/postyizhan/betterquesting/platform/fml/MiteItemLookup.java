@@ -22,7 +22,7 @@ public final class MiteItemLookup {
         return item != null ? item : findLegacyItem(id);
     }
 
-    static Item findLegacyItem(String itemId) {
+    public static Item findLegacyItem(String itemId) {
         if (itemId == null) return null;
         if (itemId.startsWith("mite:")) return findNumberedItem(itemId.substring("mite:".length()));
         if (!itemId.startsWith("minecraft:")) return null;

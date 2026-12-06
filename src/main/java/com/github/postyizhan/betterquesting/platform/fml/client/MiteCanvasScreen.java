@@ -16,6 +16,7 @@ import com.github.postyizhan.betterquesting.client.gui.ItemSlotView;
 import com.github.postyizhan.betterquesting.client.gui.PanelInteractionController;
 import com.github.postyizhan.betterquesting.client.gui.QuestClaimSession;
 import com.github.postyizhan.betterquesting.client.gui.QuestEditAccess;
+import com.github.postyizhan.betterquesting.client.gui.QuestEditInput;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineCanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineLayout;
 import com.github.postyizhan.betterquesting.client.gui.QuestLinePage;
@@ -24,6 +25,8 @@ import com.github.postyizhan.betterquesting.client.gui.QuestListCanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.QuestListKeyInput;
 import com.github.postyizhan.betterquesting.client.gui.QuestListPanelLayout;
 import com.github.postyizhan.betterquesting.client.gui.QuestListQueryState;
+import com.github.postyizhan.betterquesting.platform.fml.MiteItemLookup;
+import com.github.postyizhan.betterquesting.platform.fml.MiteRewardCommands;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,8 +36,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import net.minecraft.I18n;
+import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
 /**
@@ -226,6 +231,15 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         UnaryOperator<String> translate, Consumer<String> action, QuestClaimSession claims,
         Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance, QuestEditAccess edits
     ) {
+        return forQuestLine(panelBounds, source, theme, target, translate, action, claims, itemAppearance, edits,
+            id -> MiteItemLookup.findLegacyItem(id) != null);
+    }
+
+    static MiteCanvasScreen forQuestLine(
+        CanvasRect panelBounds, QuestLineSource source, BQTheme theme, CanvasDrawTarget target,
+        UnaryOperator<String> translate, Consumer<String> action, QuestClaimSession claims,
+        Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance, QuestEditAccess edits, Predicate<String> itemIds
+    ) {
         Optional<QuestLineSource.Line> data;
         try {
             data = source.load().filter(line -> !line.requirements().isEmpty());
@@ -238,7 +252,8 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         if (data.isEmpty()) {
             return forNotice(panel, QuestListPanelLayout.QUEST_LINES_TAB, QUEST_LINE_EMPTY, target, translate, action);
         }
-        QuestLinePage page = new QuestLinePage(panel, source, data.get(), target, translate, claims, itemAppearance, edits);
+        QuestLinePage page = new QuestLinePage(panel, source, data.get(), target, translate, claims, itemAppearance, edits,
+            itemIds, edits == null ? Optional.empty() : MiteRewardCommands.editorAllowlist());
         Panel controls = new Panel(panel, panel.createControls(QuestListPanelLayout.QUEST_LINES_TAB), translate, action);
         return new MiteCanvasScreen(controls, new CanvasRenderAdapter(target), CanvasAdapterListener.NO_OP, null, page);
     }
@@ -321,7 +336,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
     }
 
     /**
-     * Offers a key to the search session before the platform sees it. A key that edits the query
+     * Sends keys to the modal quest editor before the search or platform handlers. A key that edits the query
      * rebuilds the canvas and installs it through
      * {@link PanelInteractionController#replaceContent(CanvasModel, int)}, which also resets the
      * scroll offset to the top; only when that installation really succeeded is the key consumed
@@ -341,8 +356,11 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
      */
     @Override
     protected void keyTyped(char character, int keyCode) {
-        if (questLine != null && ((keyCode == PanelInteractionController.KEY_TAB && questLine.moveEditFocus())
-            || (keyCode == QuestListKeyInput.KEY_ESCAPE && questLine.cancelEdit()))) {
+        if (questLine != null && questLine.editing()) {
+            boolean keyboard = Keyboard.isCreated();
+            boolean control = keyboard && (isCtrlKeyDown()
+                || Keyboard.isKeyDown(Keyboard.KEY_LCONTROL) || Keyboard.isKeyDown(Keyboard.KEY_RCONTROL));
+            editKeyTyped(character, keyCode, control, keyboard && isShiftKeyDown(), MiteQuestEditInput::clipboard);
             return;
         }
         if (keyCode == QuestListKeyInput.KEY_ESCAPE && slotPanel != null && slotPanel.cancel()) {
@@ -363,6 +381,12 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
             }
         }
         super.keyTyped(character, keyCode);
+    }
+
+    void editKeyTyped(char character, int keyCode, boolean control, boolean shift,
+                      Function<QuestEditInput, Optional<QuestEditInput.Clipboard>> clipboard) {
+        var input = MiteQuestEditInput.translate(character, keyCode, control, shift);
+        if (input != null) questLine.keyTyped(input, clipboard.apply(input));
     }
 
     @Override

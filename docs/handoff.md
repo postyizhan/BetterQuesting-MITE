@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+任务编辑 GUI 第 2 片从 **4375 / 0 / 0 / 0** 增至 **4385 / 0 / 0 / 0**，离线全量重跑汇总 441 份 JUnit XML。真实按键、条目草稿、字段校验与三次反转见 §12.156。
+
 任务编辑 GUI 从干净副本 `a7d8c40` 的 **4362 / 0 / 0 / 0** 增至 **4375 / 0 / 0 / 0**。离线全量重跑汇总 441 份 JUnit XML。权限、无头栅格、保存回包和两次反转见 §12.155。
 
 阶段 7 奖励发放与续领从干净副本的 **4345 / 0 / 0 / 0** 增至 **4362 / 0 / 0 / 0**。离线全量重跑汇总 440 份 JUnit XML。四类执行路径、两次反转和 Mac 专服取证见 §12.154。
@@ -4385,4 +4387,35 @@ TCP 依次收到 `REJECTED`、`CHOICE_REQUIRED`、查询态 `CHOICE_REQUIRED`、
 
 指定异源审核待补。Claude 烟测返回 `403 Insufficient account balance`，Antigravity 返回 `403 PERMISSION_DENIED`，已配置的两个 Gemini 路由返回 `model_not_found`。Qwen 与 GLM 的只读补审因超时或输出截断未形成报告。
 
-真实图形客户端验收待补。下一片先为标题和描述接真实文本输入，再为目标编辑器接结构化字段及服务端校验。
+真实图形客户端验收待补。文本输入与结构化条目草稿接线见 §12.156。
+
+### 12.156 任务编辑 GUI 第 2 片，文本输入与目标、奖励条目草稿
+
+任务线编辑模式从 `MiteCanvasScreen.keyTyped` 接收字符、退格、删除、方向键、Home、End 和 Tab。鼠标点击移动光标，Shift 扩展选区。单行 Enter 提交当前表单，描述框 Enter 换行，Esc 依次取消展开的类型列表、子编辑器或任务草稿。剪贴板由客户端适配层提供。映射中间 jar 的 `GuiScreen.handleKeyboardInput` 调用 `keyTyped(CI)V`，其自带剪贴板方法通过 AWT 访问系统剪贴板并吞掉访问异常。编辑器直接检查这项能力，缺失或读写失败时禁用相应操作并显示本地化提示。
+
+标题和描述共用 `EditFieldLimits` 的 128 与 4096 UTF-16 码元上限。输入与粘贴按完整字符裁剪，客户端在生成补丁之前按字段校验。保存继续使用现有版本号和 `QuestEditPayload.editText`，失败的回执保留文本草稿。
+
+已加载的目标和奖励定义提供脱离数据库的条目字段。目标子编辑器从 `TaskRegistry` 取类型候选，支持必需或可选、适用类型的数量，以及只读目标 ID 和 NBT 顶层标签数。奖励有物品、XP、命令、计分板及选择五种表单。物品验证走领取使用的旧版 ID 查找，命令模板复用本进程 `bq.reward.commandAllowlist` 的前缀规则。专服的运行时白名单配置待同步。字段标签与错误均有中英文 lang 键。
+
+`QuestEditValidation.checkUnchangedTable` 要求任何随请求携带的 `tasks` 和 `rewards` 与服务端的现有表完全相同。该约束下，子编辑器的「保存草稿」将改动保留在当前编辑会话。主表单显示草稿标记与提示，用户可丢弃条目修改后保存任务文本。
+
+| 检查 | 无头断言 |
+|---|---|
+| 光标与选区 | 标题的 `(214,85)` 从 `FFE6B865` 变为 Tab 后的 `FF282828`，描述末尾出现光标。选中末尾两个字符时 `(212,85)` 是光标色，`(213,85)` 是 `FF536982`。输入 `!` 后文本命令包含 `First que!`。 |
+| 键盘与剪贴板 | Home、Delete、Backspace、方向键及字符输入产生确切的标题补丁 `Birst quest😀!`。多行 Enter 绘出新行且不触发发送。剪贴板缺失时 Ctrl+A/C/V 均给出提示，字段内容保留。可用时 Ctrl+C 复制选区，Ctrl+V 替换选区，退格删除完整的补充字符。 |
+| 长度与文本校验 | 129 码元标题裁至 128，4097 码元中文描述裁至 4096，解码实际发送补丁核对两字段。空白标题禁用保存与 Enter，空描述可写入清空属性。 |
+| XP 与无效字段 | `-1` 与 `abc` 时 `(201,195)` 为禁用色 `FF686868`，显示 `Use whole XP ≥ 0`，Enter 与点击都无法应用。`0` 恢复可用色 `FF404040`。应用只改变本地条目。命令前缀边界、白名单缺失、无效物品 ID 和小数分数均有断言。无头物品测试注入固定查找结果。 |
+| 目标类型与摘要 | 手动确认初始无数量字段。切换到狩猎后出现 `Zombie`、NBT 标签数及数量。切换必需与可选会更新行，目标 ID 保持只读。第二个目标独立展示其 `Skeleton`、数量 `17` 与 NBT 标签数 `1`。 |
+| 文本往返 | 真实按键替代第一片的草稿注入。失败保留字段，重试补丁相同，成功显示服务端回执值，Esc 可丢弃草稿。 |
+
+三次反转使用 `./gradlew --offline test --rerun-tasks --console=plain --tests '*QuestDetailPanelRasterTest'`，定向对照组为 **29 / 0 / 0 / 0**。核对每次变异源码及失败 XML 后用 `cmp` 与 SHA-256 核实恢复。
+
+| 临时变异 | XML 四元组 | 失败断言 |
+|---|---|---|
+| 移除粘贴循环中的长度裁剪 | 29 / 1 / 0 / 0 | `pastedTitleAndDescriptionAreClippedToTheirValidationLimits` 的标题多出第 129 个字符 `Y`。 |
+| 条目保存绕过字段有效性 | 29 / 3 / 0 / 0 | `invalidXpDisablesSaveDraftAndShowsTheFieldError`、`rewardFormsUseTheLocalCommandPrefixPolicyAndValidateItemIdsAndScores`、`commandDraftShowsWhenNoLocalPrefixPolicyIsConfigured` 的保存按钮在 `(201,195)` 从禁用色 `FF686868` 变为 `FF404040`。 |
+| 临时去掉光标绘制 | 29 / 1 / 0 / 0 | `textInputDrawsACaretOnlyWhenFocusedAndRendersTheTypedValue` 在 `(214,85)` 得到输入框底色 `FF282828`。 |
+
+恢复后用 `./gradlew --offline clean test --rerun-tasks --console=plain` 完整重跑。将 NBT 摘要提取移到 `questing/edit` 后，画布分层断言通过。441 份 XML 汇总 **4385 / 0 / 0 / 0**，含 29 项详情栅格测试。
+
+待办为服务端条目持久化、专服命令白名单同步、图标和贴图选择器，以及真实图形客户端的键盘、剪贴板与注册表查找验收。指定异源审核待补。Claude 两次烟测返回 `403 Insufficient account balance`，Antigravity 返回 `403 PERMISSION_DENIED`，配置的 Gemini Carbon 与 Hydrogen Sonar 均返回 `model_not_found`。烟测仅发送 `OK` 探针。

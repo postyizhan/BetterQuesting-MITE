@@ -98,10 +98,10 @@ final class QuestEditValidation {
     private static boolean validProperty(IPropertyType<?> property, Object value, NBTBase tag) {
         if (value instanceof String text) {
             if (text.isEmpty()) return property != NativeProps.NAME;
-            int maxChars = property == NativeProps.NAME ? 128 : property == NativeProps.DESC ? 4096 : 256;
-            boolean multiline = property == NativeProps.DESC || property == NativeProps.NOTIFICATION_SUBTITLE;
-            return EditFieldLimits.check(text, new EditFieldLimits.Limits(maxChars, multiline))
-                == EditFieldLimits.Violation.OK;
+            EditFieldLimits.Limits limits = property == NativeProps.NAME ? EditFieldLimits.QUEST_TITLE
+                : property == NativeProps.DESC ? EditFieldLimits.QUEST_DESCRIPTION
+                : new EditFieldLimits.Limits(256, property == NativeProps.NOTIFICATION_SUBTITLE);
+            return EditFieldLimits.check(text, limits) == EditFieldLimits.Violation.OK;
         }
         if (value instanceof Enum<?> option) {
             return option.name().equals(((NBTTagString) tag).data);

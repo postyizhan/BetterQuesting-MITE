@@ -5,11 +5,8 @@ package com.github.postyizhan.betterquesting.questing.edit;
  * "all edit requests pass permission, object-version and field-limit validation" requirement at the
  * field level.
  *
- * <p>Upstream BetterQuesting stores names, descriptions and other text fields without any length
- * check, so there is no upstream constant to copy. This class therefore <b>does not decide the
- * limits</b>: the caller supplies a {@link Limits} value whose caps come from the server's own
- * configuration or from a fixed policy chosen there. The class only applies the checks uniformly
- * so every editor field is validated by the same code.</p>
+ * <p>The quest book and the transaction share the limits for quest titles and descriptions.
+ * Callers validating other fields supply their own {@link Limits}.</p>
  *
  * <p>Checks are applied in this order and the first failure is reported:</p>
  * <ol>
@@ -30,6 +27,8 @@ package com.github.postyizhan.betterquesting.questing.edit;
  * <p>This class is stateless and side-effect free.</p>
  */
 public final class EditFieldLimits {
+    public static final Limits QUEST_TITLE = new Limits(128, false);
+    public static final Limits QUEST_DESCRIPTION = new Limits(4096, true);
 
     private EditFieldLimits() {
     }

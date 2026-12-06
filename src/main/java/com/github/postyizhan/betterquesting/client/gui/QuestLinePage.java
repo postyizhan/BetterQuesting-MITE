@@ -2,8 +2,10 @@ package com.github.postyizhan.betterquesting.client.gui;
 
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /** One interactive view of a quest graph and its selected quest. */
@@ -18,19 +20,21 @@ public final class QuestLinePage {
     public QuestLinePage(QuestListPanelLayout layout, QuestLineSource source, QuestLineSource.Line line,
                          CanvasDrawTarget target, UnaryOperator<String> translate, QuestClaimSession claims,
                          Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance) {
-        this(layout, source, line, target, translate, claims, itemAppearance, null);
+        this(layout, source, line, target, translate, claims, itemAppearance, null, id -> false, Optional.empty());
     }
 
     public QuestLinePage(QuestListPanelLayout layout, QuestLineSource source, QuestLineSource.Line line,
                          CanvasDrawTarget target, UnaryOperator<String> translate, QuestClaimSession claims,
-                         Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance, QuestEditAccess edits) {
+                         Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance, QuestEditAccess edits,
+                         Predicate<String> itemIds, Optional<Predicate<String>> commandAllowlist) {
         var panes = layout.questLinePanes();
         graphBounds = panes.graph();
         theme = layout.theme();
         QuestLineLayout questLayout = new QuestLineLayout(line.requirements(), theme);
         nodes = questLayout.project(graphBounds, 1, 0, 0);
         graph = QuestLineCanvasModel.of(questLayout, graphBounds, 1, nodes, line.completed());
-        detail = new QuestDetailPanel(panes.detail(), theme, source, target, translate, claims, itemAppearance, edits);
+        detail = new QuestDetailPanel(panes.detail(), theme, source, target, translate, claims, itemAppearance, edits,
+            itemIds, commandAllowlist);
     }
 
     public void update() {
@@ -69,12 +73,8 @@ public final class QuestLinePage {
         return detail.modal();
     }
 
-    public boolean moveEditFocus() {
-        return detail.moveEditFocus();
-    }
-
-    public boolean cancelEdit() {
-        return detail.cancelEdit();
+    public void keyTyped(QuestEditInput input, Optional<QuestEditInput.Clipboard> clipboard) {
+        detail.keyTyped(input, clipboard);
     }
 
     public boolean release(int x, int y) {

@@ -3,13 +3,15 @@ package com.github.postyizhan.betterquesting.platform.fml;
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 import java.util.regex.Pattern;
 
 /** Server-local command policy for quest rewards. */
-final class MiteRewardCommands {
+public final class MiteRewardCommands {
     static final String ALLOWLIST_PROPERTY = "bq.reward.commandAllowlist";
     private static final Pattern VERB = Pattern.compile("[a-z][a-z0-9_-]*");
     private static final Pattern PLAYER_NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
@@ -24,6 +26,13 @@ final class MiteRewardCommands {
     MiteRewardCommands(String allowlist) {
         prefixes = Arrays.stream(allowlist.split(",")).map(MiteRewardCommands::normalize)
             .filter(prefix -> prefix != null).toList();
+    }
+
+    /** Prefix check for command templates using the policy configured in this JVM. */
+    public static Optional<Predicate<String>> editorAllowlist() {
+        var policy = new MiteRewardCommands(System.getProperty(ALLOWLIST_PROPERTY, ""));
+        return policy.prefixes.isEmpty() ? Optional.empty()
+            : Optional.of(command -> policy.matchPrefix(command) != null);
     }
 
     private static String normalize(String command) {
@@ -42,13 +51,18 @@ final class MiteRewardCommands {
             expanded = null;
         }
         if (expanded != null) expanded = expanded.replace("VAR_UUID", player.toString()).replace("VAR_NAME", name);
-        String normalized = normalize(expanded);
-        if (normalized == null || prefixes.stream().noneMatch(prefix ->
-            normalized.equals(prefix) || normalized.startsWith(prefix + " "))) {
+        String normalized = matchPrefix(expanded);
+        if (normalized == null) {
             BetterQuestingMod.LOGGER.warn("BetterQuesting refused command reward player={} quest={}", player, quest);
             return null;
         }
         return normalized;
+    }
+
+    private String matchPrefix(String command) {
+        String normalized = normalize(command);
+        return normalized != null && prefixes.stream().anyMatch(prefix ->
+            normalized.equals(prefix) || normalized.startsWith(prefix + " ")) ? normalized : null;
     }
 
     boolean allows(String command, String name, UUID player, UUID quest) {
