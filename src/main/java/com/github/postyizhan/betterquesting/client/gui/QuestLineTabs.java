@@ -107,7 +107,7 @@ final class QuestLineTabs {
         return new CanvasRect(bounds.x() + start, bounds.y(), width, bounds.height());
     }
 
-    void draw(CanvasRenderAdapter renderer, int x, int y, boolean reorder) {
+    void draw(CanvasRenderAdapter renderer, int x, int y, boolean reorder, boolean drop) {
         move(x, y);
         for (BqButton button : controls.inPaintOrder()) {
             CanvasRect area = button.bounds();
@@ -118,8 +118,7 @@ final class QuestLineTabs {
                 drawIcon(chapter.iconId(), new CanvasRect(area.x() + BqButton.labelPadding(area, theme),
                     area.y() + (area.height() - iconSize) / 2, iconSize, iconSize));
             }
-            if (reorder && dragged && isTab(pressed) && button instanceof BqTab
-                && area.contains(x, y)) {
+            if ((drop || (reorder && dragged && isTab(pressed))) && button instanceof BqTab && area.contains(x, y)) {
                 target.fillRectangle(area.x(), area.y(), area.width(), 1, theme.selectionColor());
             }
         }
@@ -161,6 +160,13 @@ final class QuestLineTabs {
 
     boolean captured() {
         return pressed != null;
+    }
+
+    Tab destinationAt(int x, int y) {
+        String hit = controls.hitTest(x, y).orElse(null);
+        if (!isTab(hit)) return null;
+        Tab tab = tabs.get(Integer.parseInt(hit));
+        return tab.id().equals(selected) ? null : tab;
     }
 
     Gesture release(int x, int y, boolean reorder) {

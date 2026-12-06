@@ -46,6 +46,7 @@ public final class QuestEditPayload {
     private final List<UUID> questIds;
     private final boolean complete;
     private final UUID lineId;
+    private final UUID sourceLineId;
 
     /**
      * Normalizes the action-dependent fields so the
@@ -78,9 +79,14 @@ public final class QuestEditPayload {
     }
 
     public QuestEditPayload(Action action, List<Entry> entries, List<UUID> questIds, boolean complete, UUID lineId) {
+        this(action, entries, questIds, complete, lineId, null);
+    }
+
+    private QuestEditPayload(Action action, List<Entry> entries, List<UUID> questIds, boolean complete, UUID lineId,
+                             UUID sourceLineId) {
         this.action = Objects.requireNonNull(action, "action");
         boolean usesEntries = action == Action.EDIT || action == Action.CREATE;
-        boolean usesIds = action == Action.DELETE || action == Action.COMPLETE || action == Action.SORT;
+        boolean usesIds = action == Action.DELETE || action == Action.COMPLETE || action == Action.SORT || action == Action.MOVE;
         this.entries = List.copyOf(
                 usesEntries ? Objects.requireNonNull(entries, "entries") : List.<Entry>of());
         if (action != Action.CREATE && this.entries.stream().anyMatch(entry -> entry.templateId() != null)) {
@@ -91,9 +97,15 @@ public final class QuestEditPayload {
         this.complete = action == Action.COMPLETE && complete;
         this.lineId = switch (action) {
             case CREATE -> lineId;
-            case SORT -> Objects.requireNonNull(lineId, "lineId");
+            case SORT, MOVE -> Objects.requireNonNull(lineId, "lineId");
             default -> null;
         };
+        this.sourceLineId = action == Action.MOVE ? Objects.requireNonNull(sourceLineId, "sourceLineId") : null;
+    }
+
+    public static QuestEditPayload move(UUID source, UUID destination, List<UUID> quests) {
+        if (source.equals(destination)) throw new IllegalArgumentException("Quest move requires a different line");
+        return new QuestEditPayload(Action.MOVE, List.of(), quests, false, destination, source);
     }
 
     /** Creates a text-only property patch. A null field keeps the stored value. */
@@ -162,15 +174,20 @@ public final class QuestEditPayload {
         return lineId;
     }
 
+    public UUID sourceLineId() {
+        return sourceLineId;
+    }
+
     /**
-     * The original four wire codes followed by the port's line-scoped sort action.
+     * The original four wire codes followed by the port's line-scoped actions.
      */
     public enum Action {
         EDIT(0),
         DELETE(1),
         COMPLETE(2),
         CREATE(3),
-        SORT(4);
+        SORT(4),
+        MOVE(5);
 
         private final int wireCode;
 

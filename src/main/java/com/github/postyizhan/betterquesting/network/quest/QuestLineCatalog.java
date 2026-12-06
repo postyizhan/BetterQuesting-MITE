@@ -52,6 +52,24 @@ public record QuestLineCatalog(long revision, List<QuestLineCatalog.Chapter> cha
         }
     }
 
+    /** Projects the memberships of the next revision for a single quest move. */
+    public QuestLineCatalog afterQuestMove(UUID source, UUID destination, List<UUID> quests) {
+        Set<UUID> moving = Set.copyOf(quests);
+        return new QuestLineCatalog(revision + 1, chapters.stream().map(chapter -> {
+            if (chapter.id().equals(source)) {
+                return new Chapter(source, chapter.name(), chapter.members().stream()
+                    .filter(id -> !moving.contains(id)).toList(), chapter.iconId());
+            }
+            if (chapter.id().equals(destination)) {
+                var existing = Set.copyOf(chapter.members());
+                var members = new ArrayList<>(chapter.members());
+                quests.stream().filter(id -> !existing.contains(id)).forEach(members::add);
+                return new Chapter(destination, chapter.name(), members, chapter.iconId());
+            }
+            return chapter;
+        }).toList());
+    }
+
     public static QuestLineCatalog capture(long revision, QuestLineDatabase database) {
         synchronized (database) {
             return new QuestLineCatalog(revision, database.copyForDefinitionEdit().getOrderedEntries().stream()

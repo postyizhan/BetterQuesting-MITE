@@ -159,13 +159,18 @@ public final class QuestLinePage {
             detail.draw(renderer, mouseX, mouseY);
             if (editor != null && choices == null && !detail.modal() && !managing()) editor.drawOpen(renderer, mouseX, mouseY);
         }
-        if (tabs != null) tabs.draw(renderer, mouseX, mouseY, managing() && management.canMove());
+        if (tabs != null) tabs.draw(renderer, mouseX, mouseY, managing() && management.canMove(),
+            treeEditing() && editor.movingSelection() && tabs.destinationAt(mouseX, mouseY) != null);
         if (management != null) management.draw(renderer, mouseX, mouseY, line.id(), !treeEditing() && !detail.modal());
         if (switchDialog != null) switchDialog.draw(renderer, mouseX, mouseY);
         if (choices != null) choices.draw(renderer, mouseX, mouseY);
     }
 
     public boolean press(int x, int y) {
+        return press(x, y, false, false);
+    }
+
+    public boolean press(int x, int y, boolean control, boolean shift) {
         RewardChoiceDialog choices = choiceDialog();
         if (choices != null) {
             choices.press(x, y);
@@ -175,12 +180,16 @@ public final class QuestLinePage {
             switchDialog.press(x, y);
             return true;
         }
+        if (treeEditing() && editor.modal()) {
+            editor.press(x, y, control, shift);
+            return true;
+        }
         if (tabs != null && (management == null || !management.pickingIcon()) && tabs.press(x, y)) return true;
         if (management != null && (management.press(x, y, line.id(), !treeEditing() && !detail.modal()) || managing())) {
             return true;
         }
         if (treeEditing()) {
-            editor.press(x, y);
+            editor.press(x, y, control, shift);
             return true;
         }
         if (!detail.modal() && editor != null && editor.pressOpen(x, y)) return true;
@@ -250,6 +259,10 @@ public final class QuestLinePage {
             switchDialog.release(x, y);
             return true;
         }
+        if (treeEditing() && editor.modal()) {
+            editor.release(x, y, null);
+            return true;
+        }
         if (tabs != null && tabs.captured()) {
             var action = tabs.release(x, y, managing() && management.canMove());
             if (action != null) {
@@ -260,7 +273,7 @@ public final class QuestLinePage {
         }
         if (management != null && (management.release(x, y, line.id()) || managing())) return true;
         if (treeEditing()) {
-            editor.release(x, y);
+            editor.release(x, y, tabs == null ? null : tabs.destinationAt(x, y));
             return true;
         }
         if (!detail.modal() && editor != null && editor.releaseOpen(x, y)) return true;
@@ -290,6 +303,10 @@ public final class QuestLinePage {
             return true;
         }
         if (switchDialog != null) return true;
+        if (treeEditing() && editor.modal()) {
+            editor.scroll(x, y, delta);
+            return true;
+        }
         if (management != null && management.pickingIcon()) {
             management.scroll(x, y, delta);
             return true;
@@ -302,7 +319,7 @@ public final class QuestLinePage {
         return detail.choiceDialog(switchDialog == null && !managing() && !treeEditing());
     }
 
-    private boolean treeEditing() {
+    public boolean treeEditing() {
         return editor != null && editor.active();
     }
 
@@ -354,7 +371,7 @@ public final class QuestLinePage {
         select(null);
         if (edits == null) return;
         editor = new QuestTreeEditor(graphBounds, detailBounds, layout.titleBounds(), theme, target, translate,
-            edits, next, this::treePublished);
+            edits, next, this::treePublished, this::movePublished);
         edits.lastTree(next.id()).filter(tree -> edits.lastLineCatalog()
             .map(catalog -> tree.revision() >= catalog.revision()).orElse(true))
             .ifPresent(tree -> showConfirmed(next, tree));
@@ -367,6 +384,13 @@ public final class QuestLinePage {
             catalogRefresh = true;
         }
         showConfirmed(line, tree);
+    }
+
+    private void movePublished(QuestLineCatalog catalog) {
+        edits.rememberLineCatalog(catalog);
+        catalogRefresh = false;
+        tabs.replace(catalog.chapters().stream().map(chapter ->
+            new Tab(chapter.id(), chapter.name(), chapter.members().size(), chapter.iconId())).toList(), line.id());
     }
 
     private void setLine(QuestLineSource.Line line) {

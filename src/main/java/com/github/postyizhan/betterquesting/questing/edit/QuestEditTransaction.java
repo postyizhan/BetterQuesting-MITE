@@ -76,6 +76,7 @@ public final class QuestEditTransaction {
             case EDIT -> changeDefinitions(edit.entries(), false, null);
             case DELETE -> delete(edit.questIds());
             case SORT -> sort(edit.lineId(), edit.questIds());
+            case MOVE -> move(edit.sourceLineId(), edit.lineId(), edit.questIds());
             case COMPLETE -> throw new Rejected(Reason.UNSUPPORTED_ACTION);
         }
     }
@@ -200,6 +201,36 @@ public final class QuestEditTransaction {
         if (!line.keySet().containsAll(ordered)) throw new Rejected(Reason.CROSS_LINE);
         if (line.size() != ordered.size()) throw new Rejected(Reason.INCOMPLETE_ORDER);
         line.setQuestOrder(ids);
+    }
+
+    private void move(UUID sourceId, UUID destinationId, List<UUID> ids) throws Rejected {
+        Set<UUID> moving = requireKnownQuests(ids);
+        QuestLine source = copyLine(sourceId);
+        QuestLine destination = copyLine(destinationId);
+        if (!source.keySet().containsAll(moving)) throw new Rejected(Reason.CROSS_LINE);
+        var order = new ArrayList<>(destination.orderedEntries().map(Map.Entry::getKey).toList());
+        for (UUID id : ids) {
+            var entry = source.remove(id);
+            if (!destination.containsKey(id)) {
+                destination.put(id, entry);
+                order.add(id);
+            }
+        }
+        if (order.size() > LoginChapterSnapshot.MAX_NODES_PER_CHAPTER) throw new Rejected(Reason.INVALID_FIELD);
+        destination.setQuestOrder(order);
+
+        Map<UUID, Set<UUID>> membership = new HashMap<>();
+        lines.forEach((id, line) -> {
+            if (line != null) membership.put(id, line.keySet());
+        });
+        Map<UUID, Set<UUID>> prerequisites = new HashMap<>();
+        quests.forEach((id, quest) -> {
+            if (quest != null) prerequisites.put(id, quest.getRequirements());
+        });
+        for (var cut : QuestMoveRequirements.disconnected(moving, membership, prerequisites).entrySet()) {
+            var retained = prerequisites.get(cut.getKey()).stream().filter(id -> !cut.getValue().contains(id)).toList();
+            copyQuest(cut.getKey()).setRequirements(retained);
+        }
     }
 
     private Set<UUID> requireKnownQuests(List<UUID> ids) throws Rejected {

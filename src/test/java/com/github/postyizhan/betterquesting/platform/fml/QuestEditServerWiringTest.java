@@ -65,6 +65,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 import moddedmite.rustedironcore.network.Packet;
 import moddedmite.rustedironcore.network.PacketByteBuf;
 import moddedmite.rustedironcore.network.PacketReader;
@@ -236,6 +237,104 @@ class QuestEditServerWiringTest {
         assertNull(world.quests().get(A));
         assertTrue(world.quests().isQuestRetired(A));
         assertFalse(world().lines().get(LINE).containsKey(A));
+    }
+
+    @Test
+    void batchMoveIsAtomicAndPreservesProgressAndLinksSharingAChapterAfterReload() throws Exception {
+        World world = world();
+        UUID destination = new UUID(5, 6);
+        UUID third = new UUID(5, 7);
+        UUID c = new UUID(3, 5);
+        UUID d = new UUID(3, 6);
+        UUID e = new UUID(3, 7);
+        UUID staysInSource = new UUID(3, 8);
+        for (UUID id : List.of(A, B, c, d, e, staysInSource)) world.quests().createNew(id);
+        var b = world.quests().get(B);
+        b.setComplete(PLAYER, 95);
+        b.setRequirements(List.of(A, d, e, staysInSource));
+        b.setRequirementType(A, RequirementType.HIDDEN);
+        b.setRequirementType(d, RequirementType.IMPLICIT);
+        world.quests().get(c).setRequirements(List.of(B));
+
+        QuestLine source = (QuestLine) world.lines().createNew(LINE);
+        for (UUID id : List.of(A, B, c, staysInSource)) source.createNew(id);
+        source.setQuestOrder(List.of(c, B, A, staysInSource));
+        source.get(B).setPosition(18, 19);
+        QuestLine target = (QuestLine) world.lines().createNew(destination);
+        target.createNew(d);
+        target.createNew(A).setPosition(29, 30);
+        target.setQuestOrder(List.of(d, A));
+        var shared = world.lines().createNew(third);
+        shared.createNew(e);
+        shared.createNew(B);
+        world.database().onWorldSave();
+        new QuestProgressPersistence(world.quests(), world.storage()).savePlayer(PLAYER);
+        Path file = directory.resolve(QuestDatabasePersistence.PATH);
+        byte[] before = Files.readAllBytes(file);
+        register(world.database(), true, TOKEN);
+
+        var invalid = new QuestEditRequest(0, QuestEditPayload.move(LINE, destination, List.of(B, d)));
+        deliver(invalid.treePacket(TOKEN, "move-wrong-source").orElseThrow());
+        assertEquals(Result.treeRejected(Reason.CROSS_LINE), results.get(0));
+        var edit = new QuestEditRequest(0, QuestEditPayload.move(LINE, destination, List.of(B, A)));
+        byte[] frame = serialize(edit.treePacket(TOKEN, "move-retry").orElseThrow());
+        Path blockedTemp = Files.createDirectory(directory.resolve(QuestDatabasePersistence.PATH + ".tmp"));
+        Path obstruction = Files.writeString(blockedTemp.resolve("obstruction"), "keep directory nonempty");
+        deliver(frame);
+        assertEquals(Status.FAILED, results.get(1).status());
+        assertArrayEquals(before, Files.readAllBytes(file));
+        assertSame(source, world.lines().get(LINE));
+        assertSame(target, world.lines().get(destination));
+        assertSame(b, world.quests().get(B));
+        assertEquals(Set.of(A, d, e, staysInSource), b.getRequirements());
+        assertEquals(Set.of(B), world.quests().get(c).getRequirements());
+        assertEquals(0, world.database().editRevision());
+
+        Files.delete(obstruction);
+        Files.delete(blockedTemp);
+        deliver(frame);
+        deliver(frame);
+        assertEquals(List.of(Result.treeSaved(1), Result.treeSaved(1)), results.subList(2, 4));
+        assertEquals(1, dedup.cachedOperationCount());
+        World restarted = world();
+        assertEquals(1, restarted.database().editRevision());
+        assertEquals(List.of(c, staysInSource), restarted.database().editTreeSnapshot(LINE).order());
+        assertEquals(List.of(d, A, B), restarted.database().editTreeSnapshot(destination).order());
+        assertEquals(Set.of(e, B), restarted.lines().get(third).keySet());
+        assertEquals(29, restarted.lines().get(destination).get(A).getPosX());
+        assertEquals(18, restarted.lines().get(destination).get(B).getPosX());
+        var moved = restarted.quests().get(B);
+        assertEquals(Set.of(A, d, e), moved.getRequirements());
+        assertEquals(RequirementType.HIDDEN, moved.getRequirementType(A));
+        assertEquals(RequirementType.IMPLICIT, moved.getRequirementType(d));
+        assertTrue(restarted.quests().get(c).getRequirements().isEmpty());
+        assertEquals(QuestProgressPersistence.LoadStatus.LOADED,
+            new QuestProgressPersistence(restarted.quests(), restarted.storage()).load().status());
+        assertEquals(95L, moved.getCompletionInfo(PLAYER).getLong("timestamp"));
+    }
+
+    @Test
+    void sixtyPrerequisitePatchesAndSixtyDeletionsEachFitOneTreeWrite() throws Exception {
+        World world = world();
+        var line = world.lines().createNew(LINE);
+        world.quests().createNew(A);
+        line.createNew(A);
+        var ids = IntStream.rangeClosed(1, 60).mapToObj(i -> new UUID(7, i)).toList();
+        ids.forEach(id -> {
+            world.quests().createNew(id);
+            line.createNew(id);
+        });
+        var patches = ids.stream().map(id -> QuestEditPayload.prerequisites(id, Map.of(A, RequirementType.NORMAL))).toList();
+        var edit = new QuestEditRequest(0, new QuestEditPayload(Action.EDIT, patches, List.of(), false));
+        register(world.database(), true, TOKEN);
+        deliver(edit.treePacket(TOKEN, "60-prerequisites").orElseThrow());
+        assertEquals(Result.treeSaved(1), results.get(0));
+        ids.forEach(id -> assertEquals(Set.of(A), world.quests().get(id).getRequirements()));
+
+        var deletion = new QuestEditRequest(1, new QuestEditPayload(Action.DELETE, List.of(), ids, false));
+        deliver(deletion.treePacket(TOKEN, "60-deletions").orElseThrow());
+        assertEquals(Result.treeSaved(2), results.get(1));
+        assertEquals(List.of(A), world().database().editTreeSnapshot(LINE).order());
     }
 
     @Test

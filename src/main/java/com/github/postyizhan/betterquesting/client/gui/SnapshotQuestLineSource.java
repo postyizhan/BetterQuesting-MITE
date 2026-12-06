@@ -53,7 +53,8 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
 
     @Override
     public Optional<QuestDetail> detail(UUID id) {
-        return details.apply(id);
+        return details.apply(id).map(detail -> tree.get().map(snapshot -> snapshot.quests().get(id))
+            .map(node -> detail.withPrerequisites(node.parents().keySet().stream().sorted().toList())).orElse(detail));
     }
 
     @Override
