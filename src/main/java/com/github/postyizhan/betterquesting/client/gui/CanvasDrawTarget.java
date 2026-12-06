@@ -86,6 +86,11 @@ public interface CanvasDrawTarget {
         return text.codePointCount(0, text.length());
     }
 
+    /** Width of a literal run, equal to the sum of its styled glyph advances. */
+    default int textWidth(String text, TextStyle style) {
+        return textWidth(text);
+    }
+
     /** Line height in scaled GUI units. Drawing targets with font metrics override the unit-glyph default. */
     default int textHeight() {
         return 1;
@@ -101,5 +106,14 @@ public interface CanvasDrawTarget {
     /** Draws a text run with a specified font size in scaled GUI units. */
     default void drawText(int x, int y, String text, int argb, int fontSize) {
         drawText(x, y, text, argb);
+    }
+
+    /** Draws a literal run with an explicit glyph style and color. */
+    default void drawText(int x, int y, String text, int argb, TextStyle style) {
+        drawText(x, y, text, argb);
+    }
+
+    record TextStyle(boolean bold, boolean italic, boolean underline, boolean strikethrough) {
+        public static final TextStyle PLAIN = new TextStyle(false, false, false, false);
     }
 }

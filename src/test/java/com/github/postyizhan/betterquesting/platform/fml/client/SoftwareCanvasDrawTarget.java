@@ -185,15 +185,30 @@ final class SoftwareCanvasDrawTarget implements CanvasDrawTarget {
     }
 
     @Override
+    public int textWidth(String text, TextStyle style) {
+        int width = textWidth(text);
+        return style.bold() ? 2 * width : width;
+    }
+
+    @Override
     public void drawText(int x, int y, String text, int argb) {
         drawText(x, y, text, argb, CanvasTextCommand.DEFAULT_FONT_SIZE);
     }
 
     @Override
     public void drawText(int x, int y, String text, int argb, int fontSize) {
+        paintText(x, y, text, argb, fontSize, textWidth(text));
+    }
+
+    @Override
+    public void drawText(int x, int y, String text, int argb, TextStyle style) {
+        paintText(x, y, text, argb, CanvasTextCommand.DEFAULT_FONT_SIZE, textWidth(text, style));
+    }
+
+    private void paintText(int x, int y, String text, int argb, int fontSize, int glyphWidth) {
         textCommands.add(new CanvasTextCommand(x, y, text, argb, fontSize));
         int nativeSize = CanvasTextCommand.DEFAULT_FONT_SIZE;
-        int width = Math.max(1, Math.round((float) textWidth(text) * fontSize / nativeSize));
+        int width = Math.max(1, Math.round((float) glyphWidth * fontSize / nativeSize));
         int height = Math.max(1, Math.round((float) glyphHeight * fontSize / nativeSize));
         fillRectangle(x, y, width, height, argb);
     }

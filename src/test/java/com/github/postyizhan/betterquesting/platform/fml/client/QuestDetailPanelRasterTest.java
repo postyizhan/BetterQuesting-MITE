@@ -531,9 +531,40 @@ class QuestDetailPanelRasterTest {
     }
 
     @Test
+    void legacyDescriptionPaintsDifferentColorsAndResetOnEveryDraw() throws Exception {
+        var f = new Fixture(PANEL, "First quest", "§c红§a绿§r白", "zh_CN");
+        f.ready();
+        int y = BODY_Y + 30;
+        for (int frame = 0; frame < 2; frame++) {
+            f.draw();
+            assertEquals(0xFFFF5555, f.raster.pixel(DETAIL_X, y));
+            assertEquals(0xFF55FF55, f.raster.pixel(DETAIL_X + 1, y));
+            assertEquals(TEXT, f.raster.pixel(DETAIL_X + 2, y));
+            assertEquals(PANEL_BODY, f.raster.pixel(DETAIL_X + 3, y));
+        }
+    }
+
+    @Test
+    void boldDescriptionWrapsUsingItsGlyphWidthAndKeepsItsStyle() throws Exception {
+        String description = "§c§l" + "X".repeat(80) + "§a绿\n§r尾";
+        var f = new Fixture(PANEL, "First quest", description, "en_US");
+        f.ready();
+        f.draw();
+        int y = BODY_Y + 30;
+        assertEquals(0xFFFF5555, f.raster.pixel(DETAIL_X + 157, y));
+        assertEquals(PANEL_BODY, f.raster.pixel(DETAIL_X + 158, y));
+        assertEquals(0xFFFF5555, f.raster.pixel(DETAIL_X, y + 10));
+        assertEquals(0xFFFF5555, f.raster.pixel(DETAIL_X + 1, y + 10));
+        assertEquals(0xFF55FF55, f.raster.pixel(DETAIL_X + 2, y + 10));
+        assertEquals(PANEL_BODY, f.raster.pixel(DETAIL_X + 3, y + 10));
+        assertEquals(TEXT, f.raster.pixel(DETAIL_X, y + 20));
+        assertEquals(PANEL_BODY, f.raster.pixel(DETAIL_X + 1, y + 20));
+    }
+
+    @Test
     void longDescriptionWrapsAndScrollsInsideItsClip() throws Exception {
         String longTitle = "T".repeat(180);
-        String description = "Start " + "word ".repeat(500) + "\n中文段落 " + "字".repeat(320) + " Last";
+        String description = "Start " + "word ".repeat(300) + "\n中文段落 " + "字".repeat(700) + " Last";
         var f = new Fixture(PANEL, longTitle, description, "en_US");
         f.ready();
         f.draw();
@@ -556,6 +587,8 @@ class QuestDetailPanelRasterTest {
         f.draw();
         assertEquals(longTitle, f.detailText().get(0));
         assertTrue(f.detailText().stream().filter(line -> line.contains("字")).count() > 1);
+        assertTrue(f.detailText().stream().anyMatch(line -> line.endsWith("…")));
+        assertFalse(f.detailText().stream().anyMatch(line -> line.contains("Last")));
         assertTrue(f.detailText().contains("Objectives"));
         assertTrue(f.raster.attemptedItemIcons().contains(ITEM_TEXTURE));
         assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));

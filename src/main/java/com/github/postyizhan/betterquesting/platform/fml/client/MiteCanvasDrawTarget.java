@@ -231,6 +231,12 @@ public final class MiteCanvasDrawTarget implements CanvasDrawTarget {
     }
 
     @Override
+    public int textWidth(String text, TextStyle style) {
+        // The MITE font advances one more unit for every bold UTF-16 glyph it processes.
+        return textWidth(text) + (style.bold() ? text.length() : 0);
+    }
+
+    @Override
     public int textHeight() {
         return requireFontRenderer().FONT_HEIGHT;
     }
@@ -240,8 +246,22 @@ public final class MiteCanvasDrawTarget implements CanvasDrawTarget {
         if (!CanvasDrawGeometry.isTextVisible(argb)) {
             return;
         }
-        // No shadow: the seam carries no formatting state, so the plain overload is the honest match.
         requireFontRenderer().drawString(text, x, y, argb);
+    }
+
+    @Override
+    public void drawText(int x, int y, String text, int argb, TextStyle style) {
+        if (style.equals(TextStyle.PLAIN)) {
+            drawText(x, y, text, argb);
+            return;
+        }
+        // The description parser has already removed section signs from the literal run.
+        StringBuilder styled = new StringBuilder(text.length() + 8);
+        if (style.bold()) styled.append("§l");
+        if (style.italic()) styled.append("§o");
+        if (style.underline()) styled.append("§n");
+        if (style.strikethrough()) styled.append("§m");
+        drawText(x, y, styled.append(text).toString(), argb);
     }
 
     @Override
