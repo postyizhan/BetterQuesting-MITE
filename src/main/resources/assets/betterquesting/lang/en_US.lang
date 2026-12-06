@@ -1,4 +1,5 @@
 tile.loot_chest.name=Loot Chest
+item.betterquesting.quest_book.name=Quest Book
 betterquesting.gui.tab.quests=Quests
 betterquesting.gui.tab.quest_lines=Lines
 betterquesting.gui.tab.bookmarks=Bookmarks

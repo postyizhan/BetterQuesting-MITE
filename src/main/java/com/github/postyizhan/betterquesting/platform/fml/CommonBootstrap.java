@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.compat.questbook.QuestBookCompat;
 import com.github.postyizhan.betterquesting.core.BetterQuestingConstants;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.network.loot.LootSyncTransportPackets.Catalog;
@@ -72,6 +73,7 @@ public final class CommonBootstrap {
         }
         initialized = true;
         BetterQuestingRegistry.registerTileEntities();
+        QuestBookCompat.register();
         ProbePackets.register();
         LoginSyncServerWiring.registerReader();
         SettingSyncServerWiring.registerReader();

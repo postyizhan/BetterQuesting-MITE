@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
+import com.github.postyizhan.betterquesting.compat.questbook.QuestBookCompat;
 import com.github.postyizhan.betterquesting.network.settings.SettingSyncTransportPackets;
 import com.github.postyizhan.betterquesting.platform.fml.SubmitStationWindow;
 import fi.dy.masa.malilib.event.InitializationHandler;
@@ -28,6 +29,7 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
         StandardChannelClientWiring.registerReaders();
         LootSyncClientWiring.registerReader();
         SubmitStationWindow.registerClient(GuiSubmitStation::open);
+        QuestBookCompat.registerClient(QuestListScreenOpener::openQuestList);
         InitializationHandler.getInstance().registerInitializationHandler(QuestListHotkeys::register);
     }
 }
