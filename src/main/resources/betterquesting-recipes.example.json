@@ -1,0 +1,15 @@
+{
+  "_comments": [
+    "Copy this file to config/betterquesting-recipes.json and restart the game or server.",
+    "questBookRecipe accepts enabled (one book and one paper), disabled, or custom.",
+    "Only custom uses ingredients and ordered. IDs can be namespaced item IDs or legacy numeric item IDs as strings.",
+    "Each count occupies that many crafting slots. The total must be between 1 and 9.",
+    "ordered defaults to false (shapeless). For true, fill rows from left to right, up to three slots per row. MITE also accepts the mirrored pattern."
+  ],
+  "questBookRecipe": "enabled",
+  "ordered": false,
+  "ingredients": [
+    { "id": "minecraft:book", "count": 1 },
+    { "id": "minecraft:paper", "count": 2 }
+  ]
+}

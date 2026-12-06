@@ -21,11 +21,13 @@
 | 编辑器 | 有节点增删改、连线、排序、任务线创建向导、图标选择、多选、批量操作和地图总览。任务详情支持描述格式码，编辑撤销栈待实现。 |
 | 多人验证 | 并发的领奖、提交站、任务编辑、任务线排序已做 8–16 线程 × 20 轮取证；**未做**长时间多人在线压力（数小时、并行玩法混合）。 |
 | 玩家进度 | 单人/集成服读 `QuestDatabase`，远程读登录快照 + `quest_sync`；两者语义已分别验证，但「单人世界中其他玩家进度」不适用（单机无此场景）。 |
-| 兼容模块 | 任务书物品+无序合成、命令方块 `/bq_cb` 已接；未做 NEI/EMI 类展示集成、配方变体配置。 |
+| 兼容模块 | 任务书物品、可配置合成和命令方块 `/bq_cb` 已接。NEI/EMI 类展示集成待做。 |
 | 平台取证 | Mac 真机全量对照覆盖到 `f585e59`（4679）；后续提交（tooltip、文档）仅有载体证据，需补跑。 |
 | 服务器运维 | 硬核生命、命令方块扩展、队伍共享奖励默认均为关闭，需显式开启。 |
 
 ## 当前真实基线
+
+阶段 10 任务书配方变体从干净副本 `4be2c24` 的 **4732 / 0 / 0 / 0** 增至 **4753 / 0 / 0 / 0**。离线全量重跑汇总 461 份 JUnit XML。配置、六次专服验证及三次反转见 §13.3。
 
 任务描述富文本从干净副本 `c489d2e` 的 **4721 / 0 / 0 / 0** 增至 **4732 / 0 / 0 / 0**。离线全量重跑汇总 461 份 JUnit XML。颜色、样式、截断和两次反转见 §12.175。
 
@@ -4979,3 +4981,32 @@ Darwin arm64 专服通过 `~/.hermes/scripts/bq-mac.sh server` 启动。SSH 包�
 ```
 
 图形客户端观察任务同步待验。目标 MITE 版本的原生 OP 查询始终返回 false，当前专服可用入口为原生命令方块。指定异源审核待补。Claude 两次烟测返回 `403 Insufficient account balance`，Antigravity 的 Gemini 返回 `403 PERMISSION_DENIED`，已配置网关的 Gemini Carbon 和 Hydrogen Sonar 均返回 `404 model_not_found`。烟测输入为 OK 探针。
+
+### 13.3 任务书配方变体配置
+
+从 jar 根部提取 `betterquesting-recipes.example.json`，保存为 `config/betterquesting-recipes.json`，重启客户端或专服以应用磁盘改动。示例中的 `_comments` 是合法 JSON 字段，加载时忽略。 [betterquesting-recipes.example.json](../src/main/resources/betterquesting-recipes.example.json)
+
+| 配置文件或模式 | 注册结果 | WARN |
+|---|---|---|
+| 文件缺失或 `questBookRecipe` 为 `enabled` | 一书一纸，无序合成一本任务书 | 无 |
+| `questBookRecipe` 为 `disabled` | 跳过任务书配方，任务书照常登记 | 无 |
+| `questBookRecipe` 为 `custom`，材料有效 | 按 `ingredients` 和 `ordered` 注册一本任务书的配方 | 无 |
+| 文件读取失败、JSON 损坏、模式缺失或非法、自定义字段非法或材料 ID 无法解析 | 整份回退到默认无序配方 | 每次失败的读取记录一条 |
+
+`ordered` 可省略，默认为 `false`。`ingredients` 是非空的 `{ "id": "minecraft:paper", "count": 2 }` 条目数组。ID 使用 RIC 名称或既有 MITE 兼容查找，支持字符串形式的数值 ID。`count` 必须是正整数，每份占一个格子，总数须在 1–9。`ordered: true` 按材料和数量从左到右逐行填入，每行最多三格，末行右侧留空。MITE 的原生有序匹配也接受横向镜像。`enabled` 和 `disabled` 只使用模式值。 [QuestBookRecipeConfig.java](../src/main/java/com/github/postyizhan/betterquesting/compat/questbook/QuestBookRecipeConfig.java)
+
+同一次启动注册事件内，重复应用相同配置复用待注册项，配置变化时替换或清除本模块的待注册项。已落入合成表的任务书配方按产物 ID 去重。Loom 重映射中间 jar 的 `javap -p -c -s` 核对了 `CraftingManager.addRecipe` 的 `String[]` 图案入口、`getRecipeList()` 的列表来源及 `ShapedRecipes.matches` 的镜像分支。RIC 的 `CraftingManagerMixin.postRecipes` 在发布事件后消费待注册项。MITE 的 `RecipeHelper.addRecipe` 同时写入产物的 `Item.recipes`，配置文件由启动注册事件读取。 [QuestBookCompat.java](../src/main/java/com/github/postyizhan/betterquesting/compat/questbook/QuestBookCompat.java)
+
+在 Linux aarch64、Java 17 上用 FML 3.4.2、RIC 1.5.0 和 ManyLib 2.3.1 启动六个隔离专服。探针查阅 `CraftingManager.getRecipeList()` 和任务书的 `Item.recipes` 后，用 `findMatchingRecipe` 合成产物。默认一书一纸可交换位置，禁用场景仍能按 ID 取到任务书且两个配方索引均为空。自定义无序需要两张纸，有序需要三张纸并拒绝错误布局，原生镜像也能合成。截断 JSON 与无法解析的材料 ID 均有 WARN，两个进程均合成了默认任务书。六次探针结束后正常停服。
+
+变异前定向测试为 **26 / 0 / 0 / 0**。每次运行 `./gradlew --offline test --rerun-tasks --console=plain --tests '*QuestBookCompatTest'`，核对失败 XML 和变异源码，再使用 `cmp` 验证源码已恢复。 [QuestBookCompatTest.java](../src/test/java/com/github/postyizhan/betterquesting/compat/questbook/QuestBookCompatTest.java)
+
+| 临时变异 | XML 四元组 | 失败断言 |
+|---|---|---|
+| `disabled` 仍注册默认配方 | 26 / 2 / 0 / 0 | 禁用启动后仍排入任务书配方，重读禁用配置也保留了旧待注册项。 |
+| 配置校验失败后禁用配方 | 26 / 15 / 0 / 0 | 7 个损坏配置、6 个非法数量、1 个超出合成格上限、1 个未知 ID 用例的默认配方计数均为 0，期望 1。 |
+| 按有序标志复用待注册项，跳过材料比较 | 26 / 1 / 0 / 0 | 无序配方的数量由 2 改为 3 后，`customChangeReplacesTheQueuedRecipeAndReapplyingDoesNotDuplicateIt` 仍收到 2 个材料格。 |
+
+恢复后运行 `./gradlew --offline clean test --rerun-tasks --console=plain jar`。461 份 JUnit XML 汇总 **4753 / 0 / 0 / 0**，其中任务书用例 **26 / 0 / 0 / 0**。从 `BetterQuesting-MITE-1.0.0.jar` 根部读出的 `betterquesting-recipes.example.json` 与源码资源逐字节一致。
+
+图形客户端实机冒烟和指定异源审核待补。Claude 两次 OK 探针返回 `403 Insufficient account balance`，Antigravity Gemini 的 OK 探针返回 `403 PERMISSION_DENIED`。探针仅发送 OK 请求。
