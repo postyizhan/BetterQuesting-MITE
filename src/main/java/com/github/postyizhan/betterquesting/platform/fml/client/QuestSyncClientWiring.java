@@ -7,6 +7,7 @@ import com.github.postyizhan.betterquesting.network.questsync.QuestSyncClientSes
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncPayload;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncRequest;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncTransportPackets;
+import com.github.postyizhan.betterquesting.platform.fml.client.QuestTooltipIndex.ItemType;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import fi.dy.masa.malilib.event.TickHandler;
 import java.util.List;
@@ -16,7 +17,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import moddedmite.rustedironcore.network.Network;
 import moddedmite.rustedironcore.network.Packet;
 import net.minecraft.EntityClientPlayerMP;
@@ -75,7 +78,8 @@ public final class QuestSyncClientWiring {
         System::nanoTime,
         Network::sendToServer,
         QuestSyncClientSession::new,
-        QuestSyncDebug::info);
+        QuestSyncDebug::info,
+        MiteQuestTooltips::resolveItem);
 
     /** 只注册一次 tick handler；重复调用不抛异常（ManyLib 侧不保证幂等）。 */
     private static boolean tickHandlerRegistered;
@@ -100,6 +104,7 @@ public final class QuestSyncClientWiring {
     private final Sender sender;
     private final SessionFactory sessionFactory;
     private final DebugLog debugLog;
+    private final QuestTooltipView tooltips;
     private QuestSyncClientSession session;
     private Object connection;
     private int ticksSinceExpire;
@@ -131,12 +136,25 @@ public final class QuestSyncClientWiring {
         SessionFactory sessionFactory,
         DebugLog debugLog
     ) {
+        this(database, integratedServer, nanoClock, sender, sessionFactory, debugLog, id -> null);
+    }
+
+    QuestSyncClientWiring(
+        QuestDatabase database,
+        IntegratedServerFlag integratedServer,
+        LongSupplier nanoClock,
+        Sender sender,
+        SessionFactory sessionFactory,
+        DebugLog debugLog,
+        Function<String, ItemType> resolveTooltipItem
+    ) {
         this.database = Objects.requireNonNull(database, "database");
         this.integratedServer = Objects.requireNonNull(integratedServer, "integratedServer");
         this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
         this.sender = Objects.requireNonNull(sender, "sender");
         this.sessionFactory = Objects.requireNonNull(sessionFactory, "sessionFactory");
         this.debugLog = Objects.requireNonNull(debugLog, "debugLog");
+        this.tooltips = new QuestTooltipView(database, resolveTooltipItem);
     }
 
     /**
@@ -155,7 +173,10 @@ public final class QuestSyncClientWiring {
             synchronized (QuestSyncClientWiring.class) {
                 if (!tickHandlerRegistered) {
                     TickHandler.getInstance().registerClientTickHandler(
-                        minecraft -> PRODUCTION.tick(System.nanoTime()));
+                        minecraft -> {
+                            PRODUCTION.tick(System.nanoTime());
+                            PRODUCTION.sampleTooltips(() -> MiteQuestTooltips.viewerId(minecraft.thePlayer));
+                        });
                     tickHandlerRegistered = true;
                 }
             }
@@ -196,6 +217,24 @@ public final class QuestSyncClientWiring {
 
     static Optional<QuestDetail> currentDetail(NetClientHandler handler, UUID quest) {
         return PRODUCTION.questDetail(handler, quest);
+    }
+
+    static QuestTooltipView currentTooltip(NetClientHandler handler) {
+        return PRODUCTION.tooltipView(handler);
+    }
+
+    QuestTooltipView tooltipView(Object handler) {
+        return handler != null && handler == connection && session != null ? tooltips : null;
+    }
+
+    void sampleTooltips(Supplier<UUID> viewer) {
+        QuestSyncClientSession current = session;
+        if (current == null) return;
+        try {
+            tooltips.sampleHover(viewer, current::questCompletion);
+        } catch (RuntimeException failure) {
+            logFailure("sample client item tooltip progress", failure);
+        }
     }
 
     static void refreshDefinition(NetClientHandler handler, UUID quest) {
@@ -277,9 +316,17 @@ public final class QuestSyncClientWiring {
                 + " (transferId=" + fragment.transferId() + ", totalLength=" + fragment.totalLength()
                 + " bytes)");
         }
+        long definitionRevision = current.definitionRevision();
         try {
             QuestSyncClientSession.Outcome outcome = current.accept(fragment);
             if (outcome == QuestSyncClientSession.Outcome.APPLIED) {
+                if (definitionRevision != current.definitionRevision()) {
+                    try {
+                        tooltips.rebuild();
+                    } catch (RuntimeException | LinkageError failure) {
+                        logFailure("index client item tooltips", failure);
+                    }
+                }
                 BetterQuestingMod.LOGGER.info(
                     "BetterQuesting quest sync applied; the client quest database now holds {} quests",
                     database.size());
@@ -320,6 +367,7 @@ public final class QuestSyncClientWiring {
         QuestSyncClientSession current = session;
         connection = null;
         session = null;
+        tooltips.clear();
         if (current != null) {
             current.close();
         }

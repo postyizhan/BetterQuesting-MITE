@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.network.questsync;
 
+import com.github.postyizhan.betterquesting.api.questing.IQuest;
 import com.github.postyizhan.betterquesting.network.BoundedNbtWireCodec;
 import com.github.postyizhan.betterquesting.network.fragment.BoundedFragmentAssembler;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
@@ -42,6 +43,7 @@ public final class QuestSyncClientSession {
     private final Consumer<QuestSyncPayload> onAssembled;
     private final Map<UUID, Boolean> viewerCompletion = new HashMap<>();
     private boolean hasAppliedProgress;
+    private long definitionRevision;
 
     /**
      * 便捷构造器：时钟用 {@link System#nanoTime}。
@@ -149,19 +151,30 @@ public final class QuestSyncClientSession {
             viewerCompletion.clear();
         }
         boolean containsProgress = false;
+        boolean definitionsChanged = !payload.merge();
         for (QuestSyncEntry entry : payload.entries()) {
+            definitionsChanged |= entry.hasConfig();
             if (entry.hasProgress() && database.containsKey(entry.questId())) {
                 containsProgress = true;
-                Boolean completed = entry.viewerCompleted();
-                if (completed != null) {
-                    viewerCompletion.put(entry.questId(), completed);
-                } else {
-                    viewerCompletion.remove(entry.questId());
-                }
+                // A present key with no explicit marker means an older server sent progress.
+                viewerCompletion.put(entry.questId(), entry.viewerCompleted());
             }
         }
         hasAppliedProgress = containsProgress || (payload.merge() && hadProgress);
+        if (definitionsChanged) definitionRevision++;
         return Outcome.APPLIED;
+    }
+
+    public long definitionRevision() {
+        return definitionRevision;
+    }
+
+    /** Returns null until this connection has received progress for this quest. */
+    public Boolean questCompletion(UUID questId, UUID viewer) {
+        if (viewer == null || !viewerCompletion.containsKey(questId)) return null;
+        Boolean synced = viewerCompletion.get(questId);
+        IQuest quest = database.get(questId);
+        return synced != null || quest == null ? synced : quest.isComplete(viewer);
     }
 
     /** Returns a detached completion set for the viewer of this connection's applied progress. */

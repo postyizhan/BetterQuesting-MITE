@@ -276,6 +276,32 @@ BQ 主动把可派生身份的输入收窄为 `[A-Za-z0-9_]{1,16}`。其中 1 �
 - `manylib.mixins.json` 是 `required: true`，列出的 7 个目标全部为客户端 GUI/Minecraft 类：`GuiIngameMenu`、`GuiIngame`、`GuiMainMenu`、`GuiScreen`、`GuiTextField`、`Minecraft`、`SlotCreativeInventory`。
 - 这些静态证据构成显著风险，但本次 `runServer` 已实际选择并准备 ManyLib 的 7 个 required mixin，随后专服成功到达 `Done`；因此当前 FML merged-jar 开发运行方式下已证明能够加载到明确阶段。尚未验证生产发布组合、正常停止以及无开发 merged client classes 的严格服务端分发环境，发布门槛仍未完全关闭。工程按产品要求固定接入独立 2.3.1 并声明 `many-lib >=2.3.1`；没有复制源码，也没有无 ManyLib 降级路径。
 
+## 物品提示框的尾部回调
+
+取证版本为 1.6.4-MITE、FishModLoader 3.4.2 和 RustedIronCore 1.5.0。
+
+```sh
+mite_jar=$(find ~/.gradle/caches/fml-loom/minecraftMaven \
+  -path '*/minecraft-merged-empty-intermediate/*' -name '*.jar' \
+  -printf '%T@ %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+ric_jar=$(find ~/.gradle/caches/modules-2/files-2.1 -name 'RustedIronCore-1.5.0.jar' -print -quit)
+javap -p -c -s -classpath "$mite_jar" net.minecraft.GuiContainer net.minecraft.ItemStack \
+  net.minecraft.IntegratedServer net.minecraft.I18n net.minecraft.Locale
+javap -p -c -s -v -classpath "$ric_jar" moddedmite.rustedironcore.mixin.item.ItemStackMixin \
+  moddedmite.rustedironcore.api.event.handler.TooltipHandler \
+  moddedmite.rustedironcore.api.event.listener.ITooltipListener
+unzip -p "$ric_jar" RustedIronCore.mixins.json | rg 'item\.ItemStackMixin'
+```
+
+| 探针 | 结果 |
+|---|---|
+| 背包悬停 | `GuiContainer.drawScreen` 在字节码偏移 `648` 调用 `drawItemStackTooltip(ItemStack,int,int,Slot)V`。该方法在偏移 `13` 调用 `ItemStack.getTooltip(EntityPlayer,boolean,Slot)List`，随后对同一列表着色，并在偏移 `963` 交给 `func_102021_a(List,int,int)V` 绘制。 |
+| 列表可追加 | `ItemStack.getTooltip` 在偏移 `0` 创建 `ArrayList` 并存入局部变量 `4`，在偏移 `1934` 读取该变量并返回。RIC 的 `ItemStackMixin` 在 `getTooltip` 的 `RETURN` 取得该返回值。`TooltipHandler.onTooltipTail` 将原列表交给注册的 `ITooltipListener.onTooltipTail`。客户端入口使用 `Handlers.Tooltip.register` 接入。 |
+| 物品与本地化 | `ItemStack.itemID` 是公开整数。`getItemSubtype()I` 直接读取子类型字段。`I18n.getString` 和 `getStringParams` 从内存 `Locale` 查键并格式化。 |
+| 单人更新 | `IntegratedServer.tick()V` 在未暂停时调用父类 `MinecraftServer.tick()V`，然后返回。客户端配置中的尾部注入在内置服线程上读取共享任务库和进度，并发布用于渲染的快照。`GuiContainer.doesGuiPauseGame()Z` 返回 false。 |
+
+上述取证确认回调适合给背包提示追加行。图形客户端悬停显示仍需实机验收。
+
 ## 2026-09-01 阶段五绘制 API 探针（只读字节码取证）
 
 本节只回答一个问题：将来在 1.6.4-MITE 上实现 `client/gui/CanvasDrawTarget` 的四个操作（`beginClip`/`endClip`/`fillRectangle`/`drawText`）时，真实可用的 API 面是什么。**本批没有写任何绘制代码，没有跑 `runClient`，没有观察过一帧画面。** 每条断言后面都附了产生它的 `javap` 命令，可直接重跑；靠推理得出的和仍需运行时确认的都单独标注。
