@@ -34,6 +34,23 @@ public final class DatabaseQuestLineSource implements QuestLineSource {
     }
 
     @Override
+    public Optional<Map<UUID, BookmarkTarget>> bookmarkTargets(List<QuestBookmarks.Entry> bookmarks) {
+        synchronized (quests) {
+            synchronized (chapters) {
+                var available = chapters.copyForDefinitionEdit().getOrderedEntries().stream()
+                    .filter(entry -> entry.getValue() != null)
+                    .map(entry -> new QuestBookmarks.Chapter(entry.getKey(),
+                        entry.getValue().getProperty(NativeProps.NAME), entry.getValue().keySet()))
+                    .toList();
+                return Optional.of(QuestBookmarks.resolve(bookmarks, available, id -> {
+                    IQuest quest = quests.get(id);
+                    return quest == null ? null : quest.getProperty(NativeProps.NAME);
+                }, id -> viewer != null && quests.get(id).isComplete(viewer)));
+            }
+        }
+    }
+
+    @Override
     public Optional<Line> load() {
         synchronized (quests) {
             synchronized (chapters) {
