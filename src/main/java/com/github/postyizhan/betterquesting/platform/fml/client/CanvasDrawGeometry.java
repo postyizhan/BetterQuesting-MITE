@@ -35,10 +35,16 @@ public final class CanvasDrawGeometry {
 
     /** Maps the panel's outside edges to equally sized source texels, even when corners are cropped. */
     static List<TextureSlice> nineSlices(CanvasRect rect, int width, int height, int border, boolean tileCenter) {
-        int[] x = CanvasNineSliceCommand.destinationCuts(rect.x(), rect.width(), border);
-        int[] y = CanvasNineSliceCommand.destinationCuts(rect.y(), rect.height(), border);
-        int[] u = sourceCuts(x, width);
-        int[] v = sourceCuts(y, height);
+        return nineSlices(rect, width, height, border, border, tileCenter);
+    }
+
+    static List<TextureSlice> nineSlices(
+        CanvasRect rect, int width, int height, int sourceBorder, int destinationBorder, boolean tileCenter
+    ) {
+        int[] x = CanvasNineSliceCommand.destinationCuts(rect.x(), rect.width(), destinationBorder);
+        int[] y = CanvasNineSliceCommand.destinationCuts(rect.y(), rect.height(), destinationBorder);
+        int[] u = sourceCuts(x, width, sourceBorder, destinationBorder);
+        int[] v = sourceCuts(y, height, sourceBorder, destinationBorder);
         List<TextureSlice> slices = new ArrayList<>(9);
         for (int row = 0; row < 3; row++) {
             for (int column = 0; column < 3; column++) {
@@ -51,8 +57,12 @@ public final class CanvasDrawGeometry {
         return slices;
     }
 
-    private static int[] sourceCuts(int[] destination, int size) {
-        return new int[] {0, destination[1] - destination[0], size - (destination[3] - destination[2]), size};
+    private static int[] sourceCuts(int[] destination, int size, int sourceBorder, int destinationBorder) {
+        int leading = destination[1] - destination[0];
+        int trailing = destination[3] - destination[2];
+        int sourceLeading = leading == destinationBorder ? sourceBorder : Math.min(sourceBorder, leading);
+        int sourceTrailing = trailing == destinationBorder ? sourceBorder : Math.min(sourceBorder, trailing);
+        return new int[] {0, sourceLeading, size - sourceTrailing, size};
     }
 
     private static CanvasRect slice(int[] x, int[] y, int column, int row) {

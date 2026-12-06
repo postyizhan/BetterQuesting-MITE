@@ -2,6 +2,7 @@ package com.github.postyizhan.betterquesting.platform.fml.client;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -78,6 +79,7 @@ class QuestListPanelRasterTest {
     private static final LoginQuestSnapshot EMPTY = new LoginQuestSnapshot(List.of());
     private static final String ASSETS = "assets/betterquesting/";
     private static final ResourceKey DEFAULT_PANEL = new ResourceKey("betterquesting", "textures/gui/panel_default.png");
+    private static final ResourceKey DARK_PANEL = new ResourceKey("betterquesting", "textures/gui/panel_dark_blue.png");
     private static final ResourceKey FIXTURE_PANEL = new ResourceKey("betterquesting", "textures/gui/panel-test.png");
     private static final ResourceKey BOOK_ICON = new ResourceKey("betterquesting", "textures/items/quest_book.png");
     private static final ResourceKey CUSTOM_ICON = new ResourceKey("betterquesting", "textures/gui/chapter_test.png");
@@ -120,27 +122,175 @@ class QuestListPanelRasterTest {
     }
 
     @Test
+    void darkBlueAndDefaultDecodeTheirOwnCornersTitleBarsAndFontSizes() throws Exception {
+        SoftwareCanvasDrawTarget defaults = render("default", EMPTY);
+        SoftwareCanvasDrawTarget dark = render("dark_blue", EMPTY);
+
+        assertPixel(defaults, 12, 12, 0xFF515151);
+        assertPixel(defaults, 99, 12, 0xFF484848);
+        assertPixel(defaults, 12, 83, 0xFF424242);
+        assertPixel(defaults, 99, 83, 0xFF3B3B3B);
+        assertPixel(dark, 12, 12, 0xFF62C4F4);
+        assertPixel(dark, 99, 12, 0xFF59B8ED);
+        assertPixel(dark, 12, 83, 0xFF337DC4);
+        assertPixel(dark, 99, 83, 0xFF2B66AB);
+        assertPixel(defaults, 55, 25, 0xFF282828);
+        assertPixel(dark, 55, 25, 0xFF153E67);
+        assertPixel(defaults, 25, 22, 0xFFFFFFFF);
+        assertPixel(defaults, 25, 23, 0xFF282828);
+        assertPixel(dark, 27, 24, 0xFFE6F5FF);
+        assertPixel(dark, 27, 25, 0xFFE6F5FF);
+        assertPixel(dark, 27, 26, 0xFF153E67);
+        assertEquals(List.of(DEFAULT_PANEL), defaults.attemptedTextures());
+        assertEquals(List.of(DARK_PANEL), dark.attemptedTextures());
+    }
+
+    @Test
+    void pickerPreviewsCancelsAndAppliesAcrossBookAndClientReopens() throws Exception {
+        int width = 320;
+        int height = 240;
+        Path config = temp.resolve("config").resolve(QuestThemePreferences.FILE_NAME);
+        Path zipped = createThemePack(Map.of());
+        try (ZipFile pack = new ZipFile(zipped.toFile())) {
+            FallbackResourceManager resources = resources(pack);
+            var raster = new SoftwareCanvasDrawTarget(width, height, resources);
+            var opened = new AtomicReference<GuiScreen>();
+            var defaults = new QuestThemePreferences(config);
+            var book = themedBook(zipped, resources, raster, opened, defaults, width, height, "zh_CN");
+            String lines = QuestListPanelLayout.QUEST_LINES_TAB;
+
+            assertTrue(book.open(lines));
+            var view = drawOpened(opened, raster, width, height);
+            assertPixel(raster, 30, 30, 0xFF515151);
+            clickLabel(view, raster, "外观");
+            view = drawOpened(opened, raster, width, height);
+            clickLabel(view, raster, "深蓝");
+            view = drawOpened(opened, raster, width, height);
+            assertPixel(raster, 30, 30, 0xFF62C4F4);
+            assertPixel(raster, 120, 42, 0xFF153E67);
+            assertFalse(Files.exists(config));
+
+            clickLabel(view, raster, "取消");
+            view = drawOpened(opened, raster, width, height);
+            assertPixel(raster, 30, 30, 0xFF515151);
+            assertFalse(Files.exists(config));
+            clickLabel(view, raster, "外观");
+            view = drawOpened(opened, raster, width, height);
+            clickLabel(view, raster, "深蓝");
+            view = drawOpened(opened, raster, width, height);
+            clickLabel(view, raster, "应用");
+            drawOpened(opened, raster, width, height);
+            assertPixel(raster, 30, 30, 0xFF62C4F4);
+
+            assertTrue(book.open(QuestListPanelLayout.QUESTS_TAB));
+            drawOpened(opened, raster, width, height);
+            assertPixel(raster, 30, 30, 0xFF62C4F4);
+            var restarted = themedBook(zipped, resources, raster, opened, new QuestThemePreferences(config),
+                width, height, "zh_CN");
+            assertTrue(restarted.open(lines));
+            drawOpened(opened, raster, width, height);
+            assertPixel(raster, 30, 30, 0xFF62C4F4);
+            assertEquals("{\"theme\":\"dark_blue\"}\n", Files.readString(config));
+        }
+    }
+
+    @Test
+    void pickerKeepsThePreviewAndReportsAnApplyFailure() throws Exception {
+        int width = 320;
+        int height = 240;
+        Path config = temp.resolve(QuestThemePreferences.FILE_NAME);
+        var preferences = new QuestThemePreferences(config);
+        Files.createDirectory(config);
+        Files.writeString(config.resolve("existing"), "keep");
+        Path zipped = createThemePack(Map.of());
+        try (ZipFile pack = new ZipFile(zipped.toFile())) {
+            FallbackResourceManager resources = resources(pack);
+            var raster = new SoftwareCanvasDrawTarget(width, height, resources);
+            var opened = new AtomicReference<GuiScreen>();
+            var book = themedBook(zipped, resources, raster, opened, preferences, width, height, "en_US");
+
+            assertTrue(book.open(QuestListPanelLayout.BOOKMARKS_TAB));
+            var view = drawOpened(opened, raster, width, height);
+            clickLabel(view, raster, "Appearance");
+            view = drawOpened(opened, raster, width, height);
+            clickLabel(view, raster, "Dark Blue");
+            view = drawOpened(opened, raster, width, height);
+            clickLabel(view, raster, "Apply");
+            view = drawOpened(opened, raster, width, height);
+            assertPixel(raster, 30, 30, 0xFF62C4F4);
+            assertTrue(raster.textCommands().stream().anyMatch(text -> text.text().equals("Could not save the theme.")));
+            assertEquals("keep", Files.readString(config.resolve("existing")));
+            assertEquals("default", preferences.selectedTheme(Set.of("default", "dark_blue")));
+            clickLabel(view, raster, "Cancel");
+            drawOpened(opened, raster, width, height);
+            assertPixel(raster, 30, 30, 0xFF515151);
+        }
+    }
+
+    @Test
+    void pickerListsDiscoveredThemeIdsAcrossPages() throws Exception {
+        int width = 240;
+        int height = 160;
+        Path zipped = createThemePack(Map.of("themes/extra.json", "{\"titleBackground\":\"#FF005500\"}"
+            .getBytes(StandardCharsets.UTF_8), "themes/amber.json", "{}".getBytes(StandardCharsets.UTF_8)));
+        try (ZipFile pack = new ZipFile(zipped.toFile())) {
+            FallbackResourceManager resources = resources(pack);
+            var raster = new SoftwareCanvasDrawTarget(width, height, resources);
+            var opened = new AtomicReference<GuiScreen>();
+            var book = themedBook(zipped, resources, raster, opened, new QuestThemePreferences(temp.resolve("config.json")),
+                width, height, "en_US");
+
+            assertTrue(book.open(QuestListPanelLayout.BOOKMARKS_TAB));
+            var view = drawOpened(opened, raster, width, height);
+            clickLabel(view, raster, "Appearance");
+            view = drawOpened(opened, raster, width, height);
+            assertFalse(raster.textCommands().stream().anyMatch(text -> text.text().equals("extra")));
+            clickLabel(view, raster, "Next");
+            view = drawOpened(opened, raster, width, height);
+            clickLabel(view, raster, "extra");
+            drawOpened(opened, raster, width, height);
+            assertPixel(raster, 120, 32, 0xFF005500);
+        }
+    }
+
+    @Test
+    void discoveryFindsThemeFilesInExplodedAndZipPacks() throws Exception {
+        Path exploded = temp.resolve("exploded");
+        Path directory = Files.createDirectories(exploded.resolve(ASSETS).resolve("themes"));
+        Files.writeString(directory.resolve("amber.json"), "{}");
+        Files.writeString(directory.resolve("dark_blue.json"), "{}");
+        Files.writeString(directory.resolve("BAD.json"), "{}");
+        Files.writeString(directory.resolve("note.txt"), "{}");
+        Files.createDirectory(directory.resolve("empty.json"));
+        Path zipped = createThemePack(Map.of("themes/stacked.json", "{}".getBytes(StandardCharsets.UTF_8),
+            "themes/sub/ignored.json", "{}".getBytes(StandardCharsets.UTF_8)));
+
+        assertEquals(List.of("amber", "dark_blue", "default", "fixture", "stacked", "tiled"),
+            MiteCanvasResources.scanThemes(List.of(exploded, zipped)));
+    }
+
+    @Test
     void customThemePaintsThickerBorderAndReflowsContent() throws Exception {
         SoftwareCanvasDrawTarget raster = render("fixture", EMPTY);
 
-        assertCorners(raster, 0xFF6350AE);
-        assertPixel(raster, 42, 14, 0xFF6350AE);
-        assertPixel(raster, 42, 15, 0xFF201A34);
-        assertPixel(raster, 14, 55, 0xFF6350AE);
-        assertPixel(raster, 97, 55, 0xFF6350AE);
-        assertPixel(raster, 42, 81, 0xFF6350AE);
-        assertRun(raster, 42, 18, 24, 0xFF293F61, 0xFF201A34);
+        assertPixel(raster, 12, 12, 0xFF515151);
+        assertPixel(raster, 42, 14, 0xFF494949);
+        assertPixel(raster, 42, 15, 0xFF161616);
+        assertPixel(raster, 14, 55, 0xFF464646);
+        assertPixel(raster, 97, 55, 0xFF3D3D3D);
+        assertPixel(raster, 42, 81, 0xFF3C3C3C);
+        assertRun(raster, 42, 18, 24, 0xFF293F61, 0xFF161616);
         assertPixel(raster, 21, 25, 0xFFFFF0E5);
 
         assertPixel(raster, 18, 58, 0xFF283041);
         assertPixel(raster, 93, 77, 0xFF283041);
-        assertPixel(raster, 18, 57, 0xFF201A34);
-        assertPixel(raster, 17, 58, 0xFF201A34);
-        assertPixel(raster, 93, 78, 0xFF201A34);
-        assertPixel(raster, 94, 77, 0xFF201A34);
+        assertPixel(raster, 18, 57, 0xFF161616);
+        assertPixel(raster, 17, 58, 0xFF161616);
+        assertPixel(raster, 93, 78, 0xFF161616);
+        assertPixel(raster, 94, 77, 0xFF161616);
         assertPixel(raster, 21, 61, 0xFF808080);
         assertNotEquals(render(null, EMPTY).pixel(42, 20), raster.pixel(42, 20));
-        assertEquals(List.of(FIXTURE_PANEL), raster.attemptedTextures());
+        assertEquals(List.of(FIXTURE_PANEL, DEFAULT_PANEL), raster.attemptedTextures());
     }
 
     @Test
@@ -250,7 +400,7 @@ class QuestListPanelRasterTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"missing", "corrupt", "undersized"})
-    void unavailablePanelTextureWarnsOnceAndKeepsTheSolidColors(String problem) throws Exception {
+    void unavailablePanelTextureWarnsOnceAndKeepsTheCustomLayoutWithDefaultArt(String problem) throws Exception {
         Map<String, byte[]> assets = switch (problem) {
             case "corrupt" -> Map.of(FIXTURE_PANEL.getPath(), new byte[] {1, 2, 3});
             case "undersized" -> Map.of(FIXTURE_PANEL.getPath(), png(new BufferedImage(6, 9, BufferedImage.TYPE_INT_ARGB)));
@@ -274,9 +424,13 @@ class QuestListPanelRasterTest {
             var renderer = new CanvasRenderAdapter(raster);
             renderer.draw(panel.chrome());
             renderer.draw(panel.chrome());
-            assertCorners(raster, 0xFF6350AE);
-            assertPixel(raster, 42, 15, 0xFF201A34);
-            assertEquals(List.of(FIXTURE_PANEL, FIXTURE_PANEL), raster.attemptedTextures());
+            assertPixel(raster, 12, 12, 0xFF515151);
+            assertPixel(raster, 99, 12, 0xFF484848);
+            assertPixel(raster, 12, 83, 0xFF424242);
+            assertPixel(raster, 99, 83, 0xFF3B3B3B);
+            assertPixel(raster, 42, 18, 0xFF293F61);
+            assertPixel(raster, 42, 15, 0xFF161616);
+            assertEquals(List.of(FIXTURE_PANEL, DEFAULT_PANEL, FIXTURE_PANEL, DEFAULT_PANEL), raster.attemptedTextures());
             assertEquals(1, warnings.size());
             assertTrue(warnings.get(0).contains(FIXTURE_PANEL.toString()));
 
@@ -391,6 +545,34 @@ class QuestListPanelRasterTest {
         }
     }
 
+    private QuestListScreenOpener.QuestBook themedBook(
+        Path zipped, FallbackResourceManager resources, SoftwareCanvasDrawTarget raster, AtomicReference<GuiScreen> opened,
+        QuestThemePreferences preferences, int width, int height, String lang
+    ) throws IOException {
+        ThemeRegistry registry = registry(resources);
+        var appearance = new QuestThemePicker.Options(preferences,
+            registry.availableThemes(MiteCanvasResources.scanThemes(List.of(zipped))));
+        return new QuestListScreenOpener.QuestBook(() -> QuestListScreenOpener.panelBounds(width, height), registry,
+            null, raster, language(lang), Optional::empty, () -> Optional.of(EMPTY), null, spec -> null, null,
+            appearance, opened::set);
+    }
+
+    private static MiteCanvasScreen drawOpened(
+        AtomicReference<GuiScreen> opened, SoftwareCanvasDrawTarget raster, int width, int height
+    ) throws Exception {
+        raster.clear();
+        MiteCanvasScreen screen = init(opened.get(), width, height);
+        screen.drawScreen(-1, -1, 0);
+        return screen;
+    }
+
+    private static void clickLabel(MiteCanvasScreen screen, SoftwareCanvasDrawTarget raster, String label) {
+        CanvasTextCommand anchor = raster.textCommands().stream().filter(text -> text.text().equals(label))
+            .findFirst().orElseThrow(() -> new AssertionError("Missing button label " + label));
+        screen.mouseClicked(anchor.x(), anchor.y(), 0);
+        screen.mouseMovedOrUp(anchor.x(), anchor.y(), 0);
+    }
+
     private UnaryOperator<String> language(String lang) throws IOException {
         Properties translations = new Properties();
         try (var asset = getClass().getResourceAsStream("/assets/betterquesting/lang/" + lang + ".lang")) {
@@ -399,6 +581,7 @@ class QuestListPanelRasterTest {
         }
         return key -> {
             String label = translations.getProperty(key);
+            if (label == null && key.startsWith("betterquesting.gui.theme.")) return key;
             assertNotNull(label, lang + " missing " + key);
             return label;
         };
@@ -428,7 +611,8 @@ class QuestListPanelRasterTest {
     private Path createThemePack(Map<String, byte[]> extras) throws IOException {
         Path zip = temp.resolve("themes.zip");
         try (ZipOutputStream entries = new ZipOutputStream(Files.newOutputStream(zip))) {
-            for (String path : List.of("themes/default.json", "themes/fixture.json", DEFAULT_PANEL.getPath(), BOOK_ICON.getPath())) {
+            for (String path : List.of("themes/default.json", "themes/dark_blue.json", "themes/fixture.json",
+                DEFAULT_PANEL.getPath(), DARK_PANEL.getPath(), BOOK_ICON.getPath())) {
                 addEntry(entries, path, asset(path));
             }
             String fixture = new String(asset("themes/fixture.json"), StandardCharsets.UTF_8);
@@ -497,13 +681,6 @@ class QuestListPanelRasterTest {
         private static String path(ResourceLocation location) {
             return "assets/" + location.getResourceDomain() + "/" + location.getResourcePath();
         }
-    }
-
-    private static void assertCorners(SoftwareCanvasDrawTarget raster, int argb) {
-        assertPixel(raster, 12, 12, argb);
-        assertPixel(raster, 99, 12, argb);
-        assertPixel(raster, 12, 83, argb);
-        assertPixel(raster, 99, 83, argb);
     }
 
     private static void assertRun(

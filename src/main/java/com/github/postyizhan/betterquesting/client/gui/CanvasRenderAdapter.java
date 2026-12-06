@@ -198,7 +198,8 @@ public final class CanvasRenderAdapter implements CanvasAdapterListener {
             return true;
         }
         if (command instanceof CanvasTextCommand textCommand) {
-            target.drawText(textCommand.x(), textCommand.y(), textCommand.text(), textCommand.color());
+            target.drawText(textCommand.x(), textCommand.y(), textCommand.text(), textCommand.color(),
+                textCommand.fontSize());
             return true;
         }
         if (command instanceof CanvasNineSliceCommand image) {
@@ -206,14 +207,18 @@ public final class CanvasRenderAdapter implements CanvasAdapterListener {
             if (rect.width() <= 0 || rect.height() <= 0) {
                 return false;
             }
-            if (image.texture() == null
-                || !target.drawNineSlice(rect, image.texture(), image.borderWidth(), image.tileCenter())) {
+            if (!drawPanelTexture(image, image.panelTexture()) && !drawPanelTexture(image, image.defaultTexture())) {
                 drawFallbackBorder(rect, image.borderWidth(), image.fallbackColor());
             }
             return true;
         }
         // A command kind with no primitive is dropped rather than guessed at.
         return false;
+    }
+
+    private boolean drawPanelTexture(CanvasNineSliceCommand image, CanvasNineSliceCommand.Texture texture) {
+        return texture != null && target.drawNineSlice(image.rectangle(), texture.key(), texture.borderWidth(),
+            image.borderWidth(), image.tileCenter());
     }
 
     private void drawFallbackBorder(CanvasRect rect, int border, int color) {

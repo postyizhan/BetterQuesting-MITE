@@ -119,13 +119,22 @@ final class SoftwareCanvasDrawTarget implements CanvasDrawTarget {
 
     @Override
     public boolean drawNineSlice(CanvasRect rect, ResourceKey texture, int border, boolean tileCenter) {
+        return drawNineSlice(rect, texture, border, border, tileCenter);
+    }
+
+    @Override
+    public boolean drawNineSlice(
+        CanvasRect rect, ResourceKey texture, int sourceBorder, int destinationBorder, boolean tileCenter
+    ) {
         attemptedTextures.add(texture);
         if (resources == null) return false;
-        var key = new PanelImage(texture, border, tileCenter);
+        var key = new PanelImage(texture, sourceBorder, tileCenter);
         BufferedImage image = panels.computeIfAbsent(key, panel -> Optional.ofNullable(
             new MitePanelTexture(panel.texture(), panel.border(), panel.tileCenter()).loadImage(resources))).orElse(null);
         if (image == null) return false;
-        for (var slice : CanvasDrawGeometry.nineSlices(rect, image.getWidth(), image.getHeight(), border, tileCenter)) {
+        for (var slice : CanvasDrawGeometry.nineSlices(
+            rect, image.getWidth(), image.getHeight(), sourceBorder, destinationBorder, tileCenter
+        )) {
             blit(image, slice.source(), slice.destination(), slice.tiled());
         }
         return true;
@@ -177,8 +186,16 @@ final class SoftwareCanvasDrawTarget implements CanvasDrawTarget {
 
     @Override
     public void drawText(int x, int y, String text, int argb) {
-        textCommands.add(new CanvasTextCommand(x, y, text, argb));
-        fillRectangle(x, y, textWidth(text), glyphHeight, argb);
+        drawText(x, y, text, argb, CanvasTextCommand.DEFAULT_FONT_SIZE);
+    }
+
+    @Override
+    public void drawText(int x, int y, String text, int argb, int fontSize) {
+        textCommands.add(new CanvasTextCommand(x, y, text, argb, fontSize));
+        int nativeSize = CanvasTextCommand.DEFAULT_FONT_SIZE;
+        int width = Math.max(1, Math.round((float) textWidth(text) * fontSize / nativeSize));
+        int height = Math.max(1, Math.round((float) glyphHeight * fontSize / nativeSize));
+        fillRectangle(x, y, width, height, argb);
     }
 
     private static int over(int source, int dest) {

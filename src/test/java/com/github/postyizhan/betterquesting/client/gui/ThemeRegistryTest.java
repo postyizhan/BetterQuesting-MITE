@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
@@ -35,6 +36,81 @@ class ThemeRegistryTest {
         assertFalse(theme.tileNineSliceCenter());
         assertEquals(theme, registry.resolve("  "));
         assertTrue(warnings.isEmpty());
+    }
+
+    @Test
+    void sparseThemeInheritsOnlyMissingFieldsFromTheResourceDefault() throws IOException {
+        String defaults = packagedDefault().replace("#FF3C3C3C", "#FF58325C")
+            .replace("\"padding\": 6", "\"padding\": 9")
+            .replace("\"titleFontSize\": 9", "\"titleFontSize\": 11")
+            .replace("\"tileNineSliceCenter\": false", "\"tileNineSliceCenter\": true");
+        String sparse = """
+            {"titleBackground":"#FF123456", "borderWidth":3, "controlNormal":"#FF414C67"}
+            """;
+        List<String> warnings = new ArrayList<>();
+        ThemeRegistry registry = new ThemeRegistry(key -> bytes(DEFAULT.equals(key) ? defaults : sparse), warnings::add);
+
+        BQTheme theme = registry.resolve("sparse");
+
+        assertEquals(0xFF123456, theme.titleBackground());
+        assertEquals(3, theme.borderWidth());
+        assertEquals(0xFF414C67, theme.controlNormal());
+        assertEquals(0xFF58325C, theme.borderColor());
+        assertEquals(9, theme.padding());
+        assertEquals(11, theme.titleFontSize());
+        assertTrue(theme.tileNineSliceCenter());
+        var defaultTexture = new ResourceKey("betterquesting", "textures/gui/panel_default.png");
+        assertEquals(defaultTexture, theme.nineSliceTexture());
+        assertEquals(new CanvasNineSliceCommand.Texture(defaultTexture, 1), theme.panelTexture());
+        assertTrue(warnings.isEmpty());
+    }
+
+    @Test
+    void declaringTheDefaultTextureUsesTheDeclaredBorderBeforeFallingBack() throws IOException {
+        String defaults = packagedDefault();
+        String custom = """
+            {"nineSliceTexture":"betterquesting:textures/gui/panel_default.png","borderWidth":3}
+            """;
+        BQTheme theme = new ThemeRegistry(key -> bytes(DEFAULT.equals(key) ? defaults : custom)).resolve("custom");
+
+        var path = new ResourceKey("betterquesting", "textures/gui/panel_default.png");
+        assertEquals(new CanvasNineSliceCommand.Texture(path, 3), theme.panelTexture());
+        assertEquals(new CanvasNineSliceCommand.Texture(path, 1), theme.defaultPanelTexture());
+    }
+
+    @Test
+    void explicitNullKeepsTheThemeSolidEvenWhenTheDefaultHasATexture() throws IOException {
+        String defaults = packagedDefault();
+        ThemeRegistry registry = new ThemeRegistry(
+            key -> bytes(DEFAULT.equals(key) ? defaults : "{\"nineSliceTexture\":null}"));
+
+        BQTheme theme = registry.resolve("solid");
+
+        assertNull(theme.nineSliceTexture());
+        assertNull(theme.defaultPanelTexture());
+        assertEquals(0xFF3C3C3C, theme.borderColor());
+    }
+
+    @Test
+    void catalogOmitsUnavailableDefinitionsAndKeepsDefaultFirst() throws IOException {
+        String defaults = packagedDefault();
+        List<String> warnings = new ArrayList<>();
+        ThemeRegistry registry = new ThemeRegistry(key -> switch (key.getPath()) {
+            case "themes/default.json" -> bytes(defaults);
+            case "themes/zeta.json" -> bytes("{\"titleFontSize\":13}");
+            case "themes/alpha.json" -> bytes("{\"titleFontSize\":11}");
+            case "themes/broken.json" -> bytes("{");
+            default -> null;
+        }, warnings::add);
+
+        var listed = registry.availableThemes(List.of("zeta", "alpha", "broken", "unknown", "../invalid", "zeta", "default"));
+
+        assertEquals(List.of("default", "alpha", "zeta"), List.copyOf(listed.keySet()));
+        assertEquals(11, listed.get("alpha").titleFontSize());
+        assertEquals(13, listed.get("zeta").titleFontSize());
+        assertEquals(2, warnings.size());
+        assertTrue(warnings.get(0).contains("'broken'"));
+        assertTrue(warnings.get(1).contains("'unknown'"));
     }
 
     @Test

@@ -12,7 +12,9 @@ public record QuestListPanelLayout(
     public static final String QUESTS_TAB = "quests";
     public static final String QUEST_LINES_TAB = "quest_lines";
     public static final String BOOKMARKS_TAB = "bookmarks";
+    public static final String APPEARANCE_TAB = "appearance";
     private static final List<String> TAB_IDS = List.of(QUESTS_TAB, QUEST_LINES_TAB, BOOKMARKS_TAB);
+    private static final List<String> ALL_TAB_IDS = List.of(QUESTS_TAB, QUEST_LINES_TAB, BOOKMARKS_TAB, APPEARANCE_TAB);
     private static final int TAB_HEIGHT = QuestListCanvasModel.LINE_HEIGHT;
 
     public static QuestListPanelLayout of(CanvasRect panel, BQTheme theme) {
@@ -48,18 +50,26 @@ public record QuestListPanelLayout(
 
         CanvasModel.Builder chrome = CanvasModel.builder()
             .addRectangle(panel, theme.panelBackground())
-            .add(new CanvasNineSliceCommand(panel, theme.nineSliceTexture(), border, theme.borderColor(),
-                theme.tileNineSliceCenter()))
+            .add(new CanvasNineSliceCommand(panel, theme.panelTexture(), border, theme.borderColor(),
+                theme.tileNineSliceCenter(), theme.defaultPanelTexture()))
             .addRectangle(titleBounds, theme.titleBackground())
             .addRectangle(contentBounds, theme.contentBackground());
 
-        CanvasModel title = CanvasModel.empty();
-        if (width > padding && titleHeight > 0) {
-            int textTop = y + Math.max(0, (titleHeight - QuestListCanvasModel.LINE_HEIGHT) / 2);
-            title = CanvasModel.builder().addText(x + padding, textTop,
-                QuestListCanvasModel.line(titleText), theme.titleText()).build();
-        }
+        CanvasModel title = title(titleBounds, theme, titleText);
         return new QuestListPanelLayout(panel, chrome.build(), titleBounds, title, tabsBounds, contentBounds, theme);
+    }
+
+    CanvasModel title(String text) {
+        return title(titleBounds, theme, text);
+    }
+
+    private static CanvasModel title(CanvasRect bounds, BQTheme theme, String text) {
+        int padding = theme.padding();
+        if (bounds.width() <= padding || bounds.height() == 0) return CanvasModel.empty();
+        int fontSize = theme.titleFontSize();
+        int textTop = bounds.y() + Math.max(0, (bounds.height() - (fontSize + 1)) / 2);
+        return CanvasModel.of(List.of(new CanvasTextCommand(bounds.x() + padding, textTop,
+            QuestListCanvasModel.line(text), theme.titleText(), fontSize)));
     }
 
     public CanvasModel contentMessage(String message) {
@@ -96,12 +106,17 @@ public record QuestListPanelLayout(
 
     /** Creates a screen-local tab row. */
     public BqControls createControls(String selectedTab) {
+        return createControls(selectedTab, false);
+    }
+
+    public BqControls createControls(String selectedTab, boolean showAppearance) {
         int width = tabsBounds.width();
         int height = tabsBounds.height();
         if (width == 0 || height == 0) {
             return new BqControls(List.of());
         }
-        int count = TAB_IDS.size();
+        List<String> ids = showAppearance ? ALL_TAB_IDS : TAB_IDS;
+        int count = ids.size();
         int gap = Math.min(theme.padding(), Math.max(0, (width - count) / (count - 1)));
         int usableWidth = width - (count - 1) * gap;
         List<BqButton> controls = new ArrayList<>(count);
@@ -109,7 +124,7 @@ public record QuestListPanelLayout(
             int start = usableWidth * index / count;
             int end = usableWidth * (index + 1) / count;
             if (end > start) {
-                String id = TAB_IDS.get(index);
+                String id = ids.get(index);
                 CanvasRect bounds = new CanvasRect(tabsBounds.x() + start + index * gap, tabsBounds.y(),
                     end - start, height);
                 controls.add(new BqTab(id, bounds, "betterquesting.gui.tab." + id, true, id.equals(selectedTab)));

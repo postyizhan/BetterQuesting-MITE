@@ -13,11 +13,13 @@
   "padding": 6,
   "borderWidth": 1,
   "titleHeight": 16,
+  "titleFontSize": 9,
   "nodeWidth": 24,
   "nodeHeight": 12,
   "columnGap": 16,
   "rowGap": 8,
   "slotSize": 20,
   "slotGap": 4,
-  "nineSliceTexture": "betterquesting:textures/gui/panel_default.png"
+  "nineSliceTexture": "betterquesting:textures/gui/panel_default.png",
+  "tileNineSliceCenter": false
 }

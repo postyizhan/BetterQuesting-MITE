@@ -66,7 +66,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
 
     private final CanvasRenderAdapter renderer;
     private final CanvasModel chrome;
-    private final Panel panel;
+    private Panel panel;
     private final SlotPanel slotPanel;
     private final QuestLinePage questLine;
 
@@ -289,6 +289,18 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
             target, translate, action);
     }
 
+    static MiteCanvasScreen forAppearance(
+        QuestListPanelLayout layout, BqControls controls, CanvasDrawTarget target, UnaryOperator<String> translate,
+        Consumer<String> action, CanvasModel message
+    ) {
+        return new MiteCanvasScreen(layout, controls, new CanvasRenderAdapter(target), translate, action,
+            renderer -> renderer.draw(message, layout.contentBounds()));
+    }
+
+    void enableAppearanceTab(String selected) {
+        panel = new Panel(panel.layout(), panel.layout().createControls(selected, true), panel.translate(), panel.action());
+    }
+
     private static MiteCanvasScreen forNotice(
         QuestListPanelLayout panel, String tab, String messageKey, CanvasDrawTarget target,
         UnaryOperator<String> translate, Consumer<String> action
@@ -311,7 +323,14 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         QuestListPanelLayout layout, String tab, CanvasRenderAdapter renderer, UnaryOperator<String> translate,
         Consumer<String> action, Consumer<CanvasRenderAdapter> drawContent
     ) {
-        this(new Panel(layout, layout.createControls(tab), translate, action), renderer, new CanvasAdapterListener() {
+        this(layout, layout.createControls(tab), renderer, translate, action, drawContent);
+    }
+
+    private MiteCanvasScreen(
+        QuestListPanelLayout layout, BqControls controls, CanvasRenderAdapter renderer, UnaryOperator<String> translate,
+        Consumer<String> action, Consumer<CanvasRenderAdapter> drawContent
+    ) {
+        this(new Panel(layout, controls, translate, action), renderer, new CanvasAdapterListener() {
             @Override
             public void onDraw(CanvasModel ignored, int mouseX, int mouseY, float partialTicks) {
                 drawContent.accept(renderer);

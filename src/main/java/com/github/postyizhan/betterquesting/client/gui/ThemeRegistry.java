@@ -9,7 +9,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -19,6 +22,7 @@ import org.apache.logging.log4j.LogManager;
 /** Resolves theme IDs through the active resource manager when a screen opens. */
 public final class ThemeRegistry {
     public static final String DEFAULT_ID = "default";
+    public static final String DIRECTORY = "themes/";
     private static final String DOMAIN = BetterQuestingConstants.RESOURCE_DOMAIN;
     private static final Pattern ID = Pattern.compile("[a-z0-9_-]+");
     private static final Pattern COLOR = Pattern.compile("#[0-9a-fA-F]{8}");
@@ -40,6 +44,27 @@ public final class ThemeRegistry {
     ThemeRegistry(Resources resources, Consumer<String> warn) {
         this.resources = Objects.requireNonNull(resources, "resources");
         this.warn = Objects.requireNonNull(warn, "warn");
+    }
+
+    public static boolean isThemeId(String id) {
+        return id != null && ID.matcher(id).matches();
+    }
+
+    /** A catalog of readable themes, in display order, from filenames found in the active packs. */
+    public Map<String, BQTheme> availableThemes(Collection<String> ids) {
+        Map<String, BQTheme> themes = new LinkedHashMap<>();
+        BQTheme fallback = resolve(DEFAULT_ID);
+        themes.put(DEFAULT_ID, fallback);
+        ids.stream().filter(ThemeRegistry::isThemeId).filter(id -> !DEFAULT_ID.equals(id)).distinct().sorted()
+            .forEach(id -> {
+                try {
+                    themes.put(id, fromFields(loadFields(id), fallback));
+                } catch (IOException | RuntimeException failure) {
+                    warn.accept(("Theme '" + id + "' could not be listed (" + failure.getMessage() + ")")
+                        .replaceAll("\\R", " "));
+                }
+            });
+        return Collections.unmodifiableMap(themes);
     }
 
     /** Blank IDs select the packaged default. A failed lookup emits one warning per resolution. */
@@ -65,36 +90,66 @@ public final class ThemeRegistry {
     }
 
     private BQTheme load(String id) throws IOException {
-        if (!ID.matcher(id).matches()) {
+        Map<String, String> fields = loadFields(id);
+        if (DEFAULT_ID.equals(id)) {
+            return fromFields(fields, BQTheme.DEFAULT);
+        }
+        BQTheme fallback;
+        try {
+            fallback = load(DEFAULT_ID);
+        } catch (IOException | RuntimeException missingDefault) {
+            fallback = BQTheme.DEFAULT;
+        }
+        return fromFields(fields, fallback);
+    }
+
+    private Map<String, String> loadFields(String id) throws IOException {
+        if (!isThemeId(id)) {
             throw new IllegalArgumentException("invalid theme ID");
         }
-        ResourceKey key = new ResourceKey(DOMAIN, "themes/" + id + ".json");
+        ResourceKey key = new ResourceKey(DOMAIN, DIRECTORY + id + ".json");
         InputStream input = resources.open(key);
         if (input == null) {
             throw new FileNotFoundException(key.toString());
         }
-        Map<String, String> fields;
         try (JsonReader json = new JsonReader(new InputStreamReader(
             input, StandardCharsets.UTF_8.newDecoder()))) {
-            fields = readFields(json);
+            return readFields(json);
         }
+    }
+
+    private static BQTheme fromFields(Map<String, String> fields, BQTheme fallback) {
+        int border = dimensionOrDefault(fields, "borderWidth", fallback.borderWidth());
+        CanvasNineSliceCommand.Texture panel = fallback.panelTexture();
+        if (fields.containsKey("nineSliceTexture")) {
+            ResourceKey key = texture(fields.get("nineSliceTexture"));
+            panel = key == null ? null : new CanvasNineSliceCommand.Texture(key, border);
+        }
+        CanvasNineSliceCommand.Texture defaultPanel = panel != null && !panel.equals(fallback.panelTexture())
+            ? fallback.panelTexture() : null;
         return new BQTheme(
-            color(fields, "panelBackground"), color(fields, "borderColor"),
-            color(fields, "titleBackground"), color(fields, "titleText"),
-            color(fields, "contentBackground"), color(fields, "accentColor"),
-            color(fields, "disabledColor"), dimension(fields, "padding"),
-            dimension(fields, "borderWidth"), dimension(fields, "titleHeight"),
-            dimensionOrDefault(fields, "nodeWidth", BQTheme.DEFAULT.nodeWidth()),
-            dimensionOrDefault(fields, "nodeHeight", BQTheme.DEFAULT.nodeHeight()),
-            dimensionOrDefault(fields, "columnGap", BQTheme.DEFAULT.columnGap()),
-            dimensionOrDefault(fields, "rowGap", BQTheme.DEFAULT.rowGap()),
-            colorOrDefault(fields, "controlNormal", BQTheme.DEFAULT.controlNormal()),
-            colorOrDefault(fields, "controlHover", BQTheme.DEFAULT.controlHover()),
-            colorOrDefault(fields, "controlPressed", BQTheme.DEFAULT.controlPressed()),
-            dimensionOrDefault(fields, "slotSize", BQTheme.DEFAULT.slotSize()),
-            dimensionOrDefault(fields, "slotGap", BQTheme.DEFAULT.slotGap()),
-            colorOrDefault(fields, "selectionColor", BQTheme.DEFAULT.selectionColor()),
-            texture(fields.get("nineSliceTexture")), Boolean.parseBoolean(fields.get("tileNineSliceCenter")));
+            colorOrDefault(fields, "panelBackground", fallback.panelBackground()),
+            colorOrDefault(fields, "borderColor", fallback.borderColor()),
+            colorOrDefault(fields, "titleBackground", fallback.titleBackground()),
+            colorOrDefault(fields, "titleText", fallback.titleText()),
+            colorOrDefault(fields, "contentBackground", fallback.contentBackground()),
+            colorOrDefault(fields, "accentColor", fallback.accentColor()),
+            colorOrDefault(fields, "disabledColor", fallback.disabledColor()),
+            dimensionOrDefault(fields, "padding", fallback.padding()),
+            border,
+            dimensionOrDefault(fields, "titleHeight", fallback.titleHeight()),
+            dimensionOrDefault(fields, "nodeWidth", fallback.nodeWidth()),
+            dimensionOrDefault(fields, "nodeHeight", fallback.nodeHeight()),
+            dimensionOrDefault(fields, "columnGap", fallback.columnGap()),
+            dimensionOrDefault(fields, "rowGap", fallback.rowGap()),
+            colorOrDefault(fields, "controlNormal", fallback.controlNormal()),
+            colorOrDefault(fields, "controlHover", fallback.controlHover()),
+            colorOrDefault(fields, "controlPressed", fallback.controlPressed()),
+            dimensionOrDefault(fields, "slotSize", fallback.slotSize()),
+            dimensionOrDefault(fields, "slotGap", fallback.slotGap()),
+            colorOrDefault(fields, "selectionColor", fallback.selectionColor()), panel,
+            Boolean.parseBoolean(fields.getOrDefault("tileNineSliceCenter", Boolean.toString(fallback.tileNineSliceCenter()))),
+            dimensionOrDefault(fields, "titleFontSize", fallback.titleFontSize()), defaultPanel);
     }
 
     private static Map<String, String> readFields(JsonReader json) throws IOException {
@@ -104,7 +159,7 @@ public final class ThemeRegistry {
             String name = json.nextName();
             JsonToken expected;
             switch (name) {
-                case "padding", "borderWidth", "titleHeight", "nodeWidth", "nodeHeight",
+                case "padding", "borderWidth", "titleHeight", "titleFontSize", "nodeWidth", "nodeHeight",
                     "columnGap", "rowGap", "slotSize", "slotGap" -> expected = JsonToken.NUMBER;
                 case "panelBackground", "borderColor", "titleBackground", "titleText",
                     "contentBackground", "accentColor", "disabledColor", "controlNormal", "controlHover",
