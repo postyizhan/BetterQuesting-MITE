@@ -28,12 +28,36 @@ public interface QuestLineSource {
         return Optional.empty();
     }
 
+    default SearchData searchData() {
+        return new SearchData(Map.of(), List.of(), Set.of());
+    }
+
     /** An empty optional means definitions are unavailable. Missing IDs in a present map are deleted. */
     default Optional<Map<UUID, BookmarkTarget>> bookmarkTargets(List<QuestBookmarks.Entry> bookmarks) {
         return Optional.empty();
     }
 
     record BookmarkTarget(UUID questId, UUID lineId, String lineName, String title, boolean completed) {}
+
+    record SearchData(Map<UUID, Definition> quests, List<Chapter> chapters, Set<UUID> completed) {
+        public SearchData {
+            quests = Map.copyOf(quests);
+            chapters = List.copyOf(chapters);
+            completed = Set.copyOf(completed);
+        }
+    }
+
+    record Definition(String title, String description, List<UUID> requirements) {
+        public Definition {
+            requirements = List.copyOf(requirements);
+        }
+    }
+
+    record Chapter(UUID id, String name, Set<UUID> members) {
+        public Chapter {
+            members = Set.copyOf(members);
+        }
+    }
 
     static QuestLineSource forConnection(boolean integratedHost, QuestLineSource snapshot, QuestLineSource database) {
         return integratedHost ? database : snapshot;

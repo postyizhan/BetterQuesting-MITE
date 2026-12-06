@@ -275,7 +275,7 @@ class QuestBookmarksRasterTest {
             var themes = new ThemeRegistry(key -> QuestBookmarksRasterTest.class.getResourceAsStream(
                 "/assets/" + key.getDomain() + "/" + key.getPath()));
             book = new QuestListScreenOpener.QuestBook(() -> PANEL, themes, ThemeRegistry.DEFAULT_ID, raster,
-                key -> language.getProperty(key, key), source, Optional::empty, null, spec -> null, null, null,
+                key -> language.getProperty(key, key), source, null, spec -> null, null, null,
                 profile, opened::set);
         }
 

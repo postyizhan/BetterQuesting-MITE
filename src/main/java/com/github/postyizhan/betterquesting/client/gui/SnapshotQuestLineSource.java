@@ -1,7 +1,6 @@
 package com.github.postyizhan.betterquesting.client.gui;
 
 import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog;
-import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog.Chapter;
 import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
@@ -14,6 +13,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /** Combines login definitions and chapters with completion from the current remote session. */
 public final class SnapshotQuestLineSource implements QuestLineSource {
@@ -23,6 +23,7 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
     private final Function<UUID, Optional<QuestDetail>> details;
     private final Supplier<Optional<QuestLineCatalog>> catalog;
     private final Supplier<Optional<QuestTreeSnapshot>> tree;
+    private final Supplier<Optional<Map<UUID, Definition>>> syncedQuests;
 
     public SnapshotQuestLineSource(
         Supplier<Optional<LoginQuestSnapshot>> quests, Supplier<Optional<LoginChapterSnapshot>> chapters,
@@ -43,18 +44,58 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
         Supplier<Set<UUID>> completed, Function<UUID, Optional<QuestDetail>> details,
         Supplier<Optional<QuestLineCatalog>> catalog, Supplier<Optional<QuestTreeSnapshot>> tree
     ) {
+        this(quests, chapters, completed, details, catalog, tree, Optional::empty);
+    }
+
+    public SnapshotQuestLineSource(
+        Supplier<Optional<LoginQuestSnapshot>> quests, Supplier<Optional<LoginChapterSnapshot>> chapters,
+        Supplier<Set<UUID>> completed, Function<UUID, Optional<QuestDetail>> details,
+        Supplier<Optional<QuestLineCatalog>> catalog, Supplier<Optional<QuestTreeSnapshot>> tree,
+        Supplier<Optional<Map<UUID, Definition>>> syncedQuests
+    ) {
         this.quests = quests;
         this.chapters = chapters;
         this.completed = completed;
         this.details = details;
         this.catalog = catalog;
         this.tree = tree;
+        this.syncedQuests = syncedQuests;
     }
 
     @Override
     public Optional<QuestDetail> detail(UUID id) {
         return details.apply(id).map(detail -> tree.get().map(snapshot -> snapshot.quests().get(id))
             .map(node -> detail.withPrerequisites(node.parents().keySet().stream().sorted().toList())).orElse(detail));
+    }
+
+    @Override
+    public SearchData searchData() {
+        var synced = syncedQuests.get();
+        var definitions = synced.orElseGet(this::loginDefinitions);
+        var confirmed = tree.get();
+        if (confirmed.isPresent()) {
+            Map<UUID, Definition> merged = new HashMap<>();
+            confirmed.get().quests().forEach((id, node) -> {
+                Definition known = definitions.get(id);
+                String title = synced.isPresent() && known != null ? known.title() : node.title();
+                merged.put(id, new Definition(title, known == null ? "" : known.description(),
+                    List.copyOf(node.parents().keySet())));
+            });
+            return new SearchData(merged, searchChapters(), completed.get());
+        }
+        return new SearchData(definitions, searchChapters(), completed.get());
+    }
+
+    private List<Chapter> searchChapters() {
+        return chapters().stream().map(chapter -> new Chapter(chapter.id(), chapter.name(), Set.copyOf(chapter.members())))
+            .toList();
+    }
+
+    private Map<UUID, Definition> loginDefinitions() {
+        return quests.get().stream().flatMap(snapshot -> snapshot.quests().stream())
+            .collect(Collectors.toUnmodifiableMap(LoginQuestSnapshot.Quest::questId,
+                quest -> new Definition(quest.name(), quest.description(),
+                    quest.requirements().stream().map(LoginQuestSnapshot.Requirement::questId).toList())));
     }
 
     @Override
@@ -86,8 +127,8 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
     @Override
     public Optional<Line> load() {
         Map<UUID, List<UUID>> graph = graph();
-        List<Chapter> lines = chapters();
-        for (Chapter chapter : lines) {
+        List<QuestLineCatalog.Chapter> lines = chapters();
+        for (var chapter : lines) {
             if (chapter.members().stream().anyMatch(graph::containsKey)) return Optional.of(loadChapter(chapter, graph));
         }
         if (graph.isEmpty()) {
@@ -110,17 +151,17 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
             .toList());
     }
 
-    private Line loadChapter(Chapter chapter, Map<UUID, List<UUID>> graph) {
+    private Line loadChapter(QuestLineCatalog.Chapter chapter, Map<UUID, List<UUID>> graph) {
         List<UUID> order = chapter.members().stream().filter(graph::containsKey).toList();
         Map<UUID, List<UUID>> members = new HashMap<>();
         order.forEach(id -> members.put(id, graph.get(id)));
         return new Line(chapter.name(), members, completed.get(), chapter.id(), order);
     }
 
-    private List<Chapter> chapters() {
+    private List<QuestLineCatalog.Chapter> chapters() {
         return catalog.get().map(QuestLineCatalog::chapters).orElseGet(() ->
             chapters.get().stream().flatMap(snapshot -> snapshot.chapters().stream())
-                .map(chapter -> new Chapter(chapter.chapterId(), chapter.name(),
+                .map(chapter -> new QuestLineCatalog.Chapter(chapter.chapterId(), chapter.name(),
                     chapter.nodes().stream().map(LoginChapterSnapshot.Node::questId).toList(), chapter.iconId()))
                 .toList());
     }
@@ -131,8 +172,8 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
         if (confirmed.isPresent()) {
             confirmed.get().quests().forEach((id, node) -> graph.put(id, List.copyOf(node.parents().keySet())));
         } else {
-            quests.get().ifPresent(snapshot -> snapshot.quests().forEach(quest -> graph.put(quest.questId(),
-                quest.requirements().stream().map(LoginQuestSnapshot.Requirement::questId).toList())));
+            syncedQuests.get().orElseGet(this::loginDefinitions)
+                .forEach((id, definition) -> graph.put(id, definition.requirements()));
         }
         return graph;
     }

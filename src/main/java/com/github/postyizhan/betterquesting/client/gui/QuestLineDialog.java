@@ -93,7 +93,7 @@ final class QuestLineDialog {
             model.addText(labelX, labelY, translate.apply(field.label()), theme.titleText());
             if (box.width() == 0 || box.height() == 0) continue;
             model.addRectangle(box, theme.contentBackground());
-            drawField(model, box, field.text(), focus == i);
+            field.text().drawSingleLine(model, box, target, theme, focus == i);
         }
         if (icon != null) {
             CanvasRect preview = iconPreview();
@@ -117,43 +117,6 @@ final class QuestLineDialog {
         }
     }
 
-    private void drawField(CanvasModel.Builder model, CanvasRect box, QuestEditText field, boolean focused) {
-        var line = visible(field, box);
-        int x = box.x() + 1;
-        if (focused && field.selectionStart() != field.selectionEnd()) {
-            int start = line.xAt(target, field.selectionStart());
-            int end = line.xAt(target, field.selectionEnd());
-            if (end > start) model.addRectangle(new CanvasRect(x + start, box.y(), end - start, box.height()),
-                theme.selectionColor());
-        }
-        if (!line.text().isEmpty()) model.addText(x, box.y(), line.text(), theme.titleText());
-        if (focused && box.width() > 2) {
-            int caret = x + line.xAt(target, field.caret());
-            model.addRectangle(new CanvasRect(caret, box.y(), 1, box.height()), theme.titleText());
-        }
-    }
-
-    private QuestEditText.Line visible(QuestEditText field, CanvasRect box) {
-        int caret = field.caret();
-        String text = field.value();
-        int width = Math.max(0, box.width() - 2);
-        int start = caret;
-        while (start > 0) {
-            int previous = text.offsetByCodePoints(start, -1);
-            if (caret - previous > CanvasTextCommand.MAX_TEXT_LENGTH
-                || target.textWidth(text.substring(previous, caret)) > width) break;
-            start = previous;
-        }
-        int end = caret;
-        while (end < text.length()) {
-            int next = text.offsetByCodePoints(end, 1);
-            if (next - start > CanvasTextCommand.MAX_TEXT_LENGTH
-                || target.textWidth(text.substring(start, next)) > width) break;
-            end = next;
-        }
-        return new QuestEditText.Line(start, text.substring(start, end));
-    }
-
     void press(int x, int y) {
         if (picker != null) {
             picker.press(x, y);
@@ -167,7 +130,7 @@ final class QuestLineDialog {
                 focus = i;
                 highSurrogate = 0;
                 var text = fields.get(i).text();
-                text.moveTo(visible(text, box).offsetAt(target, x - box.x() - 1), false);
+                text.moveTo(text.visibleLine(target, box).offsetAt(target, x - box.x() - 1), false);
                 return;
             }
         }

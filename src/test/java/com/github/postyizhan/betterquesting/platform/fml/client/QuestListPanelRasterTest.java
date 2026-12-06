@@ -25,7 +25,9 @@ import com.github.postyizhan.betterquesting.client.gui.DatabaseQuestLineSource;
 import com.github.postyizhan.betterquesting.client.gui.ItemSlotRenderer;
 import com.github.postyizhan.betterquesting.client.gui.QuestClaimSession;
 import com.github.postyizhan.betterquesting.client.gui.QuestEditAccess;
+import com.github.postyizhan.betterquesting.client.gui.QuestLineSource;
 import com.github.postyizhan.betterquesting.client.gui.QuestListPanelLayout;
+import com.github.postyizhan.betterquesting.client.gui.SnapshotQuestLineSource;
 import com.github.postyizhan.betterquesting.client.gui.ThemeRegistry;
 import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
@@ -111,13 +113,13 @@ class QuestListPanelRasterTest {
         assertPixel(raster, 66, 41, 0xFF161616);
         assertPixel(raster, 19, 51, 0xFF161616);
 
-        assertPixel(raster, 19, 57, 0xFF1A1A1A);
+        assertPixel(raster, 19, 57, 0xFF282828);
         assertPixel(raster, 92, 76, 0xFF1A1A1A);
         assertPixel(raster, 18, 57, 0xFF161616);
         assertPixel(raster, 19, 56, 0xFF161616);
         assertPixel(raster, 93, 76, 0xFF161616);
         assertPixel(raster, 92, 77, 0xFF161616);
-        assertPixel(raster, 25, 63, 0xFF808080); // Empty-list ink inside the content viewport.
+        assertPixel(raster, 25, 69, 0xFFFFFFFF); // Empty-list ink below the search field.
         assertEquals(List.of(DEFAULT_PANEL), raster.attemptedTextures());
     }
 
@@ -282,13 +284,13 @@ class QuestListPanelRasterTest {
         assertRun(raster, 42, 18, 24, 0xFF293F61, 0xFF161616);
         assertPixel(raster, 21, 25, 0xFFFFF0E5);
 
-        assertPixel(raster, 18, 58, 0xFF283041);
+        assertPixel(raster, 18, 58, 0xFF293F61);
         assertPixel(raster, 93, 77, 0xFF283041);
         assertPixel(raster, 18, 57, 0xFF161616);
         assertPixel(raster, 17, 58, 0xFF161616);
         assertPixel(raster, 93, 78, 0xFF161616);
         assertPixel(raster, 94, 77, 0xFF161616);
-        assertPixel(raster, 21, 61, 0xFF808080);
+        assertPixel(raster, 21, 70, 0xFFFFF0E5);
         assertNotEquals(render(null, EMPTY).pixel(42, 20), raster.pixel(42, 20));
         assertEquals(List.of(FIXTURE_PANEL, DEFAULT_PANEL), raster.attemptedTextures());
     }
@@ -309,7 +311,7 @@ class QuestListPanelRasterTest {
         assertPixel(raster, 12, 12, 0xFF515151);
         assertEquals(List.of(DEFAULT_PANEL), raster.attemptedTextures());
         assertPixel(raster, 42, 19, 0xFF282828);
-        assertPixel(raster, 42, 57, 0xFF1A1A1A);
+        assertPixel(raster, 42, 57, 0xFF282828);
     }
 
     @Test
@@ -330,8 +332,8 @@ class QuestListPanelRasterTest {
             false, false, false, false, true, List.of());
         SoftwareCanvasDrawTarget raster = render(null, new LoginQuestSnapshot(List.of(quest)));
 
-        assertPixel(raster, 92, 63, 0xFFFFFFFF);
-        assertPixel(raster, 93, 63, 0xFF161616);
+        assertPixel(raster, 92, 68, 0xFFFFFFFF);
+        assertPixel(raster, 93, 68, 0xFF161616);
         assertPixel(raster, 33, 83, 0xFF3C3C3C);
     }
 
@@ -490,12 +492,21 @@ class QuestListPanelRasterTest {
                 request -> fail("Unexpected claim request"));
             var edits = (QuestEditAccess) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[] {QuestEditAccess.class}, (proxy, method, args) -> fail("Unexpected edit call " + method.getName()));
-            var book = new QuestListScreenOpener.QuestBook(() -> QuestListScreenOpener.panelBounds(WIDTH, HEIGHT),
-                registry(resources), null, raster, language("zh_CN"),
-                () -> fail("Bookmarks should not load the quest line"), () -> {
+            QuestLineSource source = new QuestLineSource() {
+                @Override
+                public Optional<Line> load() {
+                    return fail("Bookmarks should not load the quest line");
+                }
+
+                @Override
+                public SearchData searchData() {
                     listLoads.incrementAndGet();
-                    return Optional.of(EMPTY);
-                }, claims, item -> fail("Bookmarks should not load an item"), edits, opened::set);
+                    return QuestLineSource.super.searchData();
+                }
+            };
+            var book = new QuestListScreenOpener.QuestBook(() -> QuestListScreenOpener.panelBounds(WIDTH, HEIGHT),
+                registry(resources), null, raster, language("zh_CN"), source, claims,
+                item -> fail("Bookmarks should not load an item"), edits, null, null, opened::set);
             assertTrue(book.open(QuestListPanelLayout.QUESTS_TAB));
             var quests = init(opened.get(), WIDTH, HEIGHT);
 
@@ -539,7 +550,8 @@ class QuestListPanelRasterTest {
             SoftwareCanvasDrawTarget raster = new SoftwareCanvasDrawTarget(width, height, resources);
             assertTrue(new QuestListScreenOpener.QuestBook(
                 () -> QuestListScreenOpener.panelBounds(width, height), registry(resources), id, raster, language(lang),
-                Optional::empty, () -> Optional.of(snapshot), opened::set).open(QuestListPanelLayout.QUESTS_TAB));
+                new SnapshotQuestLineSource(() -> Optional.of(snapshot), Optional::empty, Set::of),
+                opened::set).open(QuestListPanelLayout.QUESTS_TAB));
             init(opened.get(), width, height).drawScreen(0, 0, 0);
             return raster;
         }
@@ -553,8 +565,7 @@ class QuestListPanelRasterTest {
         var appearance = new QuestThemePicker.Options(preferences,
             registry.availableThemes(MiteCanvasResources.scanThemes(List.of(zipped))));
         return new QuestListScreenOpener.QuestBook(() -> QuestListScreenOpener.panelBounds(width, height), registry,
-            null, raster, language(lang), Optional::empty, () -> Optional.of(EMPTY), null, spec -> null, null,
-            appearance, opened::set);
+            null, raster, language(lang), Optional::empty, null, spec -> null, null, appearance, null, opened::set);
     }
 
     private static MiteCanvasScreen drawOpened(
@@ -582,6 +593,7 @@ class QuestListPanelRasterTest {
         return key -> {
             String label = translations.getProperty(key);
             if (label == null && key.startsWith("betterquesting.gui.theme.")) return key;
+            if (!key.startsWith("betterquesting.gui.")) return translations.getProperty(key, key);
             assertNotNull(label, lang + " missing " + key);
             return label;
         };

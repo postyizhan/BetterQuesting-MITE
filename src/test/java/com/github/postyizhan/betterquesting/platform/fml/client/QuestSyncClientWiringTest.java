@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
@@ -339,6 +340,43 @@ class QuestSyncClientWiringTest {
         assertTrue(wiring.questDetail(handler, id).isEmpty());
     }
 
+    @Test
+    void searchReadsAppliedDefinitionsAfterFullSyncAndReusesThemForProgressOnlyUpdates() {
+        var wiring = new QuestSyncClientWiring(new QuestDatabase(), () -> false, System::nanoTime, ignored -> {});
+        Object handler = new Object();
+        UUID id = new UUID(0, 1);
+        QuestDatabase server = new QuestDatabase();
+        var quest = server.createNew(id);
+        quest.setProperty(NativeProps.NAME, "Iron");
+        var edit = new QuestSyncRequest(true, false, List.of(id));
+        wiring.loginConnection(handler);
+
+        fragmentsOf(server, edit).forEach(fragment -> wiring.receive(handler, fragment));
+        assertTrue(wiring.searchDefinitions(handler).isEmpty(), "An early delta is still a partial catalog");
+        fragmentsOf(server, true).forEach(fragment -> wiring.receive(handler, fragment));
+        var definitions = wiring.searchDefinitions(handler).orElseThrow();
+        assertEquals("Iron", definitions.get(id).title());
+
+        quest.setComplete(VIEWER, 3L);
+        fragmentsOf(server, new QuestSyncRequest(false, true, List.of(id)))
+            .forEach(fragment -> wiring.receive(handler, fragment));
+        assertEquals(Set.of(id), wiring.completedQuestIds(handler, VIEWER));
+        assertSame(definitions, wiring.searchDefinitions(handler).orElseThrow());
+
+        quest.setProperty(NativeProps.NAME, "Steel");
+        quest.setProperty(NativeProps.DESC, "Updated description");
+        fragmentsOf(server, edit).forEach(fragment -> wiring.receive(handler, fragment));
+        var updated = wiring.searchDefinitions(handler).orElseThrow();
+        assertEquals("Steel", updated.get(id).title());
+        assertEquals("Updated description", updated.get(id).description());
+        assertEquals("Iron", definitions.get(id).title());
+
+        Object next = new Object();
+        wiring.loginConnection(next);
+        assertTrue(wiring.searchDefinitions(handler).isEmpty());
+        assertTrue(wiring.searchDefinitions(next).isEmpty());
+    }
+
     /** 单任务回包只有一片，直接取出。 */
     private static QuestingFragment serverFragment(String name) {
         return serverFragment(UUID.randomUUID(), name);
@@ -364,11 +402,15 @@ class QuestSyncClientWiringTest {
     }
 
     private static List<QuestingFragment> fragmentsOf(QuestDatabase serverDb, boolean withProgress) {
+        return fragmentsOf(serverDb, new QuestSyncRequest(true, withProgress, List.of()));
+    }
+
+    private static List<QuestingFragment> fragmentsOf(QuestDatabase serverDb, QuestSyncRequest request) {
         List<Packet> packets = new ArrayList<>();
         QuestSyncResponder responder = new QuestSyncResponder(
             new QuestDatabaseQuestSyncSource(serverDb, recipient -> VIEWER),
             (recipient, packet) -> packets.add(packet));
-        assertTrue(responder.receive(RECIPIENT, new QuestSyncRequest(true, withProgress, List.of())) > 0);
+        assertTrue(responder.receive(RECIPIENT, request) > 0);
         List<QuestingFragment> fragments = new ArrayList<>();
         for (Packet packet : packets) {
             fragments.add(QuestSyncTransportPackets.extractFragment(packet).orElseThrow());

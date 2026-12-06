@@ -71,7 +71,7 @@ class QuestListScreenWiringTest {
     void openerWiresTheLiveQuestBookThroughTheCanvasScreenFactories() throws IOException {
         String opener = Files.readString(Path.of(OPENER_PATH));
         assertTrue(opener.contains("MiteCanvasScreen.forQuestLine(panelBounds, line, theme, target, translate, action,")
-            && opener.contains("claims, itemAppearance, edits, bookmarks, focus)"),
+            && opener.contains("claims, itemAppearance, edits, bookmarks, lineId, questId, search)"),
             "The quest line tab must use the data-backed canvas factory");
         assertTrue(opener.contains(").open(QuestListPanelLayout.QUEST_LINES_TAB);"),
             "The hotkey must open the quest line tab");
@@ -86,10 +86,10 @@ class QuestListScreenWiringTest {
         assertTrue(opener.contains("RewardClaimClientWiring.current(handler)"));
         assertTrue(opener.contains("QuestEditClientWiring.current(handler)"));
         assertTrue(opener.contains("edits.requestAccess()"));
-        assertTrue(opener.contains("QuestListScreenContent.forPanel("),
-            "The tasks tab must still build list content for the themed viewport");
-        assertTrue(opener.contains("new MiteCanvasScreen(content.canvas(),"),
-            "The production opener must pass the themed content to MiteCanvasScreen");
+        assertTrue(opener.contains("MiteCanvasScreen.forQuestSearch(layout, target, translate, action, search,"),
+            "The tasks tab must open the themed search page with the book's search state");
+        assertTrue(opener.contains("QuestSyncClientWiring.currentSearchDefinitions(handler)"),
+            "The remote search must receive updated quest definitions from the active connection");
         assertTrue(opener.contains("MiteCanvasResources.open(client.getResourceManager(), key)"),
             "The production opener must read themes through Minecraft's active resource manager");
         assertTrue(opener.contains("return openQuestList(null);"),
