@@ -74,6 +74,7 @@ public final class CommonBootstrap {
         initialized = true;
         BetterQuestingRegistry.registerTileEntities();
         QuestBookCompat.register();
+        MiteExtraLifeItem.register();
         ProbePackets.register();
         LoginSyncServerWiring.registerReader();
         SettingSyncServerWiring.registerReader();
@@ -86,6 +87,7 @@ public final class CommonBootstrap {
         StationEditServerWiring.registerReader();
         RewardClaimServerWiring.registerReader();
         Handlers.Command.register(event -> event.register(new RewardClaimForCommand()));
+        Handlers.Command.register(event -> event.register(new LivesAdminCommand()));
         StandardChannelServerWiring.registerReaders();
         LootSyncServerWiring.registerReader();
         StandardTaskFactories.register();
@@ -669,6 +671,16 @@ public final class CommonBootstrap {
             BetterQuestingMod.LOGGER.error(
                 "BetterQuesting LifeDatabase.json could not be loaded; life database remains empty", failure);
         }
+    }
+
+    static LifeDatabaseLifecycle writableLifeDatabase(MinecraftServer server) {
+        LifeDatabaseLifecycle lifecycle = lifeDatabaseLifecycle;
+        return server != null && server == lifeDatabaseServer && lifecycle != null && lifecycle.isWritable()
+            ? lifecycle : null;
+    }
+
+    static QuestSettingsLifecycle questSettings(MinecraftServer server) {
+        return server != null && server == questSettingsServer ? questSettingsLifecycle : null;
     }
 
     private static void logIdentityDatabaseLoad(JsonDocumentStore.Outcome outcome, String document,

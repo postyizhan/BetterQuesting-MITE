@@ -6,10 +6,8 @@ package com.github.postyizhan.betterquesting.questing.lives;
  *
  * <p>This class performs <em>no</em> side effects: it never shrinks an item
  * stack, plays a sound, sends a chat message or writes to the life database. It
- * only decides what should happen. The caller applies the effects in the order
- * {@link Outcome#consumeItem()} first, then {@link Outcome#livesAfter()}, and is
- * responsible for gating server-only effects behind {@code world.isRemote};
- * the decision itself is identical on both sides.</p>
+ * only decides what should happen. The server commits a life change and heart receipt
+ * before applying {@link Outcome#consumeItem()} to the held stack.</p>
  *
  * <p>Rules:</p>
  * <ul>
@@ -57,7 +55,9 @@ public final class ExtraLifeRules {
         /** Hardcore is on and the player is already at the maximum. */
         FULL_LIVES,
         /** Hardcore is on and one life was added. */
-        ADDED
+        ADDED,
+        /** The server already recorded the use of this heart. */
+        ALREADY_USED
     }
 
     /**
