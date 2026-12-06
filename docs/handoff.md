@@ -14,7 +14,9 @@
 
 ## 当前真实基线
 
-阶段 7 队伍成员界面与邀请通知从干净副本的 **4552 / 0 / 0 / 0** 增至 **4559 / 0 / 0 / 0**，离线全量重跑汇总 451 份 JUnit XML。已接通的交互、队伍动作通道缺口及三次反转见 §12.165。 提交站、任务字段与任务线排序并发取证从干净副本的 **4552 / 0 / 0 / 0** 增至 **4612 / 0 / 0 / 0**（§12.166），最终离线复跑汇总 452 份 XML。既有深层 JSON 测试在最终夹具的首次全量出现一次失败，复跑通过。见 §12.165。
+阶段 7 奖励选择弹窗从干净副本 `d79bdf1` 的 **4559 / 0 / 0 / 0** 增至 **4574 / 0 / 0 / 0**，离线全量重跑汇总 451 份 JUnit XML。选项栅格、领取回包和两次反转见 §12.166。
+
+阶段 7 队伍成员界面与邀请通知从干净副本的 **4552 / 0 / 0 / 0** 增至 **4559 / 0 / 0 / 0**，离线全量重跑汇总 451 份 JUnit XML。已接通的交互、队伍动作通道缺口及三次反转见 §12.165。
 
 阶段 7 领奖并发与恢复取证从干净副本 `04002af` 的 **4472 / 0 / 0 / 0** 增至 **4552 / 0 / 0 / 0**。离线全量复跑汇总 450 份 JUnit XML。首次全量的单次深层 JSON 用例失败、领奖复现及反转见 §12.164。
 
@@ -4657,6 +4659,30 @@ Linux aarch64、Java 17 上用隔离专服执行真实服务端玩家的致死�
 提交站用同一玩家、8 个请求线程、每轮两波。任务字段和同一任务线的排序各用两名编辑者与 2 个请求线程。每组 20 轮，库存和定义变更按服务端线程模型执行。原版窗口事务逐笔回包，真实 Anvil 区块和 BQ 进度重载读到累计扣除并计入 8 颗钻石、输入剩 2 颗、输出为空。字段冲突后重读重试落盘，两份排序中只有胜者的完整顺序落盘。 [逐轮取证](evidence/concurrency-station-edit.md)
 
 `./gradlew --offline test --rerun-tasks --console=plain` 从 **4552 / 0 / 0 / 0** 增至 **4612 / 0 / 0 / 0**。临时编译副本的两处变异使全部 60 个取证用例按预期失败。正式环境未证实产品缺陷。指定的 Claude 和 Gemini 渠道不可用。GLM‑5.4 只读补审及复核结果见取证报告。
+
+### 12.167 阶段 7 奖励选择弹窗
+
+领取回包或只读状态查询进入 `CHOICE_REQUIRED` 后，任务书弹出可滚动的选择面板，显示物品图标、名称和数量。每个自选奖励槽保留一项，多组在同一条 `betterquesting:claim` 请求里提交。请求沿用奖励槽位，过滤无效项后仍使用原始选项索引。待选择状态下按 ESC 关闭弹窗并丢弃草稿，在详情点击「选择奖励」可重新打开。提交中的请求仍由连接会话接收结果。 [RewardChoiceDialog.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/RewardChoiceDialog.java) [QuestDetailPanel.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/QuestDetailPanel.java)
+
+等待回包时禁用确认。收到 `CLAIMED` 或 `ALREADY_CLAIMED` 后关闭弹窗并刷新详情槽。拒绝、发送失败和部分发放失败显示本地化原因，可以重试同一份选择。超时先查状态，服务端仍等待选择时可重新提交。查到未领取时可通过普通领取请求续发服务端已经锁定的选择。断线禁用确认。任何必选组没有有效选项时显示配置错误，覆盖服务端实际返回 `NOT_CLAIMABLE` 的情况。 [QuestClaimSession.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/QuestClaimSession.java)
+
+| 无头检查 | 栅格与状态断言 |
+|---|---|
+| 可选项 | 两个有效项各输出名称和图标。图标采样为 `FF229E96` 与 `FFBA743E`，数量 `×3` 和 `×1` 均有文字像素。滚动后可提交第八项。 |
+| 按组选择 | 在同组选择第二项会取消第一项。两组填满后才启用确认，解出的提交帧为 `{7=2, 13=0}`。 |
+| 等待与断线 | 确认底色为 `FF686868`。等待中多次点击共排队 1 次初始领取和 1 次选择提交。ESC 在待选择状态只保留初始领取包。 |
+| 结束与空配置 | 两种成功回包都使弹窗消失，详情槽 `(201,167)` 变为 `FF779AC5` 且图标仍在。零选项显示中文错误文字像素并保持确认禁用。 |
+
+两次变异用 `./gradlew --offline test --rerun-tasks --console=plain --tests '*QuestDetailPanelRasterTest'`。检查变异源码和 XML 后逐项恢复，SHA-256 与变异前一致。 [QuestDetailPanelRasterTest.java](../src/test/java/com/github/postyizhan/betterquesting/platform/fml/client/QuestDetailPanelRasterTest.java)
+
+| 临时变异 | XML 四元组 | 失败证据 |
+|---|---|---|
+| 提交中仍允许确认和发送选择 | 44 / 2 / 0 / 0 | `pendingChoiceConfirmDrawsTheDisabledColor` 得到启用色 `FF404040`。`repeatedConfirmClicksQueueOnlyOneChoiceRequest` 从 2 个包增为 4 个。 |
+| ESC 先确认再关闭 | 44 / 1 / 0 / 0 | `escapeDismissesWithoutSendingAndChoiceCanBeReopened` 从 1 个包增为 2 个。 |
+
+干净副本首次离线全量为 **4559 / 2 / 0 / 0**，两例 8 MiB 边界测试写入 `/tmp` 时遇到设备空间耗尽。用 `JAVA_TOOL_OPTIONS` 将 `java.io.tmpdir` 指向 Gradle 目录下的临时目录后，基线为 **4559 / 0 / 0 / 0**。恢复变异后以相同设置执行 `./gradlew --offline clean test --rerun-tasks --console=plain`，451 份 XML 汇总为 **4574 / 0 / 0 / 0**，详情栅格组为 **44 / 0 / 0 / 0**。
+
+图形客户端实机验收和指定异源审核待补。Claude 两次烟测返回 `403 Insufficient account balance`。配置的两个 Gemini 路由报告模型不存在，网关模型清单无 Claude 或 Gemini，Antigravity 返回 `403 PERMISSION_DENIED`。审核渠道仅收到了 OK 探针。
 ## 13. 阶段 10 可选兼容模块
 
 ### 13.1 任务书物品与命令方块探针

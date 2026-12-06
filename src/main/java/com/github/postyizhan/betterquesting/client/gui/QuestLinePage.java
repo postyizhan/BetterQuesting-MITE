@@ -97,7 +97,7 @@ public final class QuestLinePage {
                     .orElseGet(() -> new QuestDetail(node.title(), "", parents, List.of(), List.of())));
             }
         };
-        detail = new QuestDetailPanel(detailBounds, theme, details, target, translate, claims, itemAppearance,
+        detail = new QuestDetailPanel(detailBounds, content, theme, details, target, translate, claims, itemAppearance,
             edits, itemIds, commandAllowlist);
         displayLine(line);
     }
@@ -120,6 +120,7 @@ public final class QuestLinePage {
     }
 
     public void draw(CanvasRenderAdapter renderer, int mouseX, int mouseY) {
+        RewardChoiceDialog choices = choiceDialog();
         if (treeEditing()) {
             editor.draw(renderer, mouseX, mouseY);
         } else {
@@ -134,14 +135,20 @@ public final class QuestLinePage {
                 renderer.draw(QuestLineCanvasModel.selectionOutline(nodes.get(selected), graphBounds, theme));
             }
             detail.draw(renderer, mouseX, mouseY);
-            if (editor != null && !detail.modal() && !managing()) editor.drawOpen(renderer, mouseX, mouseY);
+            if (editor != null && choices == null && !detail.modal() && !managing()) editor.drawOpen(renderer, mouseX, mouseY);
         }
         if (tabs != null) tabs.draw(renderer, mouseX, mouseY, managing() && management.canMove());
         if (management != null) management.draw(renderer, mouseX, mouseY, line.id(), !treeEditing() && !detail.modal());
         if (switchDialog != null) switchDialog.draw(renderer, mouseX, mouseY);
+        if (choices != null) choices.draw(renderer, mouseX, mouseY);
     }
 
     public boolean press(int x, int y) {
+        RewardChoiceDialog choices = choiceDialog();
+        if (choices != null) {
+            choices.press(x, y);
+            return true;
+        }
         if (switchDialog != null) {
             switchDialog.press(x, y);
             return true;
@@ -175,11 +182,14 @@ public final class QuestLinePage {
     }
 
     public boolean editing() {
-        return switchDialog != null || managing() || treeEditing() || detail.modal();
+        return choiceDialog() != null || switchDialog != null || managing() || treeEditing() || detail.modal();
     }
 
     public void keyTyped(QuestEditInput input, Optional<QuestEditInput.Clipboard> clipboard) {
-        if (switchDialog != null) {
+        RewardChoiceDialog choices = choiceDialog();
+        if (choices != null) {
+            choices.keyTyped(input);
+        } else if (switchDialog != null) {
             switchDialog.keyTyped(input, clipboard);
         } else if (managing()) {
             management.keyTyped(input, clipboard);
@@ -191,6 +201,11 @@ public final class QuestLinePage {
     }
 
     public boolean release(int x, int y) {
+        RewardChoiceDialog choices = choiceDialog();
+        if (choices != null) {
+            choices.release(x, y);
+            return true;
+        }
         if (switchDialog != null) {
             switchDialog.release(x, y);
             return true;
@@ -213,7 +228,7 @@ public final class QuestLinePage {
     }
 
     public void move(int x, int y) {
-        if (switchDialog != null) return;
+        if (switchDialog != null || choiceDialog() != null) return;
         if (tabs != null) tabs.move(x, y);
         if (managing() || (tabs != null && tabs.captured())) return;
         if (editor != null) editor.move(x, y);
@@ -229,8 +244,17 @@ public final class QuestLinePage {
     }
 
     public boolean scroll(int x, int y, int delta) {
+        RewardChoiceDialog choices = choiceDialog();
+        if (choices != null) {
+            choices.scroll(x, y, delta);
+            return true;
+        }
         if (switchDialog != null || (tabs != null && tabs.scroll(x, y, delta)) || managing()) return true;
         return treeEditing() ? editor.scroll(x, y, delta) : detail.scroll(x, y, delta);
+    }
+
+    private RewardChoiceDialog choiceDialog() {
+        return detail.choiceDialog(switchDialog == null && !managing() && !treeEditing());
     }
 
     private boolean treeEditing() {

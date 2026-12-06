@@ -34,6 +34,10 @@ public final class QuestClaimSession {
             return this == CHECK_FAILED || this == CHECK_TIMEOUT || this == TIMEOUT || this == NOT_CLAIMABLE;
         }
 
+        boolean canChoose() {
+            return this == CHOICE_REQUIRED || this == REJECTED || this == SEND_FAILED || this == PARTIAL_FAILURE;
+        }
+
         private boolean settled() {
             return claimed() || this == INTERRUPTED;
         }
@@ -95,8 +99,7 @@ public final class QuestClaimSession {
     }
 
     public boolean choose(UUID quest, Map<Integer, Integer> selections) {
-        State state = state(quest);
-        if (selections.isEmpty() || (state != State.CHOICE_REQUIRED && state != State.REJECTED && state != State.SEND_FAILED)) {
+        if (selections.isEmpty() || !state(quest).canChoose()) {
             return false;
         }
         return send(new RewardClaimRequest(quest, selections));

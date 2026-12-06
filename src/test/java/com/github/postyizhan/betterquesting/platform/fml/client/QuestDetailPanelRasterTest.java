@@ -60,6 +60,8 @@ import moddedmite.rustedironcore.network.PacketReader;
 import net.minecraft.GuiScreen;
 import net.minecraft.NBTTagCompound;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.lwjgl.input.Keyboard;
 
 class QuestDetailPanelRasterTest {
@@ -81,12 +83,17 @@ class QuestDetailPanelRasterTest {
     private static final int SELECTION = 0xFFE6B865;
     private static final int TEXT = 0xFFFFFFFF;
     private static final int ICON = 0xFF229E96;
+    private static final int STICK_ICON = 0xFFBA743E;
+    private static final int GOLD_ICON = 0xFFF5C544;
     private static final UUID QUEST = new UUID(0, 1);
     private static final UUID OTHER_QUEST = new UUID(0, 2);
     private static final UUID VIEWER = new UUID(1, 1);
     private static final UUID TOKEN = new UUID(2, 2);
     private static final String CHANNEL = "betterquesting:claim";
     private static final ResourceKey ITEM_TEXTURE = new ResourceKey("minecraft", "textures/items/diamond.png");
+    private static final ResourceKey STICK_TEXTURE = new ResourceKey("minecraft", "textures/items/stick.png");
+    private static final ResourceKey GOLD_TEXTURE = new ResourceKey("minecraft", "textures/items/gold_ingot.png");
+    private static final String CONFIRM_CHOICES = "Confirm choices";
 
     @Test
     void clickingNodeShowsDetailsAndTogglesTheSelectionOutline() throws Exception {
@@ -192,23 +199,224 @@ class QuestDetailPanelRasterTest {
     }
 
     @Test
-    void choiceSlotClickSubmitsTheOriginalServerIndexOnlyAfterPendingReply() throws Exception {
-        var f = new Fixture(PANEL, "First quest", "Find a diamond.", "en_US", true);
+    void choiceDialogShowsEachConfiguredItemWithItsIconNameAndQuantity() throws Exception {
+        var f = Fixture.withChoices();
         f.ready();
         f.click(DETAIL_X + 1, SLOT_Y + 1);
         assertTrue(f.claims.isEmpty());
         f.clickClaim();
-        f.replyClaim(QUEST, RewardClaimStatus.CHOICE_REQUIRED);
-        f.clickClaim();
-        assertEquals(1, f.claims.size());
-        f.click(DETAIL_X + 1, SLOT_Y + 1);
         f.draw();
-        assertEquals(CLAIMED, f.raster.pixel(DETAIL_X, SLOT_Y));
-        assertTrue(f.text().contains("Confirm selected rewards"));
-        f.clickClaim();
+        assertFalse(f.text().contains(CONFIRM_CHOICES));
+
+        f.replyClaim(QUEST, RewardClaimStatus.CHOICE_REQUIRED);
+        f.draw();
+        assertEquals(List.of("Diamond", "Stick"),
+            f.text().stream().filter(name -> name.equals("Diamond") || name.equals("Stick")).toList());
+        assertEquals(ICON, f.optionIconPixel("Diamond"));
+        assertEquals(STICK_ICON, f.optionIconPixel("Stick"));
+        for (String count : List.of("×3", "×1")) {
+            var label = f.label(count);
+            assertEquals(TEXT, f.raster.pixel(label.x(), label.y()));
+        }
+        assertEquals(DISABLED, f.buttonPixel(CONFIRM_CHOICES));
+        f.clickLabel(CONFIRM_CHOICES);
+        assertEquals(1, f.claims.size());
+    }
+
+    @Test
+    void eachChoiceGroupKeepsOnePickAndSendsTheOriginalRewardSlotsAndIndices() throws Exception {
+        var f = Fixture.withChoices("en_US", Map.of(
+            7, List.of(item("diamond", 0), item("diamond", 3), item("stick", 1)),
+            13, List.of(item("gold_ingot", 4))));
+        f.openChoices();
+        assertTrue(f.text().containsAll(List.of("Choice group 1", "Choice group 2")));
+        assertEquals(GOLD_ICON, f.optionIconPixel("Gold ingot"));
+        f.clickLabel("Diamond");
+        f.draw();
+        assertEquals(CLAIMED, f.optionBackground("Diamond"));
+        assertEquals(DISABLED, f.buttonPixel(CONFIRM_CHOICES));
+        f.clickLabel(CONFIRM_CHOICES);
+        assertEquals(1, f.claims.size());
+
+        f.clickLabel("Stick");
+        f.clickLabel("Gold ingot");
+        f.draw();
+        assertEquals(ACTIVE, f.optionBackground("Diamond"));
+        assertEquals(CLAIMED, f.optionBackground("Stick"));
+        assertEquals(CLAIMED, f.optionBackground("Gold ingot"));
+        assertEquals(ACTIVE, f.buttonPixel(CONFIRM_CHOICES));
+        f.clickLabel(CONFIRM_CHOICES);
         assertEquals(2, f.claims.size());
-        assertEquals(new RewardClaimRequest(QUEST, Map.of(7, 1)),
-            RewardClaimCodec.decodeRequest(f.claims.get(1).toVanilla().data).orElseThrow());
+        assertEquals(new RewardClaimRequest(QUEST, Map.of(7, 2, 13, 0)), f.lastClaim());
+        assertEquals(CHANNEL, f.claims.get(1).toVanilla().channel);
+    }
+
+    @Test
+    void pendingChoiceConfirmDrawsTheDisabledColor() throws Exception {
+        var f = Fixture.withChoices();
+        f.openChoices();
+        f.submitDiamondChoice();
+        f.draw();
+        assertTrue(f.text().contains("Claiming rewards…"));
+        assertEquals(DISABLED, f.buttonPixel(CONFIRM_CHOICES));
+    }
+
+    @Test
+    void pendingChoiceStatusOpensTheDialogWithoutRestartingTheClaim() throws Exception {
+        var f = Fixture.withChoices();
+        f.clickNode();
+        f.replyCheck(RewardClaimCheck.State.CHOICE_REQUIRED);
+        f.draw();
+        assertTrue(f.text().contains(CONFIRM_CHOICES));
+        assertTrue(f.claims.isEmpty());
+        f.submitDiamondChoice();
+        assertEquals(1, f.claims.size());
+        assertEquals(new RewardClaimRequest(QUEST, Map.of(7, 1)), f.lastClaim());
+    }
+
+    @Test
+    void repeatedConfirmClicksQueueOnlyOneChoiceRequest() throws Exception {
+        var f = Fixture.withChoices();
+        f.openChoices();
+        f.submitDiamondChoice();
+        f.clickLabel(CONFIRM_CHOICES);
+        f.clickLabel(CONFIRM_CHOICES);
+        assertEquals(2, f.claims.size(), "one initial claim and one selection");
+        assertEquals(new RewardClaimRequest(QUEST, Map.of(7, 1)), f.lastClaim());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RewardClaimStatus.class, names = {"CLAIMED", "ALREADY_CLAIMED"})
+    void successfulChoiceResultClosesTheDialogAndRefreshesTheRewardSlot(RewardClaimStatus status) throws Exception {
+        var f = Fixture.withChoices();
+        f.openChoices();
+        f.submitDiamondChoice();
+        f.replyClaim(QUEST, status);
+        f.draw();
+        assertFalse(f.text().contains(CONFIRM_CHOICES));
+        assertEquals(CLAIMED, f.raster.pixel(DETAIL_X, SLOT_Y));
+        assertEquals(CLAIMED, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        assertEquals(ICON, f.raster.pixel(DETAIL_X + 2, SLOT_Y + 2));
+        assertTrue(f.text().contains(status == RewardClaimStatus.CLAIMED ? "Rewards claimed" : "Already claimed"));
+        assertEquals(2, f.claims.size());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RewardClaimStatus.class, names = {"REJECTED", "PARTIAL_FAILURE"})
+    void choiceFailureShowsItsReasonAndRetriesTheSameSelection(RewardClaimStatus status) throws Exception {
+        var f = Fixture.withChoices();
+        f.openChoices();
+        f.submitDiamondChoice();
+        var selection = f.lastClaim();
+        f.replyClaim(QUEST, status);
+        f.draw();
+        String reason = status == RewardClaimStatus.REJECTED ? "Claim rejected" : "Some rewards failed";
+        assertTrue(f.raster.textCommands().stream().anyMatch(c -> c.text().equals(reason) && c.y() < BUTTON_Y));
+        assertEquals(ACTIVE, f.buttonPixel(CONFIRM_CHOICES));
+        f.clickLabel("Stick");
+        f.clickLabel(CONFIRM_CHOICES);
+        assertEquals(3, f.claims.size());
+        assertEquals(selection, f.lastClaim());
+    }
+
+    @Test
+    void choiceSendFailureCanRetryTheSelectedReward() throws Exception {
+        var f = Fixture.withChoices();
+        f.openChoices();
+        f.canSend = false;
+        f.submitDiamondChoice();
+        f.draw();
+        assertTrue(f.raster.textCommands().stream().anyMatch(c -> c.text().equals("Could not send claim") && c.y() < BUTTON_Y));
+        assertEquals(1, f.claims.size());
+        f.canSend = true;
+        f.clickLabel(CONFIRM_CHOICES);
+        assertEquals(2, f.claims.size());
+        assertEquals(new RewardClaimRequest(QUEST, Map.of(7, 1)), f.lastClaim());
+    }
+
+    @Test
+    void choiceTimeoutChecksTheServerStateBeforeResumingAClaim() throws Exception {
+        var f = Fixture.withChoices();
+        f.openChoices();
+        f.submitDiamondChoice();
+        f.expire();
+        f.draw();
+        assertTrue(f.text().contains("No claim reply"));
+        f.clickLabel("Check claim status");
+        assertEquals(2, f.checks.size());
+        assertEquals(2, f.claims.size());
+        f.replyCheck(RewardClaimCheck.State.UNCLAIMED);
+        f.draw();
+        assertTrue(f.text().contains("Resume claiming rewards"));
+        f.clickLabel(CONFIRM_CHOICES);
+        assertEquals(3, f.claims.size());
+        assertEquals(new RewardClaimRequest(QUEST, RewardClaimRequest.NO_CHOICE), f.lastClaim());
+    }
+
+    @Test
+    void escapeDismissesWithoutSendingAndChoiceCanBeReopened() throws Exception {
+        var f = Fixture.withChoices();
+        f.openChoices();
+        f.clickLabel("Diamond");
+        f.clickNode();
+        f.draw();
+        assertEquals(ACTIVE, f.buttonPixel(CONFIRM_CHOICES));
+        f.key(Keyboard.KEY_ESCAPE);
+        assertEquals(1, f.claims.size(), "Escape must never submit the selected rewards");
+        assertEquals(QuestClaimSession.State.CHOICE_REQUIRED, f.session.state(QUEST));
+        f.draw();
+        assertFalse(f.text().contains(CONFIRM_CHOICES));
+        assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, SLOT_Y));
+        f.clickClaim();
+        f.draw();
+        assertEquals(DISABLED, f.buttonPixel(CONFIRM_CHOICES));
+        assertEquals(1, f.claims.size());
+        assertEquals(1, f.checks.size());
+    }
+
+    @Test
+    void aDisconnectedChoiceDialogCannotQueueASelection() throws Exception {
+        var f = Fixture.withChoices();
+        f.openChoices();
+        f.clickLabel("Diamond");
+        f.session.close();
+        f.clickLabel(CONFIRM_CHOICES);
+        f.draw();
+        assertTrue(f.text().contains("Disconnected"));
+        assertEquals(DISABLED, f.buttonPixel(CONFIRM_CHOICES));
+        assertEquals(1, f.claims.size());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RewardClaimStatus.class, names = {"CHOICE_REQUIRED", "NOT_CLAIMABLE"})
+    void emptyChoiceConfigurationShowsALocalizedErrorAndDisablesConfirm(RewardClaimStatus status) throws Exception {
+        var f = Fixture.withChoices("zh_CN", Map.of(7, List.of()));
+        f.ready();
+        f.clickClaim();
+        f.replyClaim(QUEST, status);
+        f.draw();
+        var error = f.label("有一组自选奖励没有可选物品。");
+        assertEquals(TEXT, f.raster.pixel(error.x(), error.y()));
+        assertEquals(DISABLED, f.buttonPixel("确认选择"));
+        assertTrue(f.raster.attemptedItemIcons().isEmpty());
+        f.clickLabel("确认选择");
+        assertEquals(1, f.claims.size());
+    }
+
+    @Test
+    void scrollingTheDialogCanReachAndSubmitTheLastChoice() throws Exception {
+        List<ItemTypeSpec> choices = new ArrayList<>();
+        for (int count = 1; count <= 8; count++) choices.add(item("diamond", count));
+        var f = Fixture.withChoices("en_US", Map.of(7, choices));
+        f.openChoices();
+        assertFalse(f.text().contains("×8"));
+        var first = f.label("×1");
+        assertTrue(f.screen.scrollAt(first.x(), first.y(), 200));
+        f.draw();
+        assertTrue(f.text().contains("×8"));
+        f.clickLabel("×8");
+        f.clickLabel(CONFIRM_CHOICES);
+        assertEquals(new RewardClaimRequest(QUEST, Map.of(7, 7)), f.lastClaim());
     }
 
     @Test
@@ -759,8 +967,24 @@ class QuestDetailPanelRasterTest {
         }
     }
 
+    private static ItemTypeSpec item(String name, int count) {
+        var spec = new ItemTypeSpec();
+        spec.itemId = "minecraft:" + name;
+        spec.amount = count;
+        return spec;
+    }
+
+    private static ItemSlotRenderer.Appearance appearance(ItemTypeSpec spec) {
+        return switch (spec.itemId) {
+            case "minecraft:stick" -> new ItemSlotRenderer.Appearance("Stick", STICK_TEXTURE);
+            case "minecraft:gold_ingot" -> new ItemSlotRenderer.Appearance("Gold ingot", GOLD_TEXTURE);
+            default -> new ItemSlotRenderer.Appearance("Diamond", ITEM_TEXTURE);
+        };
+    }
+
     private static final class Fixture {
-        final SoftwareCanvasDrawTarget raster = new SoftwareCanvasDrawTarget(384, 228, Map.of(ITEM_TEXTURE, ICON), 8);
+        final SoftwareCanvasDrawTarget raster = new SoftwareCanvasDrawTarget(384, 228,
+            Map.of(ITEM_TEXTURE, ICON, STICK_TEXTURE, STICK_ICON, GOLD_TEXTURE, GOLD_ICON), 8);
         final List<Packet> checks = new ArrayList<>();
         final List<Packet> claims = new ArrayList<>();
         final List<Packet> editPackets = new ArrayList<>();
@@ -780,18 +1004,15 @@ class QuestDetailPanelRasterTest {
         }
 
         Fixture(CanvasRect panel, String title, String description, String locale) throws Exception {
-            this(panel, title, description, locale, false);
-        }
-
-        Fixture(CanvasRect panel, String title, String description, String locale, boolean choice) throws Exception {
-            this(panel, title, description, locale, choice, false);
+            this(panel, title, description, locale, Map.of(), false);
         }
 
         Fixture(String locale, boolean editable) throws Exception {
-            this(PANEL, "First quest", "Find a diamond.", locale, false, editable);
+            this(PANEL, "First quest", "Find a diamond.", locale, Map.of(), editable);
         }
 
-        Fixture(CanvasRect panel, String title, String description, String locale, boolean choice, boolean editable) throws Exception {
+        Fixture(CanvasRect panel, String title, String description, String locale,
+                Map<Integer, List<ItemTypeSpec>> choices, boolean editable) throws Exception {
             edits = editable ? new QuestEditClientWiring(() -> TOKEN, () -> nanoTime, editPackets::add, refreshed::add) : null;
             if (editable) {
                 StandardTaskFactories.register();
@@ -801,20 +1022,16 @@ class QuestDetailPanelRasterTest {
             quest.setProperty(NativeProps.NAME, title);
             quest.setProperty(NativeProps.DESC, description);
             quest.getTasks().add(0, new TaskCheckbox());
-            var item = new ItemTypeSpec();
-            item.itemId = "minecraft:diamond";
-            item.amount = 3;
-            if (choice) {
-                var reward = new RewardChoice();
-                var empty = item.copy();
-                empty.amount = 0;
-                reward.choices.add(empty);
-                reward.choices.add(item);
-                quest.getRewards().add(7, reward);
-            } else {
+            if (choices.isEmpty()) {
                 var reward = new RewardItem();
-                reward.items.add(item);
+                reward.items.add(item("diamond", 3));
                 quest.getRewards().add(0, reward);
+            } else {
+                choices.forEach((slot, options) -> {
+                    var reward = new RewardChoice();
+                    reward.choices.addAll(options);
+                    quest.getRewards().add(slot, reward);
+                });
             }
             quest.setComplete(VIEWER, 1);
             var second = quests.createNew(OTHER_QUEST);
@@ -838,12 +1055,12 @@ class QuestDetailPanelRasterTest {
             };
             if (editable) {
                 screen = MiteCanvasScreen.forQuestLine(panel, source, themes.resolve(ThemeRegistry.DEFAULT_ID), raster,
-                    translations(locale), id -> {}, session, spec -> new ItemSlotRenderer.Appearance("Diamond", ITEM_TEXTURE),
+                    translations(locale), id -> {}, session, QuestDetailPanelRasterTest::appearance,
                     edits, "minecraft:diamond"::equals);
             } else {
                 var book = new QuestListScreenOpener.QuestBook(() -> panel, themes, ThemeRegistry.DEFAULT_ID, raster,
                     translations(locale), source, Optional::empty, session,
-                    spec -> new ItemSlotRenderer.Appearance("Diamond", ITEM_TEXTURE), opened::set);
+                    QuestDetailPanelRasterTest::appearance, opened::set);
                 assertTrue(book.open(QuestListPanelLayout.QUEST_LINES_TAB));
                 screen = assertInstanceOf(MiteCanvasScreen.class, opened.get());
             }
@@ -856,6 +1073,51 @@ class QuestDetailPanelRasterTest {
         void click(int x, int y) {
             screen.mouseClicked(x, y, 0);
             screen.mouseMovedOrUp(x, y, 0);
+        }
+
+        static Fixture withChoices() throws Exception {
+            return withChoices("en_US", Map.of(7, List.of(item("diamond", 0), item("diamond", 3), item("stick", 1))));
+        }
+
+        static Fixture withChoices(String locale, Map<Integer, List<ItemTypeSpec>> choices) throws Exception {
+            return new Fixture(PANEL, "First quest", "Find a diamond.", locale, choices, false);
+        }
+
+        void openChoices() {
+            ready();
+            clickClaim();
+            replyClaim(QUEST, RewardClaimStatus.CHOICE_REQUIRED);
+            draw();
+        }
+
+        void submitDiamondChoice() {
+            clickLabel("Diamond");
+            clickLabel(CONFIRM_CHOICES);
+        }
+
+        CanvasTextCommand label(String text) {
+            return raster.textCommands().stream().filter(command -> command.text().equals(text)).findFirst()
+                .orElseThrow(() -> new AssertionError("Missing label: " + text));
+        }
+
+        void clickLabel(String text) {
+            var label = label(text);
+            click(label.x(), label.y());
+        }
+
+        int buttonPixel(String text) {
+            var label = label(text);
+            return raster.pixel(label.x() - 1, label.y() - 1);
+        }
+
+        int optionIconPixel(String text) {
+            var label = label(text);
+            return raster.pixel(label.x() - 22, label.y() - 4);
+        }
+
+        int optionBackground(String text) {
+            var label = label(text);
+            return raster.pixel(label.x() - 24, label.y());
         }
 
         static Fixture editing(String locale) throws Exception {
@@ -991,6 +1253,10 @@ class QuestDetailPanelRasterTest {
 
         RewardClaimCheck lastCheck() {
             return RewardClaimCodec.decodeCheck(checks.get(checks.size() - 1).toVanilla().data).orElseThrow();
+        }
+
+        RewardClaimRequest lastClaim() {
+            return RewardClaimCodec.decodeRequest(claims.get(claims.size() - 1).toVanilla().data).orElseThrow();
         }
 
         void replyCheck(RewardClaimCheck.State state) {

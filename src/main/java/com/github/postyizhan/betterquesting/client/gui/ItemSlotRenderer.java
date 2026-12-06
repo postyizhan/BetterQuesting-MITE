@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
-import java.util.function.Predicate;
 
 /** Paints a screen's slots, carried stack and hover tooltip in scaled GUI coordinates. */
 public final class ItemSlotRenderer {
@@ -34,20 +33,14 @@ public final class ItemSlotRenderer {
     }
 
     public void draw(List<ItemSlotView> slots, ItemSlotView pickupSource, int mouseX, int mouseY, boolean claimed) {
-        draw(slots, pickupSource, mouseX, mouseY, claimed, slot -> false);
-    }
-
-    void draw(List<ItemSlotView> slots, ItemSlotView pickupSource, int mouseX, int mouseY,
-              boolean claimed, Predicate<ItemSlotView> selected) {
         ItemSlotView.Stack hovered = null;
         int normalColor = claimed ? theme.accentColor() : theme.controlNormal();
         for (ItemSlotView slot : slots) {
             CanvasRect bounds = slot.bounds();
             boolean hit = bounds.contains(mouseX, mouseY) && viewport.contains(mouseX, mouseY);
-            int color = selected.test(slot) ? theme.accentColor() : normalColor;
-            fill(bounds, slot.interactive() && hit ? theme.controlHover() : color);
+            fill(bounds, slot.interactive() && hit ? theme.controlHover() : normalColor);
             if (slot.stack() != null) {
-                drawStack(bounds, slot.stack());
+                drawStack(bounds, slot.stack(), true);
                 if (hit) {
                     hovered = slot.stack();
                 }
@@ -61,7 +54,7 @@ public final class ItemSlotRenderer {
                 int y = fittedStart(mouseY + offset, viewport.y(), viewport.height(), size);
                 // Keep the source visually empty, even when the panel fits just one slot.
                 if (CanvasRect.clip(pickupSource.bounds(), x, y, x + size, y + size) == null) {
-                    drawStack(new CanvasRect(x, y, size, size), pickupSource.stack());
+                    drawStack(new CanvasRect(x, y, size, size), pickupSource.stack(), true);
                 }
             }
         } else if (hovered != null) {
@@ -69,12 +62,20 @@ public final class ItemSlotRenderer {
         }
     }
 
-    private void drawStack(CanvasRect bounds, ItemSlotView.Stack stack) {
+    void drawIcon(CanvasRect bounds, ItemSlotView.Stack stack) {
+        drawStack(bounds, stack, false);
+    }
+
+    String name(ItemSlotView.Stack stack) {
+        return appearances.computeIfAbsent(stack, this::resolve).name();
+    }
+
+    private void drawStack(CanvasRect bounds, ItemSlotView.Stack stack, boolean drawCount) {
         Appearance appearance = appearances.computeIfAbsent(stack, this::resolve);
         int inset = BQTheme.SLOT_INSET;
         CanvasRect icon = new CanvasRect(bounds.x() + inset, bounds.y() + inset,
             bounds.width() - 2 * inset, bounds.height() - 2 * inset);
-        boolean showCount = stack.count() > 1;
+        boolean showCount = drawCount && stack.count() > 1;
         if (appearance.texture() == null || !target.drawItemIcon(icon, appearance.texture())) {
             fill(icon, theme.accentColor());
             String initial = new String(Character.toChars(Character.toUpperCase(appearance.name().codePointAt(0))));
