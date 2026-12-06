@@ -63,6 +63,12 @@ public record QuestListPanelLayout(
         return title(titleBounds, theme, text);
     }
 
+    static CanvasRect titleButtonBounds(CanvasRect titleBar, int rightInset, int maxWidth) {
+        int width = Math.min(maxWidth, (titleBar.width() - rightInset) / 2);
+        return new CanvasRect(titleBar.x() + titleBar.width() - rightInset - width,
+            titleBar.y(), width, titleBar.height());
+    }
+
     private static CanvasModel title(CanvasRect bounds, BQTheme theme, String text) {
         int padding = theme.padding();
         if (bounds.width() <= padding || bounds.height() == 0) return CanvasModel.empty();

@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.platform.fml.client;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,6 +43,29 @@ class QuestSearchRasterTest {
     private static final UUID CAMP = new UUID(1, 1);
     private static final UUID WORKSHOP = new UUID(1, 2);
     private static final UUID VIEWER = new UUID(2, 1);
+
+    @Test
+    void tasksTabOverviewOpensTheDefaultChapterAndSelectingANodeCentersTheReadOnlyCanvas() throws Exception {
+        var fixture = new Fixture("zh_CN");
+        fixture.openTasks();
+        var tasks = fixture.screen();
+
+        fixture.clickLabel("总览");
+        var map = fixture.screen();
+        assertNotSame(tasks, map);
+        assertTrue(fixture.hasText("返回画布"));
+        assertTrue(fixture.hasText("荒野营地"));
+        assertFalse(fixture.hasText("长途探索"));
+        assertEquals(0xFF686868, fixture.raster.pixel(210, 238));
+
+        map.mouseClicked(210, 238, 0);
+        map.mouseMovedOrUp(210, 238, 0);
+        fixture.draw();
+        assertTrue(fixture.hasText("总览"));
+        assertTrue(fixture.hasText("长途探索"));
+        assertEquals(0xFFE6B865, fixture.raster.pixel(113, 170));
+        assertEquals(0xFF686868, fixture.raster.pixel(113, 176));
+    }
 
     @Test
     void typingFiltersImmediatelyWithoutReadingTheQuestDatabase() throws Exception {

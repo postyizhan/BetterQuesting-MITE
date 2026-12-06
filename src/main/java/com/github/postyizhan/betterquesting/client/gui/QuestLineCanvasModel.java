@@ -49,8 +49,12 @@ public final class QuestLineCanvasModel {
     }
 
     static CanvasModel selectionOutline(QuestLineLayout.ScreenRect node, CanvasRect viewport, BQTheme theme) {
+        return outline(node, viewport, theme.selectionColor());
+    }
+
+    static CanvasModel outline(QuestLineLayout.ScreenRect node, CanvasRect viewport, int color) {
         List<CanvasRectCommand> outline = new ArrayList<>(4);
-        addOutline(outline, node, viewport, theme.selectionColor());
+        addOutline(outline, node, viewport, color);
         return CanvasModel.of(outline);
     }
 

@@ -19,10 +19,12 @@ public final class QuestSearchPage {
     private final BQTheme theme;
     private final UnaryOperator<String> translate;
     private final Consumer<Result> openQuest;
+    private final Runnable openOverview;
     private final CanvasRect fieldBounds;
     private final CanvasRect viewport;
     private final CanvasRect noticeBounds;
     private final BqButton filter;
+    private final BqButton overview;
     private final BqControls controls;
     private Result pressed;
     private long scroll;
@@ -30,12 +32,13 @@ public final class QuestSearchPage {
     private boolean clipboardUnavailable;
 
     public QuestSearchPage(QuestListPanelLayout panel, CanvasDrawTarget target, UnaryOperator<String> translate,
-                           QuestSearch search, Consumer<Result> openQuest) {
+                           QuestSearch search, Consumer<Result> openQuest, Runnable openOverview) {
         this.target = target;
         this.theme = panel.theme();
         this.translate = translate;
         this.search = search;
         this.openQuest = openQuest;
+        this.openOverview = openOverview;
         search.refresh();
         field = new QuestEditText(QuestSearch.QUERY_LIMITS, search.query());
         CanvasRect content = panel.contentBounds();
@@ -50,7 +53,10 @@ public final class QuestSearchPage {
         fieldBounds = new CanvasRect(content.x(), content.y(), fieldWidth, header);
         filter = new BqButton("filter", new CanvasRect(content.x() + fieldWidth + gap, content.y(), filterWidth, header),
             search.filter().key, true);
-        controls = new BqControls(List.of(filter));
+        overview = new BqButton("overview",
+            QuestListPanelLayout.titleButtonBounds(panel.titleBounds(), 0, QuestLinePage.OVERVIEW_BUTTON_WIDTH),
+            QuestLinePage.OVERVIEW_LABEL, true);
+        controls = new BqControls(List.of(filter, overview));
         int footer = Math.min(LINE_HEIGHT, Math.max(0, content.height() - header - ROW_HEIGHT));
         viewport = new CanvasRect(content.x(), content.y() + header, content.width(), content.height() - header - footer);
         noticeBounds = new CanvasRect(content.x(), viewport.y() + viewport.height(), content.width(), footer);
@@ -88,6 +94,7 @@ public final class QuestSearchPage {
         }
         controls.move(mouseX, mouseY);
         renderer.draw(filter.canvas(theme, translate.apply(search.filter().key)), filter.bounds());
+        renderer.draw(overview.canvas(theme, translate.apply(overview.labelKey())), overview.bounds());
         drawResults(mouseX, mouseY);
         if (focused && noticeBounds.height() > 0 && noticeBounds.width() > 0) {
             String key = clipboardUnavailable ? "betterquesting.gui.quest_edit.clipboard_unavailable" : LANG + "ime_hint";
@@ -152,9 +159,14 @@ public final class QuestSearchPage {
     }
 
     public boolean release(int x, int y) {
-        if (controls.release(x, y).isPresent()) {
-            search.cycleFilter();
-            scroll = 0;
+        String action = controls.release(x, y).orElse("");
+        if (!action.isEmpty()) {
+            if (action.equals(overview.id())) {
+                openOverview.run();
+            } else {
+                search.cycleFilter();
+                scroll = 0;
+            }
             return true;
         }
         if (pressed == null) return fieldBounds.contains(x, y);

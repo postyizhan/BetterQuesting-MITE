@@ -25,6 +25,7 @@ final class QuestTreeEditor {
     private static final String LANG = "betterquesting.gui.quest_tree.";
     private static final int BUTTON_HEIGHT = 14;
     private static final int GRIP_WIDTH = 5;
+    static final int OPEN_BUTTON_WIDTH = 80;
 
     private final CanvasRect viewport;
     private final CanvasRect sidebar;
@@ -51,10 +52,7 @@ final class QuestTreeEditor {
     private BatchPreview batchPreview;
     private Pointer pointer;
     private boolean dragged;
-    private int panX;
-    private int panY;
-    private int maxPanX;
-    private int maxPanY;
+    private QuestLineViewport view;
     private Object inspection;
     private ArrayDeque<QuestTreeDraft.Step> saving;
     private boolean sent;
@@ -76,8 +74,8 @@ final class QuestTreeEditor {
         this.line = line;
         this.publish = publish;
         this.publishCatalog = publishCatalog;
-        int width = Math.min(80, titleBar.width() / 2);
-        CanvasRect open = new CanvasRect(titleBar.x() + titleBar.width() - width, titleBar.y(), width, titleBar.height());
+        view = new QuestLineViewport(viewport);
+        CanvasRect open = QuestListPanelLayout.titleButtonBounds(titleBar, 0, OPEN_BUTTON_WIDTH);
         openControls = new BqControls(List.of(new BqButton("open", open, LANG + "open", true)));
     }
 
@@ -95,6 +93,23 @@ final class QuestTreeEditor {
 
     boolean modal() {
         return deleteImpact != null || confirmation != null || prerequisite != null || moveInspection != null;
+    }
+
+    boolean canShowOverview() {
+        return editable() && !modal();
+    }
+
+    QuestLineOverview overview(CanvasRect bounds) {
+        String title = selected.isEmpty() ? "" : translate.apply(draft.title(singleSelection()));
+        return new QuestLineOverview(layout, bounds, view, selected, title, translate.apply(QuestLineOverview.EMPTY));
+    }
+
+    void leaveOverview(QuestLineViewport next, UUID id) {
+        pan(next);
+        if (id != null) {
+            selectOne(id);
+            updateActions();
+        }
     }
 
     boolean movingSelection() {
@@ -277,7 +292,7 @@ final class QuestTreeEditor {
             selectOne(id);
             updateActions();
         }
-        pointer = new Pointer(id, mode, control, x, y, panX, panY);
+        pointer = new Pointer(id, mode, control, x, y, view);
         dragged = false;
     }
 
@@ -370,7 +385,7 @@ final class QuestTreeEditor {
         if (pointer != null) {
             dragged |= x != pointer.x() || y != pointer.y();
             if (dragged && pointer.mode() == Gesture.PAN) {
-                pan(pointer.panX() + x - pointer.x(), pointer.panY() + y - pointer.y());
+                pan(pointer.view().pan(x - pointer.x(), y - pointer.y()));
             }
         }
     }
@@ -385,7 +400,7 @@ final class QuestTreeEditor {
         }
         if (confirmation != null || deleteImpact != null || moveInspection != null) return true;
         if (!viewport.contains(x, y)) return false;
-        if (layout != null && pointer == null) pan(panX, panY - delta);
+        if (layout != null && pointer == null) pan(view.pan(0, -delta));
         return true;
     }
 
@@ -422,7 +437,7 @@ final class QuestTreeEditor {
         prerequisite = null;
         moveInspection = null;
         needsRefresh = false;
-        panX = panY = 0;
+        view = new QuestLineViewport(viewport);
         resetPointer();
     }
 
@@ -432,9 +447,9 @@ final class QuestTreeEditor {
         notice = null;
         rebuild();
         var node = nodes.get(added);
-        if (node.y() < viewport.y()) pan(panX, panY + (int) (viewport.y() - node.y()));
+        if (node.y() < viewport.y()) pan(view.pan(0, viewport.y() - node.y()));
         else if (node.bottom() > viewport.y() + viewport.height()) {
-            pan(panX, panY + (int) (viewport.y() + viewport.height() - node.bottom()));
+            pan(view.pan(0, viewport.y() + viewport.height() - node.bottom()));
         }
         updateActions();
     }
@@ -576,7 +591,7 @@ final class QuestTreeEditor {
         if (confirmation == null || !editable()) return;
         var batch = confirmation;
         confirmation = null;
-        batchPreview = new BatchPreview(Set.copyOf(selected), panX, panY, batch.catalog());
+        batchPreview = new BatchPreview(Set.copyOf(selected), view, batch.catalog());
         draft.preview(batch.step());
         rebuild();
         startSave(List.of(batch.step()));
@@ -607,8 +622,7 @@ final class QuestTreeEditor {
         if (rejection != null) {
             if (batch != null) {
                 selected.addAll(batch.selection());
-                panX = batch.panX();
-                panY = batch.panY();
+                view = batch.view();
             }
             notice = failure(rejection, "save_failed");
         } else {
@@ -633,31 +647,22 @@ final class QuestTreeEditor {
 
     private void rebuild() {
         layout = new QuestLineLayout(draft.requirements(), theme, draft.order());
-        // Compute the pan limits from the unscrolled graph before clipping any node.
-        maxPanX = maxPanY = 0;
-        for (var node : layout.project(viewport, 1, 0, 0).values()) {
-            maxPanX = Math.max(maxPanX, (int) node.right() + theme.padding() - viewport.x() - viewport.width());
-            maxPanY = Math.max(maxPanY, (int) node.bottom() + theme.padding() - viewport.y() - viewport.height());
-        }
-        panX = Math.max(-maxPanX, panX);
-        panY = Math.max(-maxPanY, panY);
+        view = view.clampTo(layout);
         project();
         selected.retainAll(nodes.keySet());
     }
 
-    private void pan(int x, int y) {
-        int nextX = Math.max(-maxPanX, Math.min(0, x));
-        int nextY = Math.max(-maxPanY, Math.min(0, y));
-        if (nextX != panX || nextY != panY) {
-            panX = nextX;
-            panY = nextY;
+    private void pan(QuestLineViewport next) {
+        next = next.clampTo(layout);
+        if (!view.equals(next)) {
+            view = next;
             project();
         }
     }
 
     private void project() {
-        nodes = layout.project(viewport, 1, panX, panY);
-        canvas = QuestLineCanvasModel.of(layout, viewport, 1, nodes, line.completed());
+        nodes = view.project(layout);
+        canvas = QuestLineCanvasModel.of(layout, viewport, view.zoom(), nodes, line.completed());
     }
 
     private UUID hitNode(int x, int y) {
@@ -756,9 +761,9 @@ final class QuestTreeEditor {
 
     private enum PrerequisiteAction { ADD, CLEAR }
 
-    private record Pointer(UUID id, Gesture mode, boolean additive, int x, int y, int panX, int panY) {}
+    private record Pointer(UUID id, Gesture mode, boolean additive, int x, int y, QuestLineViewport view) {}
 
     private record Confirmation(QuestTreeDraft.Step step, List<String> messages, QuestLineCatalog catalog) {}
 
-    private record BatchPreview(Set<UUID> selection, int panX, int panY, QuestLineCatalog catalog) {}
+    private record BatchPreview(Set<UUID> selection, QuestLineViewport view, QuestLineCatalog catalog) {}
 }
