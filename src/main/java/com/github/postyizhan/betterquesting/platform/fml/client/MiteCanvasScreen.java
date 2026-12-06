@@ -28,6 +28,8 @@ import com.github.postyizhan.betterquesting.client.gui.QuestListCanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.QuestListKeyInput;
 import com.github.postyizhan.betterquesting.client.gui.QuestListPanelLayout;
 import com.github.postyizhan.betterquesting.client.gui.QuestListQueryState;
+import com.github.postyizhan.betterquesting.client.gui.QuestSearch;
+import com.github.postyizhan.betterquesting.client.gui.QuestSearchPage;
 import com.github.postyizhan.betterquesting.platform.fml.MiteItemLookup;
 import com.github.postyizhan.betterquesting.platform.fml.MiteRewardCommands;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
@@ -72,6 +74,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
     private final SlotPanel slotPanel;
     private final QuestLinePage questLine;
     private final QuestBookmarksPage bookmarks;
+    private final QuestSearchPage questSearch;
 
     private record Panel(
         QuestListPanelLayout layout, BqControls controls, UnaryOperator<String> translate, Consumer<String> action
@@ -212,7 +215,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
             new ItemSlotRenderer(target, viewport, theme, resolve), onMove);
         Panel panel = new Panel(layout, new BqControls(List.of()), UnaryOperator.identity(),
             MiteCanvasScreen::logControlAction);
-        return new MiteCanvasScreen(panel, new CanvasRenderAdapter(target), CanvasAdapterListener.NO_OP, slots, null, null);
+        return new MiteCanvasScreen(panel, new CanvasRenderAdapter(target), CanvasAdapterListener.NO_OP, slots, null, null, null);
     }
 
     static MiteCanvasScreen forQuestLine(
@@ -244,10 +247,10 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         CanvasRect panelBounds, QuestLineSource source, BQTheme theme, CanvasDrawTarget target,
         UnaryOperator<String> translate, Consumer<String> action, QuestClaimSession claims,
         Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance, QuestEditAccess edits,
-        QuestBookmarks.Profile bookmarks, QuestLineSource.BookmarkTarget focus
+        QuestBookmarks.Profile bookmarks, UUID lineId, UUID questId, QuestSearch search
     ) {
         return forQuestLine(panelBounds, source, theme, target, translate, action, claims, itemAppearance, edits,
-            id -> MiteItemLookup.findLegacyItem(id) != null, MiteCanvasResources::lineIcons, bookmarks, focus);
+            id -> MiteItemLookup.findLegacyItem(id) != null, MiteCanvasResources::lineIcons, bookmarks, lineId, questId, search);
     }
 
     static MiteCanvasScreen forQuestLine(
@@ -266,26 +269,27 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         Supplier<List<ResourceKey>> lineIcons
     ) {
         return forQuestLine(panelBounds, source, theme, target, translate, action, claims, itemAppearance, edits,
-            itemIds, lineIcons, null, null);
+            itemIds, lineIcons, null, null, null, null);
     }
 
     private static MiteCanvasScreen forQuestLine(
         CanvasRect panelBounds, QuestLineSource source, BQTheme theme, CanvasDrawTarget target,
         UnaryOperator<String> translate, Consumer<String> action, QuestClaimSession claims,
         Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance, QuestEditAccess edits, Predicate<String> itemIds,
-        Supplier<List<ResourceKey>> lineIcons, QuestBookmarks.Profile bookmarks, QuestLineSource.BookmarkTarget focus
+        Supplier<List<ResourceKey>> lineIcons, QuestBookmarks.Profile bookmarks, UUID lineId, UUID questId, QuestSearch search
     ) {
         Optional<QuestLineSource.Line> data;
         Optional<List<QuestLineSource.Tab>> tabs;
         try {
-            data = focus == null ? source.load()
-                : source.load(focus.lineId()).filter(line -> line.requirements().containsKey(focus.questId()));
+            if (search != null && search.view().active() && questId == null) search.refresh();
+            data = questId == null ? source.load()
+                : source.load(lineId).filter(line -> line.requirements().containsKey(questId));
             tabs = source.tabs().filter(chapters -> edits != null || !chapters.isEmpty());
         } catch (RuntimeException failure) {
             QuestListPanelLayout panel = QuestListPanelLayout.of(panelBounds, theme, translate.apply(QUEST_LINE_TITLE));
             return forLoadError(panel, QuestListPanelLayout.QUEST_LINES_TAB, target, translate, action, failure);
         }
-        if (focus != null && data.isEmpty()) return null;
+        if (questId != null && data.isEmpty()) return null;
         QuestListPanelLayout panel = QuestListPanelLayout.of(panelBounds, theme,
             translate.apply(data.map(QuestLineSource.Line::name).orElse(QUEST_LINE_TITLE)));
         if (edits == null && tabs.isEmpty() && data.filter(line -> !line.requirements().isEmpty()).isEmpty()) {
@@ -293,10 +297,10 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         }
         var line = data.orElseGet(() -> new QuestLineSource.Line(QUEST_LINE_TITLE, java.util.Map.of(), java.util.Set.of()));
         QuestLinePage page = new QuestLinePage(panel, source, line, tabs, target, translate, claims, itemAppearance, edits,
-            itemIds, edits == null ? Optional.empty() : MiteRewardCommands.editorAllowlist(), lineIcons, bookmarks);
-        if (focus != null && !page.focus(focus.questId())) return null;
+            itemIds, edits == null ? Optional.empty() : MiteRewardCommands.editorAllowlist(), lineIcons, bookmarks, search);
+        if (questId != null && !page.focus(questId)) return null;
         Panel controls = new Panel(panel, panel.createControls(QuestListPanelLayout.QUEST_LINES_TAB), translate, action);
-        return new MiteCanvasScreen(controls, new CanvasRenderAdapter(target), CanvasAdapterListener.NO_OP, null, page, null);
+        return new MiteCanvasScreen(controls, new CanvasRenderAdapter(target), CanvasAdapterListener.NO_OP, null, page, null, null);
     }
 
     static MiteCanvasScreen forLoadError(
@@ -314,7 +318,20 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
             translate.apply("betterquesting.gui.tab.bookmarks"));
         Panel controls = new Panel(panel, panel.createControls(QuestListPanelLayout.BOOKMARKS_TAB), translate, action);
         var page = new QuestBookmarksPage(panel, source, profile, translate, openQuest);
-        return new MiteCanvasScreen(controls, new CanvasRenderAdapter(target), CanvasAdapterListener.NO_OP, null, null, page);
+        return new MiteCanvasScreen(controls, new CanvasRenderAdapter(target), CanvasAdapterListener.NO_OP, null, null, page, null);
+    }
+
+    static MiteCanvasScreen forQuestSearch(QuestListPanelLayout layout, CanvasDrawTarget target,
+        UnaryOperator<String> translate, Consumer<String> action, QuestSearch search, Consumer<QuestSearch.Result> openQuest) {
+        String tab = QuestListPanelLayout.QUESTS_TAB;
+        QuestSearchPage page;
+        try {
+            page = new QuestSearchPage(layout, target, translate, search, openQuest);
+        } catch (RuntimeException failure) {
+            return forLoadError(layout, tab, target, translate, action, failure);
+        }
+        Panel controls = new Panel(layout, layout.createControls(tab), translate, action);
+        return new MiteCanvasScreen(controls, new CanvasRenderAdapter(target), CanvasAdapterListener.NO_OP, null, null, null, page);
     }
 
     static MiteCanvasScreen forAppearance(
@@ -363,12 +380,12 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
             public void onDraw(CanvasModel ignored, int mouseX, int mouseY, float partialTicks) {
                 drawContent.accept(renderer);
             }
-        }, null, null, null);
+        }, null, null, null, null);
     }
 
     private MiteCanvasScreen(
         Panel panel, CanvasRenderAdapter renderer, CanvasAdapterListener listener, SlotPanel slotPanel,
-        QuestLinePage questLine, QuestBookmarksPage bookmarks
+        QuestLinePage questLine, QuestBookmarksPage bookmarks, QuestSearchPage questSearch
     ) {
         super(CanvasModel.empty(), listener);
         this.renderer = renderer;
@@ -377,6 +394,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         this.slotPanel = slotPanel;
         this.questLine = questLine;
         this.bookmarks = bookmarks;
+        this.questSearch = questSearch;
     }
 
     private MiteCanvasScreen(
@@ -394,6 +412,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         this.slotPanel = null;
         this.questLine = null;
         this.bookmarks = null;
+        this.questSearch = null;
         this.queryState = queryState;
     }
 
@@ -407,28 +426,11 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         return queryState;
     }
 
-    /**
-     * Sends keys to the modal quest editor before the search or platform handlers. A key that edits the query
-     * rebuilds the canvas and installs it through
-     * {@link PanelInteractionController#replaceContent(CanvasModel, int)}, which also resets the
-     * scroll offset to the top; only when that installation really succeeded is the key consumed
-     * and the new session kept.
-     *
-     * <p>The key is <em>not</em> swallowed when the installation fails — a controller that is
-     * detached (before {@code initGui} or after {@code onGuiClosed}) or a replacement equal to the
-     * published state both report {@code false}. In those cases the session is left untouched and
-     * the key falls through to {@code super}, so a screen that cannot display the edit never eats
-     * the event. Escape, a backspace on an empty query, control characters and a {@code null}
-     * session are not search edits either ({@link QuestListKeyInput}) and also fall through, which
-     * is what lets Escape close the screen through the inherited 1.6.4 handling.</p>
-     *
-     * <p><strong>Real key dispatch has not been verified in a client.</strong> The mapping from a
-     * physical key to this callback rests on the javap contract of {@code GuiScreen.keyTyped}; a
-     * JVM test can only call this method directly.</p>
-     */
+    /** Routes focused quest book input before the standalone list and platform handlers. */
     @Override
     protected void keyTyped(char character, int keyCode) {
-        if (questLine != null && questLine.editing()) {
+        if ((questLine != null && questLine.editing())
+            || (questSearch != null && (questSearch.focused() || keyCode == Keyboard.KEY_TAB))) {
             editKeyTyped(character, keyCode, editorControlDown(), Keyboard.isCreated() && isShiftKeyDown(),
                 MiteQuestEditInput::clipboard);
             return;
@@ -456,7 +458,9 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
     void editKeyTyped(char character, int keyCode, boolean control, boolean shift,
                       Function<QuestEditInput, Optional<QuestEditInput.Clipboard>> clipboard) {
         var input = MiteQuestEditInput.translate(character, keyCode, control, shift);
-        if (input != null) questLine.keyTyped(input, clipboard.apply(input));
+        if (input == null) return;
+        if (questLine != null) questLine.keyTyped(input, clipboard.apply(input));
+        if (questSearch != null) questSearch.keyTyped(input, clipboard.apply(input));
     }
 
     @Override
@@ -471,6 +475,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
             questLine.resetPointer();
         }
         if (bookmarks != null) bookmarks.resetPointer();
+        if (questSearch != null) questSearch.resetPointer();
         super.initGui();
     }
 
@@ -486,6 +491,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
             questLine.resetPointer();
         }
         if (bookmarks != null) bookmarks.resetPointer();
+        if (questSearch != null) questSearch.resetPointer();
         super.onGuiClosed();
     }
 
@@ -496,6 +502,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
             questLine.update();
         }
         if (bookmarks != null) bookmarks.update();
+        if (questSearch != null) questSearch.update();
     }
 
     /** Paints controls and the item slot layer over the panel content. */
@@ -510,6 +517,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
             questLine.draw(renderer, mouseX, mouseY);
         }
         if (bookmarks != null) bookmarks.draw(renderer, mouseX, mouseY);
+        if (questSearch != null) questSearch.draw(renderer, mouseX, mouseY);
         if (panel != null) {
             for (BqButton control : panel.controls().inPaintOrder()) {
                 String label = panel.translate().apply(control.labelKey());
@@ -537,6 +545,8 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
             return;
         }
         if (button == PRIMARY_BUTTON && bookmarks != null && bookmarks.press(mouseX, mouseY)) return;
+        if (button == PRIMARY_BUTTON && questSearch != null
+            && questSearch.press(mouseX, mouseY, Keyboard.isCreated() && isShiftKeyDown())) return;
         super.mouseClicked(mouseX, mouseY, button);
     }
 
@@ -557,6 +567,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
             return;
         }
         if (button == PRIMARY_BUTTON && bookmarks != null && bookmarks.release(mouseX, mouseY)) return;
+        if (button == PRIMARY_BUTTON && questSearch != null && questSearch.release(mouseX, mouseY)) return;
         super.mouseMovedOrUp(mouseX, mouseY, button);
     }
 
@@ -624,7 +635,8 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
 
     boolean scrollAt(int x, int y, int delta) {
         return (questLine != null && questLine.scroll(x, y, delta))
-            || (bookmarks != null && bookmarks.scroll(x, y, delta)) || handleScroll(delta);
+            || (bookmarks != null && bookmarks.scroll(x, y, delta))
+            || (questSearch != null && questSearch.scroll(x, y, delta)) || handleScroll(delta);
     }
 
     private static final class SlotPanel {

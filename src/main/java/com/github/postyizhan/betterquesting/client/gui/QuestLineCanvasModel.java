@@ -23,6 +23,11 @@ public final class QuestLineCanvasModel {
 
     static QuestLineCanvasModel of(QuestLineLayout layout, CanvasRect viewport, double zoom,
                                   Map<UUID, QuestLineLayout.ScreenRect> nodes, Set<UUID> completed) {
+        return of(layout, viewport, zoom, nodes, completed, null);
+    }
+
+    static QuestLineCanvasModel of(QuestLineLayout layout, CanvasRect viewport, double zoom,
+                                  Map<UUID, QuestLineLayout.ScreenRect> nodes, Set<UUID> completed, Set<UUID> matches) {
         Objects.requireNonNull(completed, "completed");
         BQTheme theme = layout.theme();
         List<CanvasRectCommand> commands = new ArrayList<>();
@@ -32,14 +37,25 @@ public final class QuestLineCanvasModel {
                 addConnection(commands, viewport, nodes.get(requirement), node, stroke, theme.borderColor());
             }
         });
-        nodes.forEach((id, node) -> addFill(commands, viewport, node.x(), node.y(), node.right(), node.bottom(),
-            completed.contains(id) ? theme.accentColor() : theme.disabledColor()));
+        int disabled = theme.disabledColor();
+        int dimmed = (disabled & 0x00FFFFFF) | ((disabled >>> 24) / 2 << 24);
+        nodes.forEach((id, node) -> {
+            boolean matching = matches == null || matches.contains(id);
+            int color = !matching ? dimmed : completed.contains(id) ? theme.accentColor() : disabled;
+            addFill(commands, viewport, node.x(), node.y(), node.right(), node.bottom(), color);
+            if (matches != null && matching) addOutline(commands, node, viewport, theme.titleText());
+        });
         return new QuestLineCanvasModel(commands);
     }
 
     static CanvasModel selectionOutline(QuestLineLayout.ScreenRect node, CanvasRect viewport, BQTheme theme) {
         List<CanvasRectCommand> outline = new ArrayList<>(4);
-        int color = theme.selectionColor();
+        addOutline(outline, node, viewport, theme.selectionColor());
+        return CanvasModel.of(outline);
+    }
+
+    private static void addOutline(List<CanvasRectCommand> outline, QuestLineLayout.ScreenRect node,
+                                   CanvasRect viewport, int color) {
         double left = node.x();
         double top = node.y();
         double right = node.right();
@@ -48,7 +64,6 @@ public final class QuestLineCanvasModel {
         addFill(outline, viewport, left, bottom - 1, right, bottom, color);
         addFill(outline, viewport, left, top + 1, left + 1, bottom - 1, color);
         addFill(outline, viewport, right - 1, top + 1, right, bottom - 1, color);
-        return CanvasModel.of(outline);
     }
 
     public List<CanvasRectCommand> commands() {

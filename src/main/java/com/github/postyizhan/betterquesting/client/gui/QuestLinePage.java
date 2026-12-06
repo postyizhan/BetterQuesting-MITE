@@ -32,12 +32,14 @@ public final class QuestLinePage {
     private final QuestListPanelLayout layout;
     private final CanvasDrawTarget target;
     private final UnaryOperator<String> translate;
+    private final QuestSearch search;
     private QuestTreeEditor editor;
     private QuestLineDialog switchDialog;
     private QuestLineSource.Line line;
     private QuestLineLayout graphLayout;
     private Map<UUID, QuestLineLayout.ScreenRect> nodes;
     private QuestLineCanvasModel graph;
+    private QuestSearch.View displayedSearch;
     private QuestTreeSnapshot confirmedTree;
     private UUID selected;
     private boolean catalogRefresh;
@@ -69,19 +71,20 @@ public final class QuestLinePage {
                          QuestEditAccess edits, Predicate<String> itemIds, Optional<Predicate<String>> commandAllowlist,
                          Supplier<List<ResourceKey>> lineIcons) {
         this(layout, source, line, chapterTabs, target, translate, claims, itemAppearance, edits, itemIds,
-            commandAllowlist, lineIcons, null);
+            commandAllowlist, lineIcons, null, null);
     }
 
     public QuestLinePage(QuestListPanelLayout layout, QuestLineSource source, QuestLineSource.Line line,
                          Optional<List<Tab>> chapterTabs, CanvasDrawTarget target, UnaryOperator<String> translate,
                          QuestClaimSession claims, Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance,
                          QuestEditAccess edits, Predicate<String> itemIds, Optional<Predicate<String>> commandAllowlist,
-                         Supplier<List<ResourceKey>> lineIcons, QuestBookmarks.Profile bookmarks) {
+                         Supplier<List<ResourceKey>> lineIcons, QuestBookmarks.Profile bookmarks, QuestSearch search) {
         this.source = source;
         this.edits = edits;
         this.layout = layout;
         this.target = target;
         this.translate = translate;
+        this.search = search;
         theme = layout.theme();
         CanvasRect content = layout.contentBounds();
         int height = Math.min(LINE_CONTROL_HEIGHT, content.height() / 4);
@@ -129,6 +132,10 @@ public final class QuestLinePage {
     }
 
     public void update() {
+        if (search != null && search.view().active()) {
+            search.tick();
+            if (displayedSearch != search.view()) rebuildGraph(line.completed());
+        }
         if (editor != null) editor.update();
         detail.update();
         if (catalogRefresh && management != null && !editing() && !management.busy()) {
@@ -211,7 +218,7 @@ public final class QuestLinePage {
         return false;
     }
 
-    /** Selects a bookmarked node and brings it into the same viewport used for pointer selection. */
+    /** Selects a node and brings it into the same viewport used for pointer selection. */
     public boolean focus(UUID id) {
         var node = nodes.get(id);
         if (node == null) return false;
@@ -400,7 +407,17 @@ public final class QuestLinePage {
 
     private void project(double panX, double panY, Set<UUID> completed) {
         nodes = graphLayout.project(graphBounds, 1, panX, panY);
-        graph = QuestLineCanvasModel.of(graphLayout, graphBounds, 1, nodes, completed);
+        rebuildGraph(completed);
+    }
+
+    private void rebuildGraph(Set<UUID> completed) {
+        displayedSearch = search == null ? null : search.view();
+        if (displayedSearch != null && displayedSearch.active()) {
+            graph = QuestLineCanvasModel.of(graphLayout, graphBounds, 1, nodes, displayedSearch.completed(),
+                displayedSearch.matches());
+        } else {
+            graph = QuestLineCanvasModel.of(graphLayout, graphBounds, 1, nodes, completed);
+        }
     }
 
     private void showConfirmed(QuestLineSource.Line line, QuestTreeSnapshot tree) {

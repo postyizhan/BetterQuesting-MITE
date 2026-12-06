@@ -14,6 +14,7 @@ import com.github.postyizhan.betterquesting.client.gui.QuestLineSource;
 import com.github.postyizhan.betterquesting.client.gui.QuestListPanelLayout;
 import com.github.postyizhan.betterquesting.client.gui.QuestListQueryState;
 import com.github.postyizhan.betterquesting.client.gui.QuestListScreenContent;
+import com.github.postyizhan.betterquesting.client.gui.QuestSearch;
 import com.github.postyizhan.betterquesting.client.gui.SnapshotQuestLineSource;
 import com.github.postyizhan.betterquesting.client.gui.ThemeRegistry;
 import com.github.postyizhan.betterquesting.client.state.ClientChapterState;
@@ -178,21 +179,20 @@ public final class QuestListScreenOpener {
         boolean connected = client.theWorld != null && handler != null;
         boolean integratedHost = connected && client.isIntegratedServerRunning();
         UUID viewer = viewerId(client);
-        SnapshotSource remoteQuests = ClientQuestState.INSTANCE::current;
         QuestEditClientWiring edits = QuestEditClientWiring.current(handler);
-        QuestLineSource snapshot = new SnapshotQuestLineSource(remoteQuests::current, ClientChapterState.INSTANCE::current,
+        QuestLineSource snapshot = new SnapshotQuestLineSource(
+            ClientQuestState.INSTANCE::current, ClientChapterState.INSTANCE::current,
             () -> QuestSyncClientWiring.currentCompletion(handler, viewer),
             id -> QuestSyncClientWiring.currentDetail(handler, id),
             edits == null ? Optional::empty : edits::lastLineCatalog,
-            edits == null ? Optional::empty : edits::latestTree);
+            edits == null ? Optional::empty : edits::latestTree,
+            () -> QuestSyncClientWiring.currentSearchDefinitions(handler));
         QuestLineSource database = new DatabaseQuestLineSource(QuestDatabase.INSTANCE, QuestLineDatabase.INSTANCE, viewer);
         QuestLineSource line = connected ? QuestLineSource.forConnection(integratedHost, snapshot, database) : Optional::empty;
-        SnapshotSource quests = !connected ? Optional::empty
-            : integratedHost ? QuestListScreenOpener::captureHostList : remoteQuests;
         QuestBookmarks.Profile bookmarks = connected ? bookmarks(client, handler, integratedHost) : null;
         if (edits != null) edits.requestAccess();
         return new QuestBook(
-            () -> scaledBounds(client), themes, themeId, new MiteCanvasDrawTarget(), I18n::getString, line, quests,
+            () -> scaledBounds(client), themes, themeId, new MiteCanvasDrawTarget(), I18n::getString, line,
             RewardClaimClientWiring.current(handler), MiteCanvasResources::itemAppearance, edits, appearance, bookmarks,
             client::displayGuiScreen
         ).open(QuestListPanelLayout.QUEST_LINES_TAB);
@@ -222,41 +222,30 @@ public final class QuestListScreenOpener {
         return name == null ? null : IDENTITIES.resolveUsername(name).identity().map(identity -> identity.id()).orElse(null);
     }
 
-    private static Optional<LoginQuestSnapshot> captureHostList() {
-        synchronized (QuestDatabase.INSTANCE) {
-            return Optional.of(LoginQuestSnapshot.capture(QuestDatabase.INSTANCE));
-        }
-    }
-
     record QuestBook(
         BoundsSource bounds, ThemeRegistry themes, String themeId, CanvasDrawTarget target,
-        UnaryOperator<String> translate, QuestLineSource line, SnapshotSource quests,
+        UnaryOperator<String> translate, QuestLineSource line,
         QuestClaimSession claims, Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance,
-        QuestEditAccess edits, QuestThemePicker.Options appearance, QuestBookmarks.Profile bookmarks, ScreenSink sink
+        QuestEditAccess edits, QuestThemePicker.Options appearance, QuestBookmarks.Profile bookmarks, ScreenSink sink,
+        QuestSearch search
     ) {
         QuestBook(BoundsSource bounds, ThemeRegistry themes, String themeId, CanvasDrawTarget target,
-                  UnaryOperator<String> translate, QuestLineSource line, SnapshotSource quests, ScreenSink sink) {
-            this(bounds, themes, themeId, target, translate, line, quests, null, MiteCanvasResources::itemAppearance, null, sink);
+                  UnaryOperator<String> translate, QuestLineSource line, ScreenSink sink) {
+            this(bounds, themes, themeId, target, translate, line, null, MiteCanvasResources::itemAppearance, sink);
         }
 
         QuestBook(BoundsSource bounds, ThemeRegistry themes, String themeId, CanvasDrawTarget target,
-                  UnaryOperator<String> translate, QuestLineSource line, SnapshotSource quests,
+                  UnaryOperator<String> translate, QuestLineSource line,
                   QuestClaimSession claims, Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance, ScreenSink sink) {
-            this(bounds, themes, themeId, target, translate, line, quests, claims, itemAppearance, null, sink);
+            this(bounds, themes, themeId, target, translate, line, claims, itemAppearance, null, null, null, sink);
         }
 
         QuestBook(BoundsSource bounds, ThemeRegistry themes, String themeId, CanvasDrawTarget target,
-                  UnaryOperator<String> translate, QuestLineSource line, SnapshotSource quests,
+                  UnaryOperator<String> translate, QuestLineSource line,
                   QuestClaimSession claims, Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance,
-                  QuestEditAccess edits, ScreenSink sink) {
-            this(bounds, themes, themeId, target, translate, line, quests, claims, itemAppearance, edits, null, sink);
-        }
-
-        QuestBook(BoundsSource bounds, ThemeRegistry themes, String themeId, CanvasDrawTarget target,
-                  UnaryOperator<String> translate, QuestLineSource line, SnapshotSource quests,
-                  QuestClaimSession claims, Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance,
-                  QuestEditAccess edits, QuestThemePicker.Options appearance, ScreenSink sink) {
-            this(bounds, themes, themeId, target, translate, line, quests, claims, itemAppearance, edits, appearance, null, sink);
+                  QuestEditAccess edits, QuestThemePicker.Options appearance, QuestBookmarks.Profile bookmarks, ScreenSink sink) {
+            this(bounds, themes, themeId, target, translate, line, claims, itemAppearance, edits, appearance, bookmarks, sink,
+                new QuestSearch(line, translate));
         }
 
         boolean open(String tab) {
@@ -264,10 +253,10 @@ public final class QuestListScreenOpener {
         }
 
         boolean open(String tab, String activeTheme) {
-            return open(tab, activeTheme, null);
+            return open(tab, activeTheme, null, null);
         }
 
-        private boolean open(String tab, String activeTheme, QuestLineSource.BookmarkTarget focus) {
+        private boolean open(String tab, String activeTheme, UUID lineId, UUID questId) {
             CanvasRect panelBounds = bounds.current();
             if (panelBounds == null || panelBounds.width() == 0 || panelBounds.height() == 0) {
                 return false;
@@ -286,32 +275,21 @@ public final class QuestListScreenOpener {
             MiteCanvasScreen screen = switch (selected) {
                 case QuestListPanelLayout.QUEST_LINES_TAB ->
                     MiteCanvasScreen.forQuestLine(panelBounds, line, theme, target, translate, action,
-                        claims, itemAppearance, edits, bookmarks, focus);
+                        claims, itemAppearance, edits, bookmarks, lineId, questId, search);
                 case QuestListPanelLayout.BOOKMARKS_TAB ->
                     MiteCanvasScreen.forBookmarks(panelBounds, theme, target, translate, action, line, bookmarks,
-                        quest -> open(QuestListPanelLayout.QUEST_LINES_TAB, activeTheme, quest));
-                default -> listScreen(panelBounds, theme, action);
+                        quest -> open(QuestListPanelLayout.QUEST_LINES_TAB, activeTheme, quest.lineId(), quest.questId()));
+                default -> {
+                    QuestListPanelLayout layout = QuestListPanelLayout.of(panelBounds, theme,
+                        translate.apply("betterquesting.gui.tab.quests"));
+                    yield MiteCanvasScreen.forQuestSearch(layout, target, translate, action, search,
+                        quest -> open(QuestListPanelLayout.QUEST_LINES_TAB, activeTheme, quest.lineId(), quest.questId()));
+                }
             };
             if (screen == null) return false;
             if (appearance != null) screen.enableAppearanceTab(selected);
             sink.open(screen);
             return true;
-        }
-
-        private MiteCanvasScreen listScreen(CanvasRect panelBounds, BQTheme theme, Consumer<String> action) {
-            String tab = QuestListPanelLayout.QUESTS_TAB;
-            QuestListPanelLayout layout = QuestListPanelLayout.of(panelBounds, theme,
-                translate.apply("betterquesting.gui.tab.quests"));
-            LoginQuestSnapshot snapshot;
-            try {
-                snapshot = quests.current().orElse(null);
-            } catch (RuntimeException failure) {
-                return MiteCanvasScreen.forLoadError(layout, tab, target, translate, action, failure);
-            }
-            QuestListScreenContent content = QuestListScreenContent.forPanel(
-                snapshot, layout, theme, translate.apply(MiteCanvasScreen.QUEST_LINE_EMPTY));
-            return new MiteCanvasScreen(content.canvas(),
-                new PanelInteractionController(content.state()), layout, target, layout.createControls(tab), translate, action);
         }
     }
 

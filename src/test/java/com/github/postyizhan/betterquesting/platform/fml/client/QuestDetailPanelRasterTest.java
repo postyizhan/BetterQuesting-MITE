@@ -1059,7 +1059,7 @@ class QuestDetailPanelRasterTest {
                     edits, "minecraft:diamond"::equals);
             } else {
                 var book = new QuestListScreenOpener.QuestBook(() -> panel, themes, ThemeRegistry.DEFAULT_ID, raster,
-                    translations(locale), source, Optional::empty, session,
+                    translations(locale), source, session,
                     QuestDetailPanelRasterTest::appearance, opened::set);
                 assertTrue(book.open(QuestListPanelLayout.QUEST_LINES_TAB));
                 screen = assertInstanceOf(MiteCanvasScreen.class, opened.get());

@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** Reads the host's databases using the same lock order as definition edits and persistence. */
 public final class DatabaseQuestLineSource implements QuestLineSource {
@@ -30,6 +31,37 @@ public final class DatabaseQuestLineSource implements QuestLineSource {
     public Optional<QuestDetail> detail(UUID id) {
         synchronized (quests) {
             return Optional.ofNullable(quests.get(id)).map(QuestDetail::capture);
+        }
+    }
+
+    @Override
+    public SearchData searchData() {
+        synchronized (quests) {
+            synchronized (chapters) {
+                var lines = chapters.copyForDefinitionEdit().getOrderedEntries().stream()
+                    .filter(entry -> entry.getValue() != null)
+                    .map(entry -> new Chapter(entry.getKey(), entry.getValue().getProperty(NativeProps.NAME),
+                        entry.getValue().keySet()))
+                    .toList();
+                Set<UUID> completed = new HashSet<>();
+                if (viewer != null) {
+                    quests.forEach((id, quest) -> {
+                        if (quest != null && quest.isComplete(viewer)) completed.add(id);
+                    });
+                }
+                return new SearchData(captureDefinitions(quests), lines, completed);
+            }
+        }
+    }
+
+    public static Map<UUID, Definition> captureDefinitions(QuestDatabase database) {
+        synchronized (database) {
+            return database.entrySet().stream().filter(entry -> entry.getValue() != null)
+                .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, entry -> {
+                    IQuest quest = entry.getValue();
+                    return new Definition(quest.getProperty(NativeProps.NAME), quest.getProperty(NativeProps.DESC),
+                        List.copyOf(quest.getRequirements()));
+                }));
         }
     }
 

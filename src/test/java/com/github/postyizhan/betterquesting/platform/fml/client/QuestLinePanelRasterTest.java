@@ -139,8 +139,7 @@ class QuestLinePanelRasterTest {
         Fixture fixture = new Fixture("Chapter route");
         SoftwareCanvasDrawTarget raster = new SoftwareCanvasDrawTarget(WIDTH, HEIGHT);
         AtomicReference<GuiScreen> opened = new AtomicReference<>();
-        var book = book(fixture.snapshot(), () -> Optional.of(LoginQuestSnapshot.capture(fixture.quests)),
-            raster, translations("en_US"), opened::set);
+        var book = book(fixture.snapshot(), raster, translations("en_US"), opened::set);
         assertTrue(book.open(QuestListPanelLayout.QUEST_LINES_TAB));
         MiteCanvasScreen first = draw(opened.get());
         assertLineTitle(raster, "Chapter route");
@@ -149,8 +148,9 @@ class QuestLinePanelRasterTest {
         first.mouseMovedOrUp(30, 46, 0);
         MiteCanvasScreen list = draw(opened.get());
         assertTrue(raster.textCommands().contains(new CanvasTextCommand(25, 22, "Quests", TEXT)));
-        assertTrue(raster.textCommands().contains(new CanvasTextCommand(25, 63, "Task C", TEXT)));
-        assertEquals(0, countPixels(raster, COMPLETED));
+        assertTrue(raster.textCommands().contains(new CanvasTextCommand(24, 72, "Task C", TEXT)));
+        assertTrue(raster.textCommands().contains(new CanvasTextCommand(24, 82, "Chapter route", TEXT)));
+        assertTrue(raster.textCommands().contains(new CanvasTextCommand(24, 92, "Incomplete", TEXT)));
 
         list.mouseClicked(70, 46, 0);
         list.mouseMovedOrUp(70, 46, 0);
@@ -271,19 +271,19 @@ class QuestLinePanelRasterTest {
         throws ReflectiveOperationException {
         SoftwareCanvasDrawTarget raster = new SoftwareCanvasDrawTarget(WIDTH, HEIGHT);
         AtomicReference<GuiScreen> opened = new AtomicReference<>();
-        assertTrue(book(source, Optional::empty, raster, translate, opened::set).open(QuestListPanelLayout.QUEST_LINES_TAB));
+        assertTrue(book(source, raster, translate, opened::set).open(QuestListPanelLayout.QUEST_LINES_TAB));
         draw(opened.get());
         return raster;
     }
 
     private static QuestListScreenOpener.QuestBook book(
-        QuestLineSource source, QuestListScreenOpener.SnapshotSource quests, SoftwareCanvasDrawTarget raster,
+        QuestLineSource source, SoftwareCanvasDrawTarget raster,
         UnaryOperator<String> translate, QuestListScreenOpener.ScreenSink sink
     ) {
         ThemeRegistry themes = new ThemeRegistry(key -> QuestLinePanelRasterTest.class.getResourceAsStream(
             "/assets/" + key.getDomain() + "/" + key.getPath()));
         return new QuestListScreenOpener.QuestBook(() -> PANEL, themes, ThemeRegistry.DEFAULT_ID,
-            raster, translate, source, quests, sink);
+            raster, translate, source, sink);
     }
 
     private static MiteCanvasScreen draw(GuiScreen opened) throws ReflectiveOperationException {

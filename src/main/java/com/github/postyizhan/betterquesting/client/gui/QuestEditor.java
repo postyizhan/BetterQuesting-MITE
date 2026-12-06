@@ -42,7 +42,6 @@ final class QuestEditor {
     private boolean typesOpen;
     private boolean clipboardUnavailable;
     private boolean valid;
-    private char pendingSurrogate;
     private int focused;
     private int scroll;
     private int questFocus;
@@ -96,7 +95,7 @@ final class QuestEditor {
 
     boolean cancelEntry(boolean escape) {
         if (!editingEntry()) return false;
-        pendingSurrogate = 0;
+        resetFocusedInput();
         if (escape && typesOpen) toggleTypes();
         else closeEntry();
         return true;
@@ -135,8 +134,8 @@ final class QuestEditor {
     /** Returns true when Enter should submit the current form. */
     boolean keyTyped(QuestEditInput input, Optional<Clipboard> clipboard) {
         clipboardUnavailable = false;
-        if (input.key() != QuestEditInput.Key.TYPE) pendingSurrogate = 0;
         if (input.key() == QuestEditInput.Key.TAB) {
+            resetFocusedInput();
             int direction = input.shift() ? -1 : 1;
             focused = focused < 0 ? (input.shift() ? controls.size() - 1 : 0)
                 : Math.floorMod(focused + direction, controls.size());
@@ -153,62 +152,30 @@ final class QuestEditor {
 
         String before = field.value();
         switch (input.key()) {
-            case TYPE -> type(field, input.character());
-            case BACKSPACE -> field.erase(-1);
-            case DELETE -> field.erase(1);
-            case LEFT -> field.move(-1, input.shift());
-            case RIGHT -> field.move(1, input.shift());
-            case HOME -> field.moveTo(0, input.shift());
-            case END -> field.moveTo(field.value().length(), input.shift());
-            case UP -> moveCaretLine(field, -1, input.shift());
-            case DOWN -> moveCaretLine(field, 1, input.shift());
-            case SELECT_ALL, COPY, PASTE -> clipboard(input.key(), field, clipboard);
+            case UP, DOWN -> {
+                field.resetInput();
+                moveCaretLine(field, input.key() == QuestEditInput.Key.UP ? -1 : 1, input.shift());
+            }
             case ENTER -> {
+                field.resetInput();
                 if (!field.multiline()) return true;
                 field.insert("\n");
             }
-            default -> { return false; }
+            default -> clipboardUnavailable = field.keyTyped(input, clipboard);
         }
         if (!before.equals(field.value())) rebuild();
         revealFocus();
         return false;
     }
 
-    private void type(QuestEditText field, char character) {
-        if (Character.isHighSurrogate(character)) {
-            pendingSurrogate = character;
-            return;
-        }
-        if (pendingSurrogate != 0 && Character.isLowSurrogate(character)) {
-            field.insert(new String(new char[] {pendingSurrogate, character}));
-        } else {
-            field.insert(String.valueOf(character));
-        }
-        pendingSurrogate = 0;
-    }
-
-    private void clipboard(QuestEditInput.Key key, QuestEditText field, Optional<Clipboard> clipboard) {
-        clipboardUnavailable = clipboard.isEmpty();
-        if (clipboardUnavailable) return;
-        switch (key) {
-            case SELECT_ALL -> field.selectAll();
-            case COPY -> {
-                String selected = field.selectedText();
-                if (!selected.isEmpty()) clipboardUnavailable = !clipboard.get().write(selected);
-            }
-            case PASTE -> {
-                var pasted = clipboard.get().read();
-                clipboardUnavailable = pasted.isEmpty();
-                pasted.ifPresent(field::insert);
-            }
-            default -> throw new IllegalArgumentException("Not a clipboard key: " + key);
-        }
+    private void resetFocusedInput() {
+        if (focused >= 0 && controls.get(focused).input() != null) controls.get(focused).input().resetInput();
     }
 
     boolean press(int x, int y) {
         if (!viewport.contains(x, y)) return false;
         clipboardUnavailable = false;
-        pendingSurrogate = 0;
+        resetFocusedInput();
         int index = (y - viewport.y() + scroll) / LINE_HEIGHT;
         if (index >= rows.size()) {
             focused = -1;

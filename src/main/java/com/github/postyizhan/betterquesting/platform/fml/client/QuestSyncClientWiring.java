@@ -1,7 +1,9 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.client.gui.DatabaseQuestLineSource;
 import com.github.postyizhan.betterquesting.client.gui.QuestDetail;
+import com.github.postyizhan.betterquesting.client.gui.QuestLineSource.Definition;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncClientSession;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncPayload;
@@ -11,6 +13,7 @@ import com.github.postyizhan.betterquesting.platform.fml.client.QuestTooltipInde
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import fi.dy.masa.malilib.event.TickHandler;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -108,6 +111,9 @@ public final class QuestSyncClientWiring {
     private QuestSyncClientSession session;
     private Object connection;
     private int ticksSinceExpire;
+    private boolean fullDefinitionsReceived;
+    private long searchDefinitionRevision;
+    private Map<UUID, Definition> searchDefinitions;
 
     QuestSyncClientWiring(
         QuestDatabase database,
@@ -219,6 +225,23 @@ public final class QuestSyncClientWiring {
         return PRODUCTION.questDetail(handler, quest);
     }
 
+    static Optional<Map<UUID, Definition>> currentSearchDefinitions(NetClientHandler handler) {
+        return PRODUCTION.searchDefinitions(handler);
+    }
+
+    /** Captures searchable text after full sync and reuses it across progress packets. */
+    Optional<Map<UUID, Definition>> searchDefinitions(Object handler) {
+        if (handler == null || handler != connection || session == null || !fullDefinitionsReceived) {
+            return Optional.empty();
+        }
+        long revision = session.definitionRevision();
+        if (searchDefinitions == null || searchDefinitionRevision != revision) {
+            searchDefinitions = DatabaseQuestLineSource.captureDefinitions(database);
+            searchDefinitionRevision = revision;
+        }
+        return Optional.of(searchDefinitions);
+    }
+
     static QuestTooltipView currentTooltip(NetClientHandler handler) {
         return PRODUCTION.tooltipView(handler);
     }
@@ -274,8 +297,11 @@ public final class QuestSyncClientWiring {
             database,
             integratedServer::integratedServerRunning,
             nanoClock,
-            payload -> debugLog.log("assembled payload (" + payload.entries().size() + " entries, merge="
-                + payload.merge() + ", resetCompletion=" + payload.resetCompletion() + ")"));
+            payload -> {
+                fullDefinitionsReceived |= !payload.merge();
+                debugLog.log("assembled payload (" + payload.entries().size() + " entries, merge="
+                    + payload.merge() + ", resetCompletion=" + payload.resetCompletion() + ")");
+            });
         QuestSyncRequest request = new QuestSyncRequest(true, true, List.of());
         Packet packet = QuestSyncTransportPackets.c2s(request);
         if (QuestSyncTransportPackets.isRejected(packet)) {
@@ -367,6 +393,8 @@ public final class QuestSyncClientWiring {
         QuestSyncClientSession current = session;
         connection = null;
         session = null;
+        fullDefinitionsReceived = false;
+        searchDefinitions = null;
         tooltips.clear();
         if (current != null) {
             current.close();
