@@ -239,6 +239,9 @@ final class NbtDiffFixtures {
         cases.add(json("unparsableSuffixes",
             "{\"betterquesting:name\":\"x\",\"a:xyz\":1,\"big:300\":2,\"neg:-1\":3,\"neg:-129\":4,"
                 + "\"empty:\":5,\"onlyColon:\":6}"));
+        cases.add(json("signedPaddedAndUnicodeSuffixes",
+            "{\"plus:+3\":1,\"padded:003\":2,\"unicode:\u0663\":3,\"min:-128\":4,\"max:127\":5,"
+                + "\"entries:9\":{\"0:+3\":1,\"1:\u0663\":2,\"2:128\":3,\"3:-129\":4}}"));
         cases.add(json("colonKeyShapes",
             "{\"::1\":1,\"trailing::8\":\"t\",\":leading:3\":2,\"a:b:c:8\":\"deep\",\":8\":\"emptyKey\"}"));
         cases.add(json("duplicateKeyAfterSuffixStrip", "{\"a:3\":1,\"a:8\":\"second\"}"));

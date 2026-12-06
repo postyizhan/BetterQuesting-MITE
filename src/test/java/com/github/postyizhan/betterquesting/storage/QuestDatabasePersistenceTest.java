@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
+import com.github.postyizhan.betterquesting.api.questing.IQuest.RequirementType;
 import com.github.postyizhan.betterquesting.core.storage.DirectoryWorldStorage;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocuments;
@@ -17,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.NBTTagCompound;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,6 +56,37 @@ class QuestDatabasePersistenceTest {
         assertEquals("Persisted Quest", QuestDatabase.INSTANCE.get(QUEST_ID).getProperty(NativeProps.NAME));
         assertEquals(List.of(SECOND_LINE, FIRST_LINE),
             QuestLineDatabase.INSTANCE.getOrderedEntries().stream().map(java.util.Map.Entry::getKey).toList());
+    }
+
+    @Test
+    void sparseAndRepeatedLegacyDefinitionsKeepTheirLoadSemantics() throws IOException {
+        Files.writeString(dataDirectory.resolve(QuestDatabasePersistence.PATH), """
+            {
+              "questDatabase:9": {
+                "0:10": {
+                  "questID:3": 257,
+                  "preRequisites:11": [7, 8],
+                  "preRequisiteTypes:7": [1, 2]
+                },
+                "1:10": {
+                  "questIDHigh:4": 0,
+                  "questIDLow:4": 257,
+                  "properties:10": {"betterquesting:10": {"name:8": "Replacement"}}
+                }
+              },
+              "questLines:9": {}
+            }
+            """);
+
+        assertEquals(JsonDocumentStore.Outcome.LOADED, persistence().load());
+        assertEquals(Set.of(QUEST_ID), QuestDatabase.INSTANCE.keySet());
+        var quest = QuestDatabase.INSTANCE.get(QUEST_ID);
+        assertEquals("Replacement", quest.getProperty(NativeProps.NAME));
+        assertEquals("No Description", quest.getProperty(NativeProps.DESC));
+        assertTrue(quest.getProperty(NativeProps.COUNT_AS_QUEST));
+        var requirement = new UUID(0, 7);
+        assertEquals(Set.of(requirement, new UUID(0, 8)), quest.getRequirements());
+        assertEquals(RequirementType.NORMAL, quest.getRequirementType(requirement));
     }
 
     @Test
