@@ -24,6 +24,7 @@ import com.github.postyizhan.betterquesting.network.claim.RewardClaimStatus;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimTransportPackets;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
+import com.github.postyizhan.betterquesting.standard.rewards.RewardChoice;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardItem;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
@@ -167,6 +168,26 @@ class QuestDetailPanelRasterTest {
             assertTrue(f.text().contains(message.getValue()));
             assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, SLOT_Y));
         }
+    }
+
+    @Test
+    void choiceSlotClickSubmitsTheOriginalServerIndexOnlyAfterPendingReply() throws Exception {
+        var f = new Fixture(PANEL, "First quest", "Find a diamond.", "en_US", true);
+        f.ready();
+        f.click(DETAIL_X + 1, SLOT_Y + 1);
+        assertTrue(f.claims.isEmpty());
+        f.clickClaim();
+        f.replyClaim(QUEST, RewardClaimStatus.CHOICE_REQUIRED);
+        f.clickClaim();
+        assertEquals(1, f.claims.size());
+        f.click(DETAIL_X + 1, SLOT_Y + 1);
+        f.draw();
+        assertEquals(CLAIMED, f.raster.pixel(DETAIL_X, SLOT_Y));
+        assertTrue(f.text().contains("Confirm selected rewards"));
+        f.clickClaim();
+        assertEquals(2, f.claims.size());
+        assertEquals(new RewardClaimRequest(QUEST, Map.of(7, 1)),
+            RewardClaimCodec.decodeRequest(f.claims.get(1).toVanilla().data).orElseThrow());
     }
 
     @Test
@@ -339,6 +360,10 @@ class QuestDetailPanelRasterTest {
         }
 
         Fixture(CanvasRect panel, String title, String description, String locale) throws Exception {
+            this(panel, title, description, locale, false);
+        }
+
+        Fixture(CanvasRect panel, String title, String description, String locale, boolean choice) throws Exception {
             var quests = new QuestDatabase();
             var quest = quests.createNew(QUEST);
             quest.setProperty(NativeProps.NAME, title);
@@ -347,9 +372,18 @@ class QuestDetailPanelRasterTest {
             var item = new ItemTypeSpec();
             item.itemId = "minecraft:diamond";
             item.amount = 3;
-            var reward = new RewardItem();
-            reward.items.add(item);
-            quest.getRewards().add(0, reward);
+            if (choice) {
+                var reward = new RewardChoice();
+                var empty = item.copy();
+                empty.amount = 0;
+                reward.choices.add(empty);
+                reward.choices.add(item);
+                quest.getRewards().add(7, reward);
+            } else {
+                var reward = new RewardItem();
+                reward.items.add(item);
+                quest.getRewards().add(0, reward);
+            }
             quest.setComplete(VIEWER, 1);
             var second = quests.createNew(OTHER_QUEST);
             second.setProperty(NativeProps.NAME, "Second quest");

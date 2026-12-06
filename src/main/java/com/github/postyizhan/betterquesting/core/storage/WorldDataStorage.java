@@ -198,6 +198,10 @@ public final class WorldDataStorage {
         atomicFiles.write(resolve(relativePath), writer);
     }
 
+    void writeRequiringAtomicMove(String relativePath, AtomicFileStorage.OutputWriter writer) throws IOException {
+        atomicFiles.writeRequiringAtomicMove(resolve(relativePath), writer);
+    }
+
     /**
      * Replaces a file only if {@code validator} accepts the finished temporary file. Format
      * knowledge stays with the caller; this class never inspects the payload.

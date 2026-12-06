@@ -2,16 +2,20 @@ package com.github.postyizhan.betterquesting.network.claim;
 
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /**
  * Strict bounded codec for reward claim frames.
  *
- * <p>Frames have a fixed length: a 7-byte header (magic 4 + version 1 + type 1 + direction 1)
+ * <p>Fixed frames have a 7-byte header (magic 4 + version 1 + type 1 + direction 1)
  * followed by a 16-byte UUID and a 4-byte {@code choiceIndex} for requests or a 1-byte status for
  * results. The read-only check types carry a 4-byte request ID and, for replies, a 1-byte
- * state. Each decoder accepts only the exact length for its type.</p>
+ * state. A selection frame carries a count and equally sized reward-slot/option pairs.
+ * Each decoder accepts only the exact length implied by its type and count.</p>
  *
  * <p>Direction is bound at the <em>method</em> level: {@link #decodeRequest} accepts only
  * client-to-server request frames and {@link #decodeResult} only server-to-client result frames. The
@@ -32,6 +36,7 @@ public final class RewardClaimCodec {
     private static final int TYPE_RESULT = 1;
     private static final int TYPE_CHECK = 2;
     private static final int TYPE_CHECK_RESULT = 3;
+    private static final int TYPE_SELECTION = 4;
     private static final int DIRECTION_CLIENT_TO_SERVER = 0;
     private static final int DIRECTION_SERVER_TO_CLIENT = 1;
 
@@ -39,9 +44,13 @@ public final class RewardClaimCodec {
     private static final int UUID_BYTES = 16;
     private static final int CHOICE_INDEX_BYTES = 4;
     private static final int STATUS_BYTES = 1;
+    private static final int SELECTION_HEADER_BYTES = HEADER_BYTES + UUID_BYTES + Short.BYTES;
+    private static final int SELECTION_PAIR_BYTES = 2 * Integer.BYTES;
 
     public static final int MAX_ENCODED_REQUEST_BYTES = HEADER_BYTES + UUID_BYTES + CHOICE_INDEX_BYTES;
     public static final int MAX_ENCODED_RESULT_BYTES = HEADER_BYTES + UUID_BYTES + STATUS_BYTES;
+    static final int MAX_SELECTION_BYTES =
+        SELECTION_HEADER_BYTES + RewardClaimRequest.MAX_SELECTIONS * SELECTION_PAIR_BYTES;
     static final int CHECK_BYTES = HEADER_BYTES + UUID_BYTES + Integer.BYTES;
     static final int CHECK_RESULT_BYTES = CHECK_BYTES + STATUS_BYTES;
 
@@ -51,6 +60,15 @@ public final class RewardClaimCodec {
     public static byte[] encodeRequest(RewardClaimRequest request) {
         if (request == null) {
             throw new NullPointerException("request");
+        }
+        if (!request.selections().isEmpty()) {
+            var selections = new TreeMap<>(request.selections());
+            ByteBuffer encoded = ByteBuffer.allocate(SELECTION_HEADER_BYTES + selections.size() * SELECTION_PAIR_BYTES);
+            putHeader(encoded, TYPE_SELECTION, DIRECTION_CLIENT_TO_SERVER);
+            putQuestId(encoded, request.questId());
+            encoded.putShort((short) selections.size());
+            selections.forEach((slot, index) -> encoded.putInt(slot).putInt(index));
+            return encoded.array();
         }
         ByteBuffer encoded = ByteBuffer.allocate(MAX_ENCODED_REQUEST_BYTES);
         putHeader(encoded, TYPE_REQUEST, DIRECTION_CLIENT_TO_SERVER);
@@ -71,11 +89,14 @@ public final class RewardClaimCodec {
     }
 
     public static Optional<RewardClaimRequest> decodeRequest(byte[] encoded) {
-        if (encoded == null || encoded.length != MAX_ENCODED_REQUEST_BYTES) {
+        if (encoded == null || encoded.length < SELECTION_HEADER_BYTES || encoded.length > MAX_SELECTION_BYTES) {
             return Optional.empty();
         }
         try {
             ByteBuffer input = ByteBuffer.wrap(encoded).asReadOnlyBuffer();
+            if (encoded.length != MAX_ENCODED_REQUEST_BYTES) {
+                return decodeSelection(input);
+            }
             if (!readHeader(input, TYPE_REQUEST, DIRECTION_CLIENT_TO_SERVER)) {
                 return Optional.empty();
             }
@@ -88,6 +109,22 @@ public final class RewardClaimCodec {
         } catch (BufferUnderflowException | IllegalArgumentException invalid) {
             return Optional.empty();
         }
+    }
+
+    private static Optional<RewardClaimRequest> decodeSelection(ByteBuffer input) {
+        if (!readHeader(input, TYPE_SELECTION, DIRECTION_CLIENT_TO_SERVER)) return Optional.empty();
+        UUID questId = readQuestId(input);
+        int count = Short.toUnsignedInt(input.getShort());
+        if (count == 0 || count > RewardClaimRequest.MAX_SELECTIONS || input.remaining() != count * SELECTION_PAIR_BYTES) {
+            return Optional.empty();
+        }
+        Map<Integer, Integer> selections = new HashMap<>();
+        for (int i = 0; i < count; i++) {
+            int slot = input.getInt();
+            int index = input.getInt();
+            if (slot < 0 || index < 0 || selections.put(slot, index) != null) return Optional.empty();
+        }
+        return Optional.of(new RewardClaimRequest(questId, selections));
     }
 
     public static Optional<RewardClaimResult> decodeResult(byte[] encoded) {

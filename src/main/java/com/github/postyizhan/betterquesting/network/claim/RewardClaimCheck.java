@@ -11,7 +11,7 @@ public record RewardClaimCheck(UUID questId, int requestId) {
 
     public enum State {
         // Wire order.
-        UNAVAILABLE, INCOMPLETE, UNCLAIMED, CLAIMED
+        UNAVAILABLE, INCOMPLETE, UNCLAIMED, CLAIMED, CHOICE_REQUIRED, INTERRUPTED
     }
 
     public record Result(RewardClaimCheck request, State state) {

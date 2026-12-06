@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+阶段 7 奖励发放与续领从干净副本的 **4345 / 0 / 0 / 0** 增至 **4362 / 0 / 0 / 0**。离线全量重跑汇总 440 份 JUnit XML。四类执行路径、两次反转和 Mac 专服取证见 §12.154。
+
 阶段 6 轮询与物品流入事件桥从干净副本的 **4325 / 0 / 0 / 0** 增至 **4345 / 0 / 0 / 0**。离线全量重跑汇总 440 份 JUnit XML。七类入口、两次反转与 Mac 专服取证见 §12.153。
 
 阶段 6 方块破坏、击杀和持物交互从干净副本 `c1f5716` 的 **4310 / 0 / 0 / 0** 增至 **4325 / 0 / 0 / 0**。离线全量重跑汇总 438 份 JUnit XML。事件入口、专服日志和两次反转见 §12.152。
@@ -4315,3 +4317,41 @@ Mac 取证使用 `bq-mac.sh` 的隔离专服与原生 TCP 客户端。临时服�
 正常停止后检查实际进度文件，七类 `taskID` 均已保存，XP 为 `value:4 = 7`，Crafting 和 Retrieval 分别写入 `data:11 = [4]` 与 `[2]`。OptionalRetrieval 只写入该玩家的 `skippedUsers:9`，物品计数列表为空。重登基线和消费型 XP 的扣款已做 JVM 回归，图形客户端操作待实测。
 
 异源审核待补。Claude 两次烟测返回 `403 Insufficient account balance`，已配置的 Gemini Carbon 和 Hydrogen Sonar 模型均返回模型不存在。
+
+### 12.154 阶段 7 奖励发放与续领
+
+`betterquesting:claim` 继续使用服务端从当前连接解析的玩家身份。服主可以通过 JVM 参数 `-Dbq.reward.allowAdminProxy=true` 开启 `/bq_claim_for <在线玩家> <任务 UUID>`。专服使用既有的世界编辑管理员名单 `betterquesting/QuestEditors.txt`，集成服房主沿用同一权限判定。开关默认关闭。目标必须在线、身份可解析且仍存活。管理员可以发起或续领，选择由受益玩家提交。
+
+| 奖励 | 发放与失败行为 |
+|---|---|
+| XP | `RewardXP` 经 `MiteRewardClaimTarget` 调用 `EntityPlayer.addExperience`。MITE 的等级配置按 `getExperienceRequired` 折算从零开始的点数。负配置归零，超出原生等级上限、经验达到 `Integer.MAX_VALUE` 哨兵或附带计分溢出时拒绝，且本项无变更。 |
+| 命令 | 用 JVM 参数 `-Dbq.reward.commandAllowlist` 配置逗号分隔的完整词前缀，例如 `-Dbq.reward.commandAllowlist="say,scoreboard players add"`。空名单拒绝。匹配检查覆盖展开 `VAR_NAME` 和 `VAR_UUID` 后的单条命令，禁用管理、委派和多命令分隔语法。拒绝时按玩家和任务记一条 WARN，并在本次发放产生玩家变更前返回。通过时以有坐标的服务端命令方块发送者执行，权限上限为 2。旧 `viaPlayer` 字段仍可读取，服务端统一执行身份。原生命令管理器无成功回执时保留结果不明记录。 |
+| 计分板 | 读玩家所在世界的原生计分板。缺失的 objective 创建为 `dummy`。支持绝对分数与有符号相对加法，先用 `long` 算相对结果；只读 objective、名称超长和溢出时拒绝写入。 |
+| 选择 | 第一次领取写入待选择状态，回包 `CHOICE_REQUIRED`。任务详情点击奖励物品并确认后发送奖励槽位和原始选项下标。在服务端逐槽校验并一次写入全部选择，续领使用该记录。缺项、越界和付款前更换已锁定选项都被拒绝。全部发完后重放返回 `ALREADY_CLAIMED`。 |
+
+领取记录位于 `QuestClaims/<玩家 UUID>/<任务 UUID>.claim`。旧的一字节发放标记仍是终态。新记录绑定按奖励槽位排序的定义摘要，途中改动奖励定义会暂停续领，防止把旧游标套用到新奖励。服务端线程在每项原生调用前同步写入 `ISSUING`，以强制原子替换提交，成功返回后推进游标。物品奖励按物品栈记录。首项明确失败且尚未写下选择时删除本次记录。已有成功项或已锁定选择时保留记录并重试当前尚未发出的项。
+
+原生调用与领取文件无法共同提交。若进程中断、调用抛异常或成功后的游标写入失败，留在 `ISSUING` 的项按结果不明处理。续领会略过该项、记录槽位及步骤，继续其他明确未发的项，最终报告 `INTERRUPTED`。该策略允许该项漏发，以避免重复发放。突然断电造成的文件系统目录回滚以及世界、玩家存档的保存窗口不在领取记录的原子替换范围内。
+
+两次反转均用 `./gradlew --offline test --rerun-tasks --console=plain --tests` 运行对应单例，核对变异源码和 XML 后逐字节恢复。
+
+| 临时变异 | XML 四元组 | 唯一失败 |
+|---|---|---|
+| 把 `ISSUING` 写入移到发放调用后 | 1 / 1 / 0 / 0 | `registeredReaderPaysTheSenderOnceAndPersistsBeforeGrantingXp`，XP 回调读到 `null`，预期 `ISSUING`。 |
+| 去掉前缀白名单匹配 | 1 / 1 / 0 / 0 | `nonAllowlistedCommandLeavesTheWholePayoutAndPlayerUntouched`，返回 `CLAIMED`，预期 `REJECTED`。 |
+
+恢复后运行 `./gradlew --offline clean test --rerun-tasks --console=plain`，440 份 XML 合计 **4362 / 0 / 0 / 0**，本批新增 17 个用例。
+
+Darwin arm64 取证通过 `~/.hermes/scripts/bq-mac.sh server` 启动独立的回环端口和临时世界。辅助脚本的等待超时，专服日志确认启动完成。临时夹具准备任务、读取原生状态，真实 TCP 客户端通过生产 `claim` 通道领取。最终磁盘 marker 为字节 `1`。
+
+```text
+[10:46:32] [Server thread/INFO] (STDOUT) Starting minecraft server version 1.6.4-MITE-HDS (R196) DEV
+[10:46:40] [Server thread/INFO] (STDOUT) Done (7.166s)! For help, type "help" or "?"
+[10:47:17] [Server thread/INFO] (betterquesting) [reward-runtime] before claim XP=0 score=0 sticks=0 diamonds=0
+[10:47:17] [Server thread/WARN] (betterquesting) BetterQuesting refused command reward player=8d7499ea-bcc1-51b7-92c7-fa5cc4687e4f quest=a782ab2a-b3d3-4a2a-a1a0-000000000018
+[10:47:18] [Server thread/INFO] (betterquesting) [reward-runtime] native XP=0 -> 20 (delta=20), score=11, selected sticks delta=2, unselected diamonds delta=0, denied quest claimed=false
+```
+
+TCP 依次收到 `REJECTED`、`CHOICE_REQUIRED`、查询态 `CHOICE_REQUIRED`、`CLAIMED`、`ALREADY_CLAIMED`。图形任务书的选项坐标和发包由 JVM 栅格测试覆盖。
+
+异源审核待补。Claude 烟测返回 `403 Insufficient account balance`。Antigravity 的 Gemini 帐号服务已禁用，已配置代理的两个 Gemini 型号均返回 404，代理模型清单没有 Claude 或 Gemini 项。烟测未发送改动。

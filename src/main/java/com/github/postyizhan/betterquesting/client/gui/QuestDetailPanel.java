@@ -3,8 +3,11 @@ package com.github.postyizhan.betterquesting.client.gui;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import java.text.BreakIterator;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
@@ -25,6 +28,7 @@ final class QuestDetailPanel {
     private final CanvasRect bodyBounds;
     private final CanvasRect buttonBounds;
     private final List<Row> rows = new ArrayList<>();
+    private final Map<Integer, Integer> selections = new HashMap<>();
     private final Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance;
 
     private UUID selected;
@@ -35,6 +39,8 @@ final class QuestDetailPanel {
     private int scroll;
     private BqButton button;
     private BqControls controls;
+    private ChoiceOption pressedChoice;
+    private int requiredChoices;
 
     QuestDetailPanel(CanvasRect bounds, BQTheme theme, QuestLineSource source, CanvasDrawTarget target,
                      UnaryOperator<String> translate, QuestClaimSession claims,
@@ -62,6 +68,8 @@ final class QuestDetailPanel {
         detailFailed = false;
         slots = null;
         rows.clear();
+        selections.clear();
+        requiredChoices = 0;
         contentHeight = 0;
         scroll = 0;
         resetPointer();
@@ -79,24 +87,35 @@ final class QuestDetailPanel {
             renderer.draw(CanvasModel.builder()
                 .addRectangle(titleBounds, theme.titleBackground())
                 .addText(titleBounds.x(), titleBounds.y(), title, theme.titleText()).build(), titleBounds);
-            drawBody(mouseX, mouseY, state.claimed());
+            drawBody(mouseX, mouseY, state);
         }
         renderer.draw(button.canvas(theme, translate.apply(button.labelKey())), buttonBounds);
     }
 
     boolean press(int x, int y) {
-        updateButton(claimState());
-        return controls.press(x, y);
+        var state = claimState();
+        updateButton(state);
+        pressedChoice = choosing(state) ? choiceAt(x, y) : null;
+        return pressedChoice != null || controls.press(x, y);
     }
 
     boolean release(int x, int y) {
         QuestClaimSession.State state = claimState();
+        if (pressedChoice != null) {
+            if (choosing(state) && pressedChoice.equals(choiceAt(x, y))) {
+                selections.put(pressedChoice.slot(), pressedChoice.index());
+            }
+            pressedChoice = null;
+            return true;
+        }
         updateButton(state);
         if (controls.release(x, y).isEmpty()) {
             return false;
         }
         if (state.canCheck()) {
             claims.refresh(selected);
+        } else if (choosing(state)) {
+            claims.choose(selected, selections);
         } else {
             claims.claim(selected);
         }
@@ -110,6 +129,7 @@ final class QuestDetailPanel {
     }
 
     void resetPointer() {
+        pressedChoice = null;
         if (controls != null) {
             controls.resetPointer();
         }
@@ -132,10 +152,13 @@ final class QuestDetailPanel {
         String label = switch (state) {
             case UNKNOWN -> detail != null ? "no_rewards" : "claim";
             case READY -> "claim";
+            case CHOICE_REQUIRED -> requiredChoices > 0 && selections.size() == requiredChoices
+                ? "confirm_choices" : "choice_required";
             default -> state.name().toLowerCase(Locale.ROOT);
         };
         String key = LANG + label;
-        boolean enabled = state.canClaim() || state.canCheck();
+        boolean enabled = choosing(state) ? requiredChoices > 0 && selections.size() == requiredChoices
+            : state.canClaim() || state.canCheck();
         if (button == null || !button.labelKey().equals(key) || button.enabled() != enabled) {
             int color = state.claimed() ? theme.accentColor()
                 : selected == null ? theme.borderColor() : theme.disabledColor();
@@ -179,7 +202,8 @@ final class QuestDetailPanel {
             addText(translate.apply(LANG + "rewards"));
             for (QuestDetail.Reward reward : detail.rewards()) {
                 addText(translate.apply(reward.name()));
-                addSlots(reward.items());
+                if (reward.choiceSlot() >= 0) requiredChoices++;
+                addSlots(reward);
             }
         }
     }
@@ -201,7 +225,7 @@ final class QuestDetailPanel {
                         end = boundary;
                     }
                 }
-                addRow(LINE_HEIGHT, paragraph.substring(start, end).stripTrailing(), List.of());
+                addRow(LINE_HEIGHT, paragraph.substring(start, end).stripTrailing(), List.of(), -1);
                 start = end;
                 while (start < paragraph.length() && Character.isWhitespace(paragraph.codePointAt(start))) {
                     start += Character.charCount(paragraph.codePointAt(start));
@@ -225,7 +249,8 @@ final class QuestDetailPanel {
         return end;
     }
 
-    private void addSlots(List<ItemSlotView.Stack> items) {
+    private void addSlots(QuestDetail.Reward reward) {
+        var items = reward.items();
         int step = theme.slotSize() + theme.slotGap();
         int columns = (bodyBounds.width() + theme.slotGap()) / step;
         if (columns == 0) {
@@ -234,18 +259,46 @@ final class QuestDetailPanel {
         for (int start = 0; start < items.size(); start += columns) {
             List<ItemSlotView.Entry> row = new ArrayList<>();
             for (int index = start; index < Math.min(start + columns, items.size()); index++) {
-                row.add(new ItemSlotView.Entry(Integer.toString(index), items.get(index), false));
+                int slot = reward.choiceSlot();
+                String id = slot < 0 ? Integer.toString(index) : choiceId(slot, reward.optionIndices().get(index));
+                row.add(new ItemSlotView.Entry(id, items.get(index), slot >= 0));
             }
-            addRow(step, "", row);
+            addRow(step, "", row, reward.choiceSlot());
         }
     }
 
-    private void addRow(int height, String text, List<ItemSlotView.Entry> items) {
-        rows.add(new Row(contentHeight, height, text, items));
+    private void addRow(int height, String text, List<ItemSlotView.Entry> items, int choiceSlot) {
+        rows.add(new Row(contentHeight, height, text, items, choiceSlot));
         contentHeight += height;
     }
 
-    private void drawBody(int mouseX, int mouseY, boolean claimed) {
+    private boolean choosing(QuestClaimSession.State state) {
+        return state == QuestClaimSession.State.CHOICE_REQUIRED || (!selections.isEmpty()
+            && (state == QuestClaimSession.State.REJECTED || state == QuestClaimSession.State.SEND_FAILED));
+    }
+
+    private ChoiceOption choiceAt(int x, int y) {
+        if (!bodyBounds.contains(x, y)) return null;
+        int rowY = y - bodyBounds.y() + scroll;
+        for (Row row : rows) {
+            if (row.choiceSlot() < 0 || rowY < row.start() || rowY >= row.start() + row.height()) continue;
+            for (ItemSlotView slot : slotsIn(row, bodyBounds.y() + row.start() - scroll, true)) {
+                if (slot.bounds().contains(x, y)) {
+                    return new ChoiceOption(row.choiceSlot(), Integer.parseInt(slot.id().substring(slot.id().indexOf(':') + 1)));
+                }
+            }
+        }
+        return null;
+    }
+
+    private List<ItemSlotView> slotsIn(Row row, int y, boolean allowChoice) {
+        CanvasRect area = new CanvasRect(bodyBounds.x(), y, bodyBounds.width(), theme.slotSize());
+        var grid = ItemSlotView.grid(area, theme, row.items());
+        return row.choiceSlot() < 0 || allowChoice ? grid : grid.stream()
+            .map(slot -> new ItemSlotView(slot.id(), slot.bounds(), slot.stack(), false)).toList();
+    }
+
+    private void drawBody(int mouseX, int mouseY, QuestClaimSession.State state) {
         if (rows.isEmpty()) {
             return;
         }
@@ -268,15 +321,22 @@ final class QuestDetailPanel {
                     target.drawText(bodyBounds.x(), y, row.text(), theme.titleText());
                 }
                 if (!row.items().isEmpty() && y <= CanvasRect.MAX_COORDINATE - theme.slotSize()) {
-                    CanvasRect area = new CanvasRect(bodyBounds.x(), y, bodyBounds.width(), theme.slotSize());
-                    visibleSlots.addAll(ItemSlotView.grid(area, theme, row.items()));
+                    visibleSlots.addAll(slotsIn(row, y, choosing(state)));
                 }
             }
-            slots.draw(visibleSlots, null, mouseX, mouseY, claimed);
+            Set<String> selectedIds = selections.entrySet().stream()
+                .map(entry -> choiceId(entry.getKey(), entry.getValue())).collect(java.util.stream.Collectors.toSet());
+            slots.draw(visibleSlots, null, mouseX, mouseY, state.claimed(), slot -> selectedIds.contains(slot.id()));
         } finally {
             target.endClip();
         }
     }
 
-    private record Row(int start, int height, String text, List<ItemSlotView.Entry> items) {}
+    private static String choiceId(int slot, int index) {
+        return slot + ":" + index;
+    }
+
+    private record ChoiceOption(int slot, int index) {}
+
+    private record Row(int start, int height, String text, List<ItemSlotView.Entry> items, int choiceSlot) {}
 }

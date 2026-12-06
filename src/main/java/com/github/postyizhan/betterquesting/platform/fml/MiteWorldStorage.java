@@ -223,6 +223,11 @@ public final class MiteWorldStorage implements WorldStorage {
     }
 
     @Override
+    public void writeRequiringAtomicMove(String relativePath, OutputWriter writer) throws IOException {
+        storage().writeRequiringAtomicMove(relativePath, writer);
+    }
+
+    @Override
     public void writeAtomically(String relativePath, OutputWriter writer, ReadbackValidator validator)
         throws IOException {
         storage().writeAtomically(relativePath, writer, validator);

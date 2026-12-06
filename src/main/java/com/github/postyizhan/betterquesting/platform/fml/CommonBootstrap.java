@@ -82,6 +82,7 @@ public final class CommonBootstrap {
         QuestEditServerWiring.registerReader();
         StationEditServerWiring.registerReader();
         RewardClaimServerWiring.registerReader();
+        Handlers.Command.register(event -> event.register(new RewardClaimForCommand()));
         StandardChannelServerWiring.registerReaders();
         LootSyncServerWiring.registerReader();
         StandardTaskFactories.register();

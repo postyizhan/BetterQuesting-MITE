@@ -3,11 +3,15 @@ package com.github.postyizhan.betterquesting.platform.fml;
 import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import java.util.UUID;
-import net.minecraft.ICommandSender;
+import java.util.function.IntConsumer;
+import java.util.function.LongPredicate;
+import net.minecraft.EntityPlayer;
 import net.minecraft.Item;
 import net.minecraft.ItemStack;
 import net.minecraft.NBTTagCompound;
+import net.minecraft.Score;
 import net.minecraft.ScoreObjectiveCriteria;
+import net.minecraft.Scoreboard;
 import net.minecraft.ServerPlayer;
 import net.minecraft.TileEntityCommandBlock;
 
@@ -16,11 +20,13 @@ final class MiteRewardClaimTarget implements RewardClaimTarget {
     private final ServerPlayer player;
     private final UUID playerId;
     private final QuestDatabase quests;
+    private final MiteRewardCommands commands;
 
     MiteRewardClaimTarget(ServerPlayer player, UUID playerId, QuestDatabase quests) {
         this.player = player;
         this.playerId = playerId;
         this.quests = quests;
+        this.commands = new MiteRewardCommands(System.getProperty(MiteRewardCommands.ALLOWLIST_PROPERTY, ""));
     }
 
     @Override
@@ -44,40 +50,64 @@ final class MiteRewardClaimTarget implements RewardClaimTarget {
         player.inventory.addItemStackToInventoryOrDropIt(stack);
         return true;
     }
-
-
     @Override
     public boolean grantXp(long xp) {
-        if (xp < 0 || xp > Integer.MAX_VALUE || player.experience + xp > Integer.MAX_VALUE) return false;
-        if (xp > 0) player.addExperience((int) xp);
+        return grantXp(xp, player.experience, player.getScore(), player::addExperience);
+    }
+
+    static boolean grantXp(long xp, int experience, int score, IntConsumer grant) {
+        // MITE uses MAX_VALUE as the upper sentinel in its level search and also adds XP to score.
+        if (xp < 0 || xp >= Integer.MAX_VALUE || experience + xp >= Integer.MAX_VALUE
+            || score + xp > Integer.MAX_VALUE) return false;
+        if (xp > 0) grant.accept((int) xp);
         return true;
     }
 
     @Override
+    public boolean grantXpLevels(int levels, long portableXp) {
+        return grantXpLevels(levels, this::grantXp);
+    }
+
+    static boolean grantXpLevels(int levels, LongPredicate grant) {
+        return levels >= 0 && levels <= EntityPlayer.getHighestPossibleLevel()
+            && grant.test(EntityPlayer.getExperienceRequired(levels));
+    }
+
+    @Override
+    public boolean canRunCommand(String command, UUID questId) {
+        return commands.allows(command, playerName(), playerId, questId);
+    }
+
+    @Override
     public boolean runCommand(String command, boolean asPlayer) {
-        ICommandSender sender = player;
-        if (!asPlayer) {
-            TileEntityCommandBlock block = new TileEntityCommandBlock();
-            var location = player.getPlayerCoordinates();
-            block.setWorldObj(player.worldObj);
-            block.xCoord = location.posX;
-            block.yCoord = location.posY;
-            block.zCoord = location.posZ;
-            block.setCommandSenderName("BetterQuesting");
-            sender = block;
-        }
-        return player.mcServer.getCommandManager().executeCommand(sender, command, false) > 0;
+        return commands.run(command, playerName(), playerId, this::executeCommand);
+    }
+
+    private int executeCommand(String command) {
+        var sender = new TileEntityCommandBlock();
+        var location = player.getPlayerCoordinates();
+        sender.setWorldObj(player.worldObj);
+        sender.xCoord = location.posX;
+        sender.yCoord = location.posY;
+        sender.zCoord = location.posZ;
+        sender.setCommandSenderName("BetterQuesting");
+        return player.mcServer.getCommandManager().executeCommand(sender, command, false);
     }
 
     @Override
     public boolean setScore(String name, int value, boolean relative) {
-        if (name.isEmpty() || name.length() > 16) return false;
-        var scoreboard = player.getWorldScoreboard();
+        return setScore(player.getWorldScoreboard(), playerName(), name, value, relative);
+    }
+
+    static boolean setScore(Scoreboard scoreboard, String playerName, String name, int value, boolean relative) {
+        if (name == null || name.isBlank() || name.length() > 16 || playerName.length() > 16) return false;
         var objective = scoreboard.getObjective(name);
+        if (objective != null && objective.getCriteria().isReadOnly()) return false;
+        var existing = objective == null ? null : (Score) scoreboard.func_96510_d(playerName).get(objective);
+        long points = relative && existing != null ? (long) existing.getScorePoints() + value : value;
+        if (points < Integer.MIN_VALUE || points > Integer.MAX_VALUE) return false;
         if (objective == null) objective = scoreboard.func_96535_a(name, ScoreObjectiveCriteria.field_96641_b);
-        if (objective.getCriteria().isReadOnly()) return false;
-        var score = scoreboard.func_96529_a(playerName(), objective);
-        score.func_96647_c(relative ? score.getScorePoints() + value : value);
+        scoreboard.func_96529_a(playerName, objective).func_96647_c((int) points);
         return true;
     }
 

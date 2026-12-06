@@ -68,6 +68,11 @@ public interface WorldStorage {
      */
     void writeAtomically(String relativePath, OutputWriter writer) throws IOException;
 
+    /** Synchronizes the file and requires an atomic replacement. A failed replacement preserves the prior file. */
+    default void writeRequiringAtomicMove(String relativePath, OutputWriter writer) throws IOException {
+        throw new IOException("World storage does not support a required atomic replacement");
+    }
+
     /**
      * Replaces a file only if {@code validator} accepts the finished temporary file, reproducing the
      * parse-before-move check in upstream {@code JsonHelper.WriteToFile2}. When the validator

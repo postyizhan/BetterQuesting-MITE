@@ -137,6 +137,28 @@ class AtomicFileStorageTest {
     }
 
     @Test
+    void requiredAtomicMoveFailurePreservesThePreviousRecord() throws IOException {
+        var moves = new AtomicFileStorage.MoveStrategy() {
+            @Override
+            public void moveAtomically(Path source, Path target) throws IOException {
+                throw new AtomicMoveNotSupportedException(source.toString(), target.toString(), "injected");
+            }
+
+            @Override
+            public void moveNonAtomically(Path source, Path target) {
+                throw new AssertionError("a claim checkpoint must not use a non-atomic move");
+            }
+        };
+        var storage = new AtomicFileStorage(Clock.fixed(FIXED_TIME, ZoneOffset.UTC), moves);
+        Path target = Files.writeString(temporaryDirectory.resolve("quest.claim"), "previous");
+
+        assertThrows(AtomicMoveNotSupportedException.class,
+            () -> storage.writeRequiringAtomicMove(target, output -> output.write(2)));
+        assertEquals("previous", Files.readString(target));
+        assertFalse(Files.exists(temporaryDirectory.resolve("quest.claim.tmp")));
+    }
+
+    @Test
     void replacesStaleFixedTemporaryFile() throws IOException {
         Path target = temporaryDirectory.resolve("QuestDatabase.json");
         Files.writeString(temporaryDirectory.resolve("QuestDatabase.json.tmp"), "stale");

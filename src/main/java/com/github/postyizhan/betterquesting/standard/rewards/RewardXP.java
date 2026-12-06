@@ -91,10 +91,8 @@ public class RewardXP implements IReward {
     }
 
     /**
-     * Grants the experience through {@link RewardClaimTarget#grantXp}: {@link XpCurve#levelXp}
-     * of {@link #amount} when {@link #levels} is set, otherwise {@link #amount} raw points,
-     * mirroring upstream {@code claimReward0} (RewardXP.java:43-45). A negative raw amount is
-     * clamped to {@code 0} rather than taking experience away; upstream does not clamp.
+     * Grants raw points or the point value of levels from zero (upstream RewardXP.java:43-45).
+     * The platform may use its own curve. Negative amounts are clamped to zero.
      *
      * <p>A {@code null} {@code playerId} or {@code target} returns {@code false} without calling
      * the target. {@link #ignoreDisabled} is not consulted here; the global "rewards disabled"
@@ -107,7 +105,8 @@ public class RewardXP implements IReward {
         if (playerId == null || target == null) {
             return false;
         }
-        return target.grantXp(levels ? XpCurve.levelXp(amount) : Math.max(0, amount));
+        int positive = Math.max(0, amount);
+        return levels ? target.grantXpLevels(positive, XpCurve.levelXp(positive)) : target.grantXp(positive);
     }
 
     private static boolean readBooleanOrFalse(NBTTagCompound nbt, String key) {

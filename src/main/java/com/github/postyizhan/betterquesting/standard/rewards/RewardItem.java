@@ -131,12 +131,22 @@ public class RewardItem implements IReward {
             return false;
         }
         boolean allGiven = true;
-        for (ItemTypeSpec spec : items) {
-            if (!target.giveItem(spec.itemId, spec.meta, spec.amount, RewardTagSubstitution.substitute(spec.tags, playerId, target))) {
+        for (int index = 0; index < items.size(); index++) {
+            if (!claimItem(playerId, target, index)) {
                 allGiven = false;
             }
         }
         return allGiven;
+    }
+
+    /** Issues one stack so the server can persist payout progress between stacks. */
+    public boolean claimItem(UUID playerId, RewardClaimTarget target, int index) {
+        return giveStack(playerId, target, items.get(index));
+    }
+
+    static boolean giveStack(UUID playerId, RewardClaimTarget target, ItemTypeSpec spec) {
+        return target.giveItem(spec.itemId, spec.meta, spec.amount,
+            RewardTagSubstitution.substitute(spec.tags, playerId, target));
     }
 
     private static boolean readBooleanOrFalse(NBTTagCompound nbt, String key) {

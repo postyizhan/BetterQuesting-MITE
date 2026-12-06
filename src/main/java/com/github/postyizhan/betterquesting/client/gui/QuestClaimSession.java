@@ -19,18 +19,23 @@ public final class QuestClaimSession {
 
     public enum State {
         UNKNOWN, CHECKING, CHECK_FAILED, CHECK_TIMEOUT, INCOMPLETE, READY, PENDING,
-        CLAIMED, ALREADY_CLAIMED, NOT_CLAIMABLE, PARTIAL_FAILURE, REJECTED, SEND_FAILED, TIMEOUT, DISCONNECTED;
+        CLAIMED, ALREADY_CLAIMED, NOT_CLAIMABLE, PARTIAL_FAILURE, REJECTED, SEND_FAILED, TIMEOUT,
+        DISCONNECTED, CHOICE_REQUIRED, INTERRUPTED;
 
         public boolean claimed() {
             return this == CLAIMED || this == ALREADY_CLAIMED;
         }
 
         public boolean canClaim() {
-            return this == READY || this == SEND_FAILED || this == REJECTED;
+            return this == READY || this == SEND_FAILED || this == REJECTED || this == PARTIAL_FAILURE;
         }
 
         public boolean canCheck() {
             return this == CHECK_FAILED || this == CHECK_TIMEOUT || this == TIMEOUT || this == NOT_CLAIMABLE;
+        }
+
+        private boolean settled() {
+            return claimed() || this == INTERRUPTED;
         }
     }
 
@@ -69,7 +74,7 @@ public final class QuestClaimSession {
     public void refresh(UUID quest) {
         State state = state(quest);
         if (state == State.DISCONNECTED || state == State.CHECKING || state == State.PENDING
-            || state.claimed() || state == State.PARTIAL_FAILURE) {
+            || state.settled()) {
             return;
         }
         Entry previous = entries.get(quest);
@@ -86,7 +91,19 @@ public final class QuestClaimSession {
         if (!state(quest).canClaim()) {
             return false;
         }
-        var request = new RewardClaimRequest(quest, RewardClaimRequest.NO_CHOICE);
+        return send(new RewardClaimRequest(quest, RewardClaimRequest.NO_CHOICE));
+    }
+
+    public boolean choose(UUID quest, Map<Integer, Integer> selections) {
+        State state = state(quest);
+        if (selections.isEmpty() || (state != State.CHOICE_REQUIRED && state != State.REJECTED && state != State.SEND_FAILED)) {
+            return false;
+        }
+        return send(new RewardClaimRequest(quest, selections));
+    }
+
+    private boolean send(RewardClaimRequest request) {
+        UUID quest = request.questId();
         Entry pending = new Entry(State.PENDING, nanoClock.getAsLong(), null, true);
         entries.put(quest, pending);
         if (!trySend(() -> sendClaim.test(request))) {
@@ -103,11 +120,12 @@ public final class QuestClaimSession {
             return;
         }
         State state = switch (result.state()) {
-            case UNAVAILABLE -> entry.state().claimed() || entry.state() == State.PARTIAL_FAILURE
-                ? entry.state() : State.CHECK_FAILED;
+            case UNAVAILABLE -> entry.state().settled() ? entry.state() : State.CHECK_FAILED;
             case INCOMPLETE -> State.INCOMPLETE;
             case UNCLAIMED -> State.READY;
             case CLAIMED -> State.CLAIMED;
+            case CHOICE_REQUIRED -> State.CHOICE_REQUIRED;
+            case INTERRUPTED -> State.INTERRUPTED;
         };
         entries.put(quest, new Entry(state, 0, null, state == State.CHECK_FAILED && entry.awaitingClaim()));
     }
@@ -124,9 +142,11 @@ public final class QuestClaimSession {
             case NOT_CLAIMABLE -> State.NOT_CLAIMABLE;
             case PARTIAL_FAILURE -> State.PARTIAL_FAILURE;
             case REJECTED -> State.REJECTED;
+            case CHOICE_REQUIRED -> State.CHOICE_REQUIRED;
+            case INTERRUPTED -> State.INTERRUPTED;
         };
         // A refresh sent after a timeout can still deliver a newer authoritative state.
-        if (entry.check() != null && !state.claimed() && state != State.PARTIAL_FAILURE) {
+        if (entry.check() != null && !state.settled()) {
             state = entry.state();
         }
         entries.put(quest, new Entry(state, entry.started(), entry.check(), false));

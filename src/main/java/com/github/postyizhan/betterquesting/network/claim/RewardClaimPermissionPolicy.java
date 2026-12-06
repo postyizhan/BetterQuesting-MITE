@@ -6,7 +6,11 @@ import java.util.UUID;
 final class RewardClaimPermissionPolicy {
     private RewardClaimPermissionPolicy() {}
 
-    static boolean allows(UUID senderId, UUID targetId) {
+    static boolean allowsSelf(UUID senderId, UUID targetId) {
         return senderId != null && senderId.equals(targetId);
+    }
+
+    static boolean allowsProxy(UUID senderId, UUID targetId, boolean administrator, boolean enabled) {
+        return enabled && administrator && senderId != null && targetId != null;
     }
 }

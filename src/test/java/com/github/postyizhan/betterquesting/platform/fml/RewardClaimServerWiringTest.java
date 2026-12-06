@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.platform.fml;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.postyizhan.betterquesting.api.placeholders.rewards.RewardPlaceholder;
@@ -10,17 +11,24 @@ import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
 import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.core.storage.DirectoryWorldStorage;
 import com.github.postyizhan.betterquesting.network.claim.ClaimAttemptLimiter;
+import com.github.postyizhan.betterquesting.network.claim.QuestDatabaseClaimLookup;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimCheck.State;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimCodec;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimRequest;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimResult;
+import com.github.postyizhan.betterquesting.network.claim.RewardClaimService;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimStatus;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimTransportPackets;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardChoice;
+import com.github.postyizhan.betterquesting.standard.rewards.RewardCommand;
+import com.github.postyizhan.betterquesting.standard.rewards.RewardItem;
+import com.github.postyizhan.betterquesting.standard.rewards.RewardScoreboard;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardXP;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
+import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
+import com.github.postyizhan.betterquesting.storage.QuestClaimPersistence.Phase;
 import com.github.postyizhan.betterquesting.storage.QuestProgressPersistence;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
@@ -30,11 +38,15 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import moddedmite.rustedironcore.network.PacketByteBuf;
 import moddedmite.rustedironcore.network.PacketReader;
 import moddedmite.rustedironcore.network.PacketSupplier;
 import net.minecraft.NBTTagCompound;
+import net.minecraft.Score;
+import net.minecraft.ScoreObjectiveCriteria;
+import net.minecraft.Scoreboard;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -68,7 +80,7 @@ class RewardClaimServerWiringTest {
         Target target = new Target(OWNER) {
             @Override
             public boolean grantXp(long xp) {
-                assertTrue(exists(world, OWNER, QUEST), "the replay marker must exist before payout");
+                assertEquals(Phase.ISSUING, readPhase(world), "the active step must be persisted before payout");
                 return super.grantXp(xp);
             }
         };
@@ -140,8 +152,271 @@ class RewardClaimServerWiringTest {
         };
 
         assertEquals(RewardClaimStatus.PARTIAL_FAILURE, send(world, REQUEST, OWNER, target, 1));
-        assertEquals(RewardClaimStatus.ALREADY_CLAIMED, send(world, REQUEST, OWNER, target, 1));
+        assertEquals(RewardClaimStatus.REJECTED, send(world, REQUEST, OWNER, target, 1));
         assertEquals(List.of(7L), target.grants);
+        assertFalse(world.quest.hasClaimed(OWNER));
+
+        var restarted = world(new DirectoryWorldStorage(directory));
+        restarted.quest.getRewards().add(1, xpReward(9));
+        var resumed = new Target(OWNER);
+        assertEquals(RewardClaimStatus.CLAIMED, send(restarted, REQUEST, OWNER, resumed, 1));
+        assertEquals(List.of(9L), resumed.grants);
+        assertEquals(RewardClaimStatus.ALREADY_CLAIMED, send(restarted, REQUEST, OWNER, resumed, 1));
+        assertEquals(List.of(9L), resumed.grants);
+    }
+
+    @Test
+    void interruptedEffectIsNotRepeatedWhenLaterStepsResume() throws IOException {
+        var world = world(new DirectoryWorldStorage(directory));
+        world.quest.getRewards().add(1, xpReward(9));
+        world.quest.getRewards().add(2, xpReward(11));
+        world.quest.setComplete(OWNER, 1);
+        Target target = new Target(OWNER) {
+            @Override
+            public boolean grantXp(long xp) {
+                super.grantXp(xp);
+                if (xp == 9) throw new IllegalStateException("simulated interruption after mutation");
+                return true;
+            }
+        };
+        assertEquals(RewardClaimStatus.PARTIAL_FAILURE, send(world, REQUEST, OWNER, target, 1));
+        assertEquals(Phase.ISSUING, readPhase(world));
+        assertEquals(List.of(7L, 9L), target.grants);
+
+        var restarted = world(new DirectoryWorldStorage(directory));
+        restarted.quest.getRewards().add(1, xpReward(9));
+        restarted.quest.getRewards().add(2, xpReward(11));
+        var resumed = new Target(OWNER);
+        assertEquals(RewardClaimStatus.INTERRUPTED, send(restarted, REQUEST, OWNER, resumed, 1));
+        assertEquals(RewardClaimStatus.INTERRUPTED, send(restarted, REQUEST, OWNER, resumed, 21));
+        assertEquals(List.of(11L), resumed.grants);
+        assertEquals(State.INTERRUPTED, RewardClaimServerWiring.check(restarted.quests, restarted.progress,
+            new ClaimAttemptLimiter(20, 5, 8), OWNER, QUEST, 21));
+    }
+
+    @Test
+    void reentrantClaimCannotSkipAnEffectStillRunning() throws IOException {
+        var world = world(new DirectoryWorldStorage(directory));
+        world.quest.getRewards().add(1, xpReward(9));
+        world.quest.setComplete(OWNER, 1);
+        var reentrant = new Target(OWNER);
+        Target target = new Target(OWNER) {
+            @Override
+            public boolean grantXp(long xp) {
+                var otherService = new RewardClaimService(new ClaimAttemptLimiter(20, 20, 8),
+                    new QuestDatabaseClaimLookup(world.quests), reentrant, () -> 1, world.progress.claimPersistence());
+                assertEquals(RewardClaimStatus.REJECTED,
+                    otherService.handle(OWNER, REQUEST).flatMap(RewardClaimCodec::decodeResult).orElseThrow().status());
+                return super.grantXp(xp);
+            }
+        };
+        assertEquals(RewardClaimStatus.CLAIMED, send(world, REQUEST, OWNER, target, 1));
+        assertEquals(List.of(7L, 9L), target.grants);
+        assertEquals(List.of(), reentrant.grants);
+    }
+
+    @Test
+    void resumedPayoutRefusesToApplyACursorToEditedRewards() throws IOException {
+        var world = world(new DirectoryWorldStorage(directory));
+        world.quest.getRewards().add(1, xpReward(9));
+        world.quest.setComplete(OWNER, 1);
+        Target target = new Target(OWNER) {
+            @Override
+            public boolean grantXp(long xp) {
+                return xp != 9 && super.grantXp(xp);
+            }
+        };
+        assertEquals(RewardClaimStatus.PARTIAL_FAILURE, send(world, REQUEST, OWNER, target, 1));
+        world.quest.getRewards().removeID(0);
+        world.quest.getRewards().add(0, xpReward(20));
+        assertEquals(RewardClaimStatus.NOT_CLAIMABLE, send(world, REQUEST, OWNER, target, 21));
+        assertEquals(List.of(7L), target.grants);
+    }
+
+    @Test
+    void itemRewardCheckpointsEachStack() throws IOException {
+        var world = world(new DirectoryWorldStorage(directory));
+        var reward = new RewardItem();
+        reward.items.add(item("minecraft:diamond", 2));
+        reward.items.add(item("minecraft:stick", 3));
+        world.quest.getRewards().add(1, reward);
+        world.quest.setComplete(OWNER, 1);
+        var target = new Target(OWNER);
+        target.rejectItems = true;
+        assertEquals(RewardClaimStatus.PARTIAL_FAILURE, send(world, REQUEST, OWNER, target, 1));
+        assertEquals(List.of("minecraft:diamond:2"), target.items);
+        target.rejectItems = false;
+        assertEquals(RewardClaimStatus.CLAIMED, send(world, REQUEST, OWNER, target, 21));
+        assertEquals(List.of(7L), target.grants);
+        assertEquals(List.of("minecraft:diamond:2", "minecraft:stick:3"), target.items);
+    }
+
+    @Test
+    void choiceRequiresPendingClaimAndValidIndicesThenPaysOnlySelectedItems() throws IOException {
+        var world = world(new DirectoryWorldStorage(directory));
+        var choice = choice();
+        choice.setSelection(OWNER, 0);
+        world.quest.getRewards().add(4, choice);
+        world.quest.getRewards().add(10, choice());
+        world.quest.setComplete(OWNER, 1);
+        var target = new Target(OWNER);
+        byte[] valid = choices(Map.of(4, 1, 10, 0));
+        assertEquals(RewardClaimStatus.REJECTED, send(world, valid, OWNER, target, 1));
+        assertFalse(exists(world, OWNER, QUEST));
+        assertEquals(RewardClaimStatus.CHOICE_REQUIRED, send(world, REQUEST, OWNER, target, 21));
+        assertEquals(RewardClaimStatus.CHOICE_REQUIRED, send(world, REQUEST, OWNER, target, 41));
+        assertEquals(List.of(), target.grants);
+        assertEquals(List.of(), target.items);
+        assertFalse(world.quest.hasClaimed(OWNER));
+
+        var restarted = world(new DirectoryWorldStorage(directory));
+        restarted.quest.getRewards().add(4, choice());
+        restarted.quest.getRewards().add(10, choice());
+        assertEquals(State.CHOICE_REQUIRED, RewardClaimServerWiring.check(restarted.quests, restarted.progress,
+            new ClaimAttemptLimiter(20, 5, 8), OWNER, QUEST, 1));
+        assertEquals(RewardClaimStatus.REJECTED, send(restarted, choices(Map.of(4, 1, 10, 2)), OWNER, target, 1));
+        assertEquals(RewardClaimStatus.REJECTED, send(restarted, choices(Map.of(4, 1, 9, 0)), OWNER, target, 21));
+        assertEquals(List.of(), target.grants);
+        assertEquals(RewardClaimStatus.CLAIMED, send(restarted, valid, OWNER, target, 41));
+        assertEquals(RewardClaimStatus.ALREADY_CLAIMED, send(restarted, valid, OWNER, target, 41));
+        assertEquals(RewardClaimStatus.ALREADY_CLAIMED,
+            send(restarted, choices(Map.of(4, 0, 10, 1)), OWNER, target, 61));
+        assertEquals(List.of(7L), target.grants);
+        assertEquals(List.of("minecraft:stick:3", "minecraft:diamond:2"), target.items);
+    }
+
+    @Test
+    void recordedChoiceCannotBeSwitchedAfterDeliveryRefuses() throws IOException {
+        var world = world(new DirectoryWorldStorage(directory));
+        world.quest.getRewards().add(4, choice());
+        world.quest.setComplete(OWNER, 1);
+        var target = new Target(OWNER);
+        target.rejectItems = true;
+        assertEquals(RewardClaimStatus.CHOICE_REQUIRED, send(world, REQUEST, OWNER, target, 1));
+        assertEquals(RewardClaimStatus.PARTIAL_FAILURE, send(world, request(QUEST, 1), OWNER, target, 21));
+        target.rejectItems = false;
+        assertEquals(RewardClaimStatus.REJECTED, send(world, request(QUEST, 0), OWNER, target, 41));
+        assertEquals(RewardClaimStatus.CLAIMED, send(world, REQUEST, OWNER, target, 61));
+        assertEquals(RewardClaimStatus.ALREADY_CLAIMED, send(world, request(QUEST, 1), OWNER, target, 61));
+        assertEquals(List.of(7L), target.grants);
+        assertEquals(List.of("minecraft:stick:3"), target.items);
+    }
+
+    @Test
+    void proxyRequiresOptInAndAdministratorAndSettlesOnlyBeneficiary() throws IOException {
+        var world = world(new DirectoryWorldStorage(directory));
+        world.quest.setComplete(OTHER_PLAYER, 1);
+        var target = new Target(OTHER_PLAYER);
+        var service = new RewardClaimService(world.limiter, new QuestDatabaseClaimLookup(world.quests), target,
+            () -> 1, world.progress.claimPersistence());
+        assertEquals(RewardClaimStatus.REJECTED, service.claimOnBehalfOf(OWNER, true, false, QUEST));
+        assertEquals(RewardClaimStatus.REJECTED, service.claimOnBehalfOf(OWNER, false, true, QUEST));
+        assertEquals(List.of(), target.grants);
+        assertEquals(RewardClaimStatus.CLAIMED, service.claimOnBehalfOf(OWNER, true, true, QUEST));
+        assertEquals(RewardClaimStatus.ALREADY_CLAIMED, service.claimOnBehalfOf(OWNER, true, true, QUEST));
+        assertEquals(List.of(7L), target.grants);
+        assertFalse(world.quest.hasClaimed(OWNER));
+        assertTrue(world.quest.hasClaimed(OTHER_PLAYER));
+    }
+
+    @Test
+    void nativeXpCapRefusalRollsBackAnUnissuedClaimAndCanRetry() throws IOException {
+        var world = world(new DirectoryWorldStorage(directory));
+        world.quest.setComplete(OWNER, 1);
+        var target = new NativeTarget("");
+        target.experience = Integer.MAX_VALUE - 7;
+        assertEquals(RewardClaimStatus.PARTIAL_FAILURE, send(world, REQUEST, OWNER, target, 1));
+        assertEquals(Integer.MAX_VALUE - 7, target.experience);
+        assertFalse(exists(world, OWNER, QUEST));
+        assertFalse(world.quest.hasClaimed(OWNER));
+
+        target.experience = -2; // Native MITE permits experience debt.
+        assertEquals(RewardClaimStatus.CLAIMED, send(world, REQUEST, OWNER, target, 21));
+        assertEquals(5, target.experience);
+    }
+
+    @Test
+    void negativeXpNeverDeductsAndNativeLevelsUseMitesCurve() throws IOException {
+        var world = world(new DirectoryWorldStorage(directory));
+        world.quest.getRewards().add(1, xpReward(-4));
+        var config = new NBTTagCompound();
+        config.setInteger("amount", 1);
+        config.setBoolean("isLevels", true);
+        var levels = new RewardXP();
+        levels.readFromNBT(config);
+        world.quest.getRewards().add(2, levels);
+        world.quest.setComplete(OWNER, 1);
+        var target = new NativeTarget("");
+        assertEquals(RewardClaimStatus.CLAIMED, send(world, REQUEST, OWNER, target, 1));
+        assertEquals(27, target.experience);
+        assertFalse(target.grantXpLevels(201, 0));
+        assertFalse(target.grantXp(-1));
+        assertEquals(27, target.experience);
+    }
+
+    @Test
+    void allowlistedCommandExpandsPlayerVariablesBeforeDispatch() throws IOException {
+        var world = world(new DirectoryWorldStorage(directory));
+        world.quest.getRewards().add(1, command("  /say  reward VAR_NAME VAR_UUID "));
+        world.quest.setComplete(OWNER, 1);
+        var target = new NativeTarget("/say reward");
+        assertEquals(RewardClaimStatus.CLAIMED, send(world, REQUEST, OWNER, target, 1));
+        assertEquals(List.of("say reward Owner " + OWNER), target.commands);
+        assertEquals(7, target.experience);
+    }
+
+    @Test
+    void nonAllowlistedCommandLeavesTheWholePayoutAndPlayerUntouched() throws IOException {
+        var world = world(new DirectoryWorldStorage(directory));
+        world.quest.getRewards().add(1, command("/say rewards"));
+        world.quest.setComplete(OWNER, 1);
+        var target = new NativeTarget("/say reward");
+        assertEquals(RewardClaimStatus.REJECTED, send(world, REQUEST, OWNER, target, 1));
+        assertEquals(List.of(), target.commands);
+        assertEquals(0, target.experience);
+        assertFalse(world.quest.hasClaimed(OWNER));
+        assertFalse(exists(world, OWNER, QUEST));
+    }
+
+    @Test
+    void emptyAllowlistAndDangerousOrChainedCommandsNeverDispatch() {
+        assertFalse(new NativeTarget("").runCommand("say hello", false));
+        var target = new NativeTarget("say,op,stop,execute");
+        for (String command : List.of("sayhi", "/say hello\nstop", "say hello; stop",
+            "say hello | stop", "/op Owner", "/stop", "/execute Owner ~ ~ ~ say hi", "minecraft:say hi")) {
+            assertFalse(target.runCommand(command, false), command);
+        }
+        assertEquals(List.of(), target.commands);
+    }
+
+    @Test
+    void scoreboardWritesNativeAbsoluteAndRelativeScoresForTheClaimant() throws IOException {
+        var world = world(new DirectoryWorldStorage(directory));
+        world.quest.getRewards().add(1, score("reputation", 11, false));
+        world.quest.getRewards().add(2, score("reputation", -3, true));
+        world.quest.setComplete(OWNER, 1);
+        var target = new NativeTarget("");
+        assertEquals(RewardClaimStatus.CLAIMED, send(world, REQUEST, OWNER, target, 1));
+        assertEquals(8, target.score("reputation"));
+        assertTrue(target.scoreboard.func_96510_d("Other").isEmpty());
+    }
+
+    @Test
+    void scoreboardRefusesReadOnlyObjectivesAndRelativeOverflowWithoutChangingScores() throws IOException {
+        var world = world(new DirectoryWorldStorage(directory));
+        world.quest.getRewards().add(1, score("health", 3, true));
+        world.quest.setComplete(OWNER, 1);
+        var target = new NativeTarget("");
+        target.scoreboard.func_96535_a("health", ScoreObjectiveCriteria.health);
+        assertEquals(RewardClaimStatus.PARTIAL_FAILURE, send(world, REQUEST, OWNER, target, 1));
+        assertTrue(target.scoreboard.func_96510_d("Owner").isEmpty());
+        assertFalse(world.quest.hasClaimed(OWNER));
+
+        assertTrue(target.setScore("bank", Integer.MAX_VALUE, false));
+        assertFalse(target.setScore("bank", 1, true));
+        assertEquals(Integer.MAX_VALUE, target.score("bank"));
+        assertFalse(target.setScore("seventeenlettersx", 3, false));
+        assertNull(target.scoreboard.getObjective("seventeenlettersx"));
     }
 
     @Test
@@ -276,11 +551,52 @@ class RewardClaimServerWiringTest {
         return reward;
     }
 
+    private static RewardCommand command(String line) {
+        var reward = new RewardCommand();
+        reward.command = line;
+        return reward;
+    }
+
+    private static RewardScoreboard score(String name, int value, boolean relative) {
+        var reward = new RewardScoreboard();
+        reward.score = name;
+        reward.value = value;
+        reward.relative = relative;
+        return reward;
+    }
+
     private static byte[] request(UUID quest, int choice) {
         return RewardClaimTransportPackets.request(new RewardClaimRequest(quest, choice)).toVanilla().data;
     }
 
-    private static RewardClaimStatus send(World world, byte[] request, UUID sender, Target target, long tick) {
+    private static byte[] choices(Map<Integer, Integer> selection) {
+        return RewardClaimTransportPackets.request(new RewardClaimRequest(QUEST, selection)).toVanilla().data;
+    }
+
+    private static RewardChoice choice() {
+        var choice = new RewardChoice();
+        choice.choices.add(item("minecraft:diamond", 2));
+        choice.choices.add(item("minecraft:stick", 3));
+        return choice;
+    }
+
+    private static ItemTypeSpec item(String id, int amount) {
+        var item = new ItemTypeSpec();
+        item.itemId = id;
+        item.amount = amount;
+        return item;
+    }
+
+    private static Phase readPhase(World world) {
+        try {
+            var claim = world.progress.claimPersistence().read(OWNER, QUEST);
+            return claim == null ? null : claim.phase();
+        } catch (IOException failure) {
+            throw new AssertionError(failure);
+        }
+    }
+
+    private static RewardClaimStatus send(World world, byte[] request, UUID sender, RewardClaimTarget target, long tick) {
         return RewardClaimServerWiring.handle(request, sender, target, world.quests, world.progress,
             world.limiter, tick).flatMap(RewardClaimCodec::decodeResult).orElseThrow().status();
     }
@@ -306,9 +622,52 @@ class RewardClaimServerWiringTest {
     private record World(QuestDatabase quests, QuestInstance quest, QuestProgressLifecycle progress,
                          ClaimAttemptLimiter limiter) {}
 
+    private static final class NativeTarget extends Target {
+        private final MiteRewardCommands policy;
+        private final List<String> commands = new ArrayList<>();
+        private final Scoreboard scoreboard = new Scoreboard();
+        private int experience;
+
+        NativeTarget(String allowlist) {
+            super(OWNER);
+            policy = new MiteRewardCommands(allowlist);
+        }
+
+        @Override
+        public boolean grantXp(long xp) {
+            return MiteRewardClaimTarget.grantXp(xp, experience, 0, points -> experience += points);
+        }
+
+        @Override
+        public boolean grantXpLevels(int levels, long portableXp) {
+            return MiteRewardClaimTarget.grantXpLevels(levels, this::grantXp);
+        }
+
+        @Override
+        public boolean canRunCommand(String command, UUID quest) {
+            return policy.allows(command, "Owner", OWNER, quest);
+        }
+
+        @Override
+        public boolean runCommand(String command, boolean asPlayer) {
+            return policy.run(command, "Owner", OWNER, line -> commands.add(line) ? 1 : 0);
+        }
+
+        @Override
+        public boolean setScore(String name, int value, boolean relative) {
+            return MiteRewardClaimTarget.setScore(scoreboard, "Owner", name, value, relative);
+        }
+
+        int score(String name) {
+            return ((Score) scoreboard.func_96510_d("Owner").get(scoreboard.getObjective(name))).getScorePoints();
+        }
+    }
+
     private static class Target implements RewardClaimTarget {
         private final UUID playerId;
         private final List<Long> grants = new ArrayList<>();
+        private final List<String> items = new ArrayList<>();
+        private boolean rejectItems;
 
         private Target(UUID playerId) {
             this.playerId = playerId;
@@ -322,6 +681,13 @@ class RewardClaimServerWiringTest {
         @Override
         public boolean grantXp(long xp) {
             grants.add(xp);
+            return true;
+        }
+
+        @Override
+        public boolean giveItem(String itemId, int meta, int amount, NBTTagCompound tags) {
+            if (rejectItems && itemId.equals("minecraft:stick")) return false;
+            items.add(itemId + ":" + amount);
             return true;
         }
     }

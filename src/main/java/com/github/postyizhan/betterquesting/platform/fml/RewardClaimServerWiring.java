@@ -6,9 +6,11 @@ import com.github.postyizhan.betterquesting.network.claim.ClaimAttemptLimiter;
 import com.github.postyizhan.betterquesting.network.claim.QuestDatabaseClaimLookup;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimCheck;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimCodec;
+import com.github.postyizhan.betterquesting.network.claim.RewardClaimDispatcher;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimService;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimStatus;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimTransportPackets;
+import com.github.postyizhan.betterquesting.platform.api.PlayerIdentity;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import java.io.IOException;
 import java.util.Optional;
@@ -21,7 +23,9 @@ import net.minecraft.server.MinecraftServer;
 
 /** Runs the RIC claim callback on the server tick thread for the sender's live connection. */
 final class RewardClaimServerWiring {
+    private static final String ADMIN_PROXY_PROPERTY = "bq.reward.allowAdminProxy";
     private static ClaimAttemptLimiter attempts = newLimiter();
+    private static ClaimAttemptLimiter proxyAttempts = newLimiter();
     private static ClaimAttemptLimiter checks = newCheckLimiter();
 
     private RewardClaimServerWiring() {}
@@ -34,6 +38,7 @@ final class RewardClaimServerWiring {
 
     static void resetAttempts() {
         attempts = newLimiter();
+        proxyAttempts = newLimiter();
         checks = newCheckLimiter();
     }
 
@@ -48,15 +53,7 @@ final class RewardClaimServerWiring {
     private static void receive(EntityPlayer sender, byte[] frame) {
         if (!(sender instanceof ServerPlayer player)) return;
         MinecraftServer server = player.mcServer;
-        NetServerHandler handler = player.playerNetServerHandler;
-        if (server == null || handler == null || handler.playerEntity != player
-            || handler.isConnectionClosed()
-            || LoginSyncServerWiring.currentConnectionToken(server, handler).isEmpty()) {
-            return;
-        }
-        var identities = ServerIdentityContext.current(server).orElse(null);
-        if (identities == null) return;
-        var identity = new MitePlayerIdentityAdapter(identities).resolve(player).identity().orElse(null);
+        var identity = liveIdentity(player);
         if (identity == null) return;
 
         QuestProgressLifecycle progress = CommonBootstrap.writableQuestProgress(server);
@@ -77,6 +74,43 @@ final class RewardClaimServerWiring {
             .ifPresent(result -> Network.sendToClient(player, RewardClaimTransportPackets.result(result)));
     }
 
+    private static PlayerIdentity liveIdentity(ServerPlayer player) {
+        if (player == null) return null;
+        MinecraftServer server = player.mcServer;
+        NetServerHandler handler = player.playerNetServerHandler;
+        if (server == null || handler == null || handler.playerEntity != player
+            || handler.isConnectionClosed()
+            || LoginSyncServerWiring.currentConnectionToken(server, handler).isEmpty()) {
+            return null;
+        }
+        var identities = ServerIdentityContext.current(server).orElse(null);
+        return identities == null ? null : new MitePlayerIdentityAdapter(identities).resolve(player).identity().orElse(null);
+    }
+
+    static RewardClaimStatus claimFor(ServerPlayer requester, String beneficiaryName, UUID questId) {
+        if (!Boolean.getBoolean(ADMIN_PROXY_PROPERTY)) return RewardClaimStatus.REJECTED;
+        var requesterIdentity = liveIdentity(requester);
+        if (requesterIdentity == null) return RewardClaimStatus.REJECTED;
+        MinecraftServer server = requester.mcServer;
+        if (!QuestEditServerWiring.isEditor(requester, CommonBootstrap.writableQuestDatabase(server),
+            requesterIdentity.id())) {
+            return RewardClaimStatus.REJECTED;
+        }
+        var beneficiary = server.getConfigurationManager().getPlayerForUsername(beneficiaryName);
+        var identity = liveIdentity(beneficiary);
+        var progress = CommonBootstrap.writableQuestProgress(server);
+        if (identity == null || progress == null || beneficiary.isGhost() || !beneficiary.isEntityAlive()) {
+            return RewardClaimStatus.REJECTED;
+        }
+        var target = new MiteRewardClaimTarget(beneficiary, identity.id(), QuestDatabase.INSTANCE);
+        var service = new RewardClaimService(proxyAttempts, new QuestDatabaseClaimLookup(QuestDatabase.INSTANCE),
+            target, () -> Integer.toUnsignedLong(server.getTickCounter()), progress.claimPersistence());
+        var status = service.claimOnBehalfOf(requesterIdentity.id(), true, true, questId);
+        BetterQuestingMod.LOGGER.info("BetterQuesting processed proxy claim requester={} player={} quest={} status={}",
+            requesterIdentity.id(), identity.id(), questId, status);
+        return status;
+    }
+
     static RewardClaimCheck.State check(QuestDatabase database, QuestProgressLifecycle progress,
                                         ClaimAttemptLimiter limiter, UUID player, UUID questId, long tick) {
         if (database == null || progress == null || !limiter.allow(player, questId, tick)) {
@@ -87,15 +121,12 @@ final class RewardClaimServerWiring {
             return RewardClaimCheck.State.UNAVAILABLE;
         }
         try {
-            if (quest.hasClaimed(player) || progress.claimPersistence().exists(player, questId)) {
-                return RewardClaimCheck.State.CLAIMED;
-            }
+            return RewardClaimDispatcher.check(progress.claimPersistence(), quest, player, questId);
         } catch (IOException failure) {
             BetterQuestingMod.LOGGER.warn("BetterQuesting could not read claim status player={} quest={}",
                 player, questId, failure);
             return RewardClaimCheck.State.UNAVAILABLE;
         }
-        return quest.isComplete(player) ? RewardClaimCheck.State.UNCLAIMED : RewardClaimCheck.State.INCOMPLETE;
     }
 
     static Optional<byte[]> handle(byte[] frame, UUID senderId, RewardClaimTarget target,
@@ -106,7 +137,8 @@ final class RewardClaimServerWiring {
             progress == null ? null : progress.claimPersistence());
         Optional<byte[]> response = service.handle(senderId, frame);
         response.flatMap(RewardClaimCodec::decodeResult).ifPresent(result -> {
-            if (result.status() == RewardClaimStatus.CLAIMED || result.status() == RewardClaimStatus.PARTIAL_FAILURE) {
+            if (result.status() == RewardClaimStatus.CLAIMED || result.status() == RewardClaimStatus.PARTIAL_FAILURE
+                || result.status() == RewardClaimStatus.INTERRUPTED) {
                 BetterQuestingMod.LOGGER.info("BetterQuesting processed claim player={} quest={} status={}",
                     senderId, result.questId(), result.status());
             }

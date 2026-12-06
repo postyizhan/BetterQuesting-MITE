@@ -12,12 +12,15 @@ import java.util.Optional;
  */
 public enum RewardClaimStatus {
     CLAIMED,
-    /** Progress or a durable reservation shows that payout has already been attempted. */
+    /** Progress or the payout log shows that the claim is settled. */
     ALREADY_CLAIMED,
     NOT_CLAIMABLE,
-    /** At least one reward failed. On the durable server path the reservation remains in force. */
+    /** Payout stopped. An admitted retry can continue from the persisted cursor. */
     PARTIAL_FAILURE,
-    REJECTED;
+    REJECTED,
+    CHOICE_REQUIRED,
+    /** An effect may have happened before an interruption. The payout will not issue it again. */
+    INTERRUPTED;
 
     public int wireCode() {
         return ordinal();

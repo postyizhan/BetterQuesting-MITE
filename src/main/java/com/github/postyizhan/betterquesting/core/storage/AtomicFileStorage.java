@@ -53,6 +53,15 @@ public final class AtomicFileStorage {
      * {@link ReadbackValidator#NONE}.
      */
     public void write(Path target, OutputWriter writer, ReadbackValidator validator) throws IOException {
+        write(target, writer, validator, false);
+    }
+
+    void writeRequiringAtomicMove(Path target, OutputWriter writer) throws IOException {
+        write(target, writer, ReadbackValidator.NONE, true);
+    }
+
+    private void write(Path target, OutputWriter writer, ReadbackValidator validator, boolean requireAtomicMove)
+        throws IOException {
         Objects.requireNonNull(target, "target");
         Objects.requireNonNull(writer, "writer");
         Objects.requireNonNull(validator, "validator");
@@ -71,7 +80,8 @@ public final class AtomicFileStorage {
         try {
             writeAndSync(temporary, writer);
             validateReadback(temporary, validator);
-            replace(temporary, absoluteTarget);
+            if (requireAtomicMove) moveStrategy.moveAtomically(temporary, absoluteTarget);
+            else replace(temporary, absoluteTarget);
             replaced = true;
         } catch (IOException | RuntimeException | Error exception) {
             failure = exception;

@@ -11,14 +11,14 @@ import net.minecraft.NBTTagCompound;
  * {@code EntityPlayer} parameter of upstream {@code IReward.canClaim} / {@code claimReward}
  * (IReward.java:26-28) so that the reward classes stay free of world, inventory and entity types.
  *
- * <p>Every method has a default implementation that means "cannot do this": {@code false} for the
+ * <p>The mutation methods have default implementations that mean "cannot do this": {@code false} for the
  * grant methods, {@code null} for the id query, {@code 0} for the clock and {@code ""} for the
  * name. A {@code RewardClaimTarget} that does not override a
  * capability therefore cannot fake a successful payout; the reward's {@link IReward#claim}
  * returns {@code false} in that case instead of pretending the reward was given.
  *
- * <p>Only the methods a reward actually needs should be overridden; the rest keep their
- * "cannot do" defaults.
+ * <p>Targets used by the durable server claim service return {@code false} only before an effect.
+ * An exception leaves the effect's outcome uncertain, so the server preserves its issuance marker.
  */
 public interface RewardClaimTarget {
 
@@ -42,6 +42,12 @@ public interface RewardClaimTarget {
      * @return {@code true} only when the experience was granted; {@code false} otherwise
      */
     default boolean grantXp(long xp) { return false; }
+
+    /** Grants the point value of this many levels using the target's curve when available. */
+    default boolean grantXpLevels(int levels, long portableXp) { return grantXp(portableXp); }
+
+    /** Checks server command policy before any of the remaining rewards are issued. */
+    default boolean canRunCommand(String command, UUID questId) { return true; }
 
     /**
      * Runs {@code command} as a server command on behalf of the claiming player.

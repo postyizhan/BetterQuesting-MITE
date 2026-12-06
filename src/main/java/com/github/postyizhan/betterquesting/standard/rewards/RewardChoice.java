@@ -183,12 +183,17 @@ public class RewardChoice implements IReward {
         if (playerId == null || target == null || !isSelectionClaimable(playerId)) {
             return false;
         }
-        int idx = getSelection(playerId);
-        if (idx < 0 || idx >= choices.size()) {
-            return false;
-        }
-        ItemTypeSpec spec = choices.get(idx);
-        return target.giveItem(spec.itemId, spec.meta, spec.amount,
-                RewardTagSubstitution.substitute(spec.tags, playerId, target));
+        return claimSelection(playerId, target, getSelection(playerId));
+    }
+
+    /** Validates a server-supplied option index before reserving the player's selection. */
+    public boolean hasClaimableOption(int index) {
+        return index >= 0 && index < choices.size() && choices.get(index) != null && choices.get(index).amount > 0;
+    }
+
+    /** Issues the already validated option from the player's durable claim. */
+    public boolean claimSelection(UUID playerId, RewardClaimTarget target, int index) {
+        if (index < 0 || index >= choices.size()) return false;
+        return RewardItem.giveStack(playerId, target, choices.get(index));
     }
 }

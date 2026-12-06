@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /** Paints a screen's slots, carried stack and hover tooltip in scaled GUI coordinates. */
 public final class ItemSlotRenderer {
@@ -33,12 +34,18 @@ public final class ItemSlotRenderer {
     }
 
     public void draw(List<ItemSlotView> slots, ItemSlotView pickupSource, int mouseX, int mouseY, boolean claimed) {
+        draw(slots, pickupSource, mouseX, mouseY, claimed, slot -> false);
+    }
+
+    void draw(List<ItemSlotView> slots, ItemSlotView pickupSource, int mouseX, int mouseY,
+              boolean claimed, Predicate<ItemSlotView> selected) {
         ItemSlotView.Stack hovered = null;
         int normalColor = claimed ? theme.accentColor() : theme.controlNormal();
         for (ItemSlotView slot : slots) {
             CanvasRect bounds = slot.bounds();
             boolean hit = bounds.contains(mouseX, mouseY) && viewport.contains(mouseX, mouseY);
-            fill(bounds, slot.interactive() && hit ? theme.controlHover() : normalColor);
+            int color = selected.test(slot) ? theme.accentColor() : normalColor;
+            fill(bounds, slot.interactive() && hit ? theme.controlHover() : color);
             if (slot.stack() != null) {
                 drawStack(bounds, slot.stack());
                 if (hit) {

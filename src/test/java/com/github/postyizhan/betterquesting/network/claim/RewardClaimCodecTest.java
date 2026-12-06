@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -109,7 +110,7 @@ class RewardClaimCodecTest {
         assertResultRejected(withByte(valid, VERSION_OFFSET, 2));
         assertResultRejected(withByte(valid, TYPE_OFFSET, 0));
         assertResultRejected(withByte(valid, DIRECTION_OFFSET, 0));
-        assertResultRejected(withByte(valid, STATUS_OFFSET, 5));
+        assertResultRejected(withByte(valid, STATUS_OFFSET, 7));
         assertResultRejected(withByte(valid, STATUS_OFFSET, (byte) 0xff));
     }
 
@@ -142,7 +143,7 @@ class RewardClaimCodecTest {
             assertEquals(result, RewardClaimCodec.decodeCheckResult(frame).orElseThrow());
             assertTrue(RewardClaimCodec.decodeResult(frame).isEmpty());
             assertTrue(RewardClaimCodec.decodeCheckResult(withByte(frame, DIRECTION_OFFSET, 0)).isEmpty());
-            assertTrue(RewardClaimCodec.decodeCheckResult(withByte(frame, 27, 4)).isEmpty());
+            assertTrue(RewardClaimCodec.decodeCheckResult(withByte(frame, 27, 6)).isEmpty());
             assertTrue(RewardClaimCodec.decodeCheckResult(extended(frame)).isEmpty());
             assertTrue(RewardClaimCodec.decodeCheckResult(truncated(frame)).isEmpty());
         }
@@ -155,10 +156,25 @@ class RewardClaimCodecTest {
         assertEquals(2, RewardClaimStatus.NOT_CLAIMABLE.wireCode());
         assertEquals(3, RewardClaimStatus.PARTIAL_FAILURE.wireCode());
         assertEquals(4, RewardClaimStatus.REJECTED.wireCode());
+        assertEquals(5, RewardClaimStatus.CHOICE_REQUIRED.wireCode());
+        assertEquals(6, RewardClaimStatus.INTERRUPTED.wireCode());
         assertEquals(Optional.of(RewardClaimStatus.CLAIMED), RewardClaimStatus.fromWireCode(0));
         assertEquals(Optional.of(RewardClaimStatus.REJECTED), RewardClaimStatus.fromWireCode(4));
         assertTrue(RewardClaimStatus.fromWireCode(-1).isEmpty());
-        assertTrue(RewardClaimStatus.fromWireCode(5).isEmpty());
+        assertTrue(RewardClaimStatus.fromWireCode(7).isEmpty());
+    }
+
+    @Test
+    void selectionFrameValidatesExactLengthDirectionAndUniqueSlotIds() {
+        var request = new RewardClaimRequest(QUEST_ID, Map.of(4, 1, 8, 0));
+        byte[] frame = RewardClaimCodec.encodeRequest(request);
+        assertEquals(request, RewardClaimCodec.decodeRequest(frame).orElseThrow());
+        assertRequestRejected(truncated(frame));
+        assertRequestRejected(extended(frame));
+        assertRequestRejected(withByte(frame, DIRECTION_OFFSET, 1));
+        assertRequestRejected(withByte(frame, 24, 0));
+        assertRequestRejected(withInt(frame, 33, 4));
+        assertRequestRejected(withInt(frame, 29, -1));
     }
 
     @Test

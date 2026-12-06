@@ -23,10 +23,8 @@ public final class RewardClaimTransportPackets {
 
     public static void registerServer(BiConsumer<EntityPlayer, byte[]> receive) {
         PacketReader.registerServerPacketReader(CHANNEL, buffer -> {
-            int max = Math.max(RewardClaimCodec.MAX_ENCODED_REQUEST_BYTES, RewardClaimCodec.CHECK_BYTES);
-            byte[] frame = read(buffer, max);
-            if (frame == null || (frame.length != RewardClaimCodec.MAX_ENCODED_REQUEST_BYTES
-                && frame.length != RewardClaimCodec.CHECK_BYTES)) {
+            byte[] frame = read(buffer, RewardClaimCodec.MAX_SELECTION_BYTES);
+            if (frame == null || (frame.length < RewardClaimCodec.MAX_ENCODED_REQUEST_BYTES)) {
                 return REJECTED;
             }
             return new ClaimPacket(frame, player -> receive.accept(player, frame));
