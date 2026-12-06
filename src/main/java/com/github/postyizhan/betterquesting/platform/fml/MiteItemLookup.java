@@ -7,7 +7,7 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 import net.minecraft.Item;
 
-/** Shared registry and legacy ID lookup for task items and their client previews. */
+/** Shared registry and legacy ID lookup for tasks, previews and rewards. */
 public final class MiteItemLookup {
     private static final Pattern CAMEL_CASE = Pattern.compile("([a-z0-9])([A-Z])");
 
@@ -24,6 +24,7 @@ public final class MiteItemLookup {
 
     public static Item findLegacyItem(String itemId) {
         if (itemId == null) return null;
+        if (!itemId.isEmpty() && itemId.chars().allMatch(Character::isDigit)) return findNumberedItem(itemId);
         if (itemId.startsWith("mite:")) return findNumberedItem(itemId.substring("mite:".length()));
         if (!itemId.startsWith("minecraft:")) return null;
         String path = itemId.substring("minecraft:".length());

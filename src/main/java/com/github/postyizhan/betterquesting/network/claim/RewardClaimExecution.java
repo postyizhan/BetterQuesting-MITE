@@ -6,12 +6,16 @@ import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarg
 import com.github.postyizhan.betterquesting.api.storage.DBEntry;
 import com.github.postyizhan.betterquesting.core.storage.json.NbtJsonCodec;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
+import com.github.postyizhan.betterquesting.standard.loot.LootRegistry;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardChoice;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardCommand;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardItem;
+import com.github.postyizhan.betterquesting.standard.rewards.RewardLootGroup;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardQuestCompletion;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardScoreboard;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardXP;
+import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
+import com.github.postyizhan.betterquesting.storage.QuestClaimLoot;
 import com.github.postyizhan.betterquesting.storage.QuestClaimPersistence;
 import com.github.postyizhan.betterquesting.storage.QuestClaimPersistence.Claim;
 import com.github.postyizhan.betterquesting.storage.QuestClaimPersistence.Phase;
@@ -21,9 +25,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
@@ -33,7 +39,7 @@ final class RewardClaimExecution {
     private RewardClaimExecution() {}
 
     static RewardClaimStatus claim(RewardClaimRequest request, UUID playerId, QuestInstance quest,
-                                   RewardClaimTarget target, QuestClaimPersistence claims) {
+                                   RewardClaimTarget target, QuestClaimPersistence claims, LootRegistry loot) {
         UUID questId = request.questId();
         if (!claims.begin(playerId, questId)) return RewardClaimStatus.REJECTED;
         try {
@@ -42,7 +48,7 @@ final class RewardClaimExecution {
             if (quest.hasClaimed(playerId) || (claim != null && claim.finished())) {
                 return RewardClaimStatus.ALREADY_CLAIMED;
             }
-            return prepare(request, quest, target, claims, playerId, claim);
+            return prepare(request, quest, target, claims, playerId, claim, loot);
         } catch (IOException failure) {
             logStorageFailure(playerId, questId, failure);
             return RewardClaimStatus.REJECTED;
@@ -52,7 +58,8 @@ final class RewardClaimExecution {
     }
 
     private static RewardClaimStatus prepare(RewardClaimRequest request, QuestInstance quest, RewardClaimTarget target,
-                                             QuestClaimPersistence claims, UUID playerId, Claim claim) throws IOException {
+                                             QuestClaimPersistence claims, UUID playerId, Claim claim, LootRegistry loot)
+        throws IOException {
         UUID questId = request.questId();
         var rewards = quest.getRewards().getEntries();
         if (claim == null && !quest.canClaimAll(playerId)) return RewardClaimStatus.NOT_CLAIMABLE;
@@ -101,6 +108,32 @@ final class RewardClaimExecution {
             throw new IOException("A pending choice cannot have a payout cursor");
         }
 
+        var lootRewards = rewards.stream().filter(entry -> entry.getValue() instanceof RewardLootGroup).toList();
+        var rolled = claim.loot();
+        boolean rollNow = !lootRewards.isEmpty() && rolled.slots() == 0;
+        if (rollNow) {
+            if (claim.next() != 0 || claim.phase() != Phase.READY) throw new IOException("Missing issued loot plan");
+            for (var entry : rewards) {
+                if (entry.getValue() instanceof RewardCommand command && !target.canRunCommand(command.command, questId)) {
+                    return RewardClaimStatus.REJECTED;
+                }
+            }
+            try {
+                Map<Integer, List<ItemTypeSpec>> items = new LinkedHashMap<>();
+                for (var entry : lootRewards) {
+                    var reward = (RewardLootGroup) entry.getValue();
+                    items.put(entry.getID(), reward.roll(loot == null ? null : loot.getValue(reward.groupId()),
+                        ThreadLocalRandom.current()));
+                }
+                rolled = QuestClaimLoot.capture(items);
+            } catch (IllegalArgumentException invalid) {
+                BetterQuestingMod.LOGGER.warn("BetterQuesting could not roll loot player={} quest={} reason={}",
+                    playerId, questId, invalid.getMessage());
+                return RewardClaimStatus.NOT_CLAIMABLE;
+            }
+        }
+        if (rolled.slots() != lootRewards.size()) throw new IOException("Claim loot slots differ from the reward definition");
+
         List<RewardStep> steps = new ArrayList<>();
         for (var entry : rewards) {
             int slot = entry.getID();
@@ -109,6 +142,12 @@ final class RewardClaimExecution {
                 for (int index = 0; index < item.items.size(); index++) {
                     int itemIndex = index;
                     steps.add(new RewardStep(slot, () -> item.claimItem(playerId, target, itemIndex), true, null));
+                }
+            } else if (reward instanceof RewardLootGroup) {
+                var items = rolled.stacks(slot);
+                if (items == null) throw new IOException("Missing loot reward slot " + slot);
+                for (var item : items) {
+                    steps.add(new RewardStep(slot, () -> RewardItem.giveStack(playerId, target, item), true, null));
                 }
             } else if (reward instanceof RewardChoice choice) {
                 int index = selected.get(slot);
@@ -124,12 +163,14 @@ final class RewardClaimExecution {
             throw new IOException("Claim cursor is outside the payout");
         }
         int nextUnattempted = claim.next() + (claim.phase() == Phase.ISSUING ? 1 : 0);
-        for (int i = nextUnattempted; i < steps.size(); i++) {
-            var command = steps.get(i).command();
-            if (command != null && !target.canRunCommand(command.command, questId)) return RewardClaimStatus.REJECTED;
+        if (!rollNow) {
+            for (int i = nextUnattempted; i < steps.size(); i++) {
+                var command = steps.get(i).command();
+                if (command != null && !target.canRunCommand(command.command, questId)) return RewardClaimStatus.REJECTED;
+            }
         }
-        if (chooseNow) {
-            claim = new Claim(Phase.READY, definition, 0, false, selected);
+        if (chooseNow || rollNow) {
+            claim = new Claim(Phase.READY, definition, 0, false, selected, rolled);
             claims.write(playerId, questId, claim);
         }
         return issue(quest, target, claims, playerId, questId, claim, steps);
@@ -146,12 +187,11 @@ final class RewardClaimExecution {
                     playerId, questId, steps.get(next).slot(), next);
                 next++;
                 uncertain = true;
-                claims.write(playerId, questId, new Claim(Phase.READY, claim.definition(), next, true, claim.selections()));
+                claims.write(playerId, questId, claim.advance(Phase.READY, next, true));
             }
             for (; next < steps.size(); next++) {
                 RewardStep step = steps.get(next);
-                claims.write(playerId, questId,
-                    new Claim(Phase.ISSUING, claim.definition(), next, uncertain, claim.selections()));
+                claims.write(playerId, questId, claim.advance(Phase.ISSUING, next, uncertain));
                 boolean issued;
                 try {
                     issued = step.issue().getAsBoolean();
@@ -162,17 +202,15 @@ final class RewardClaimExecution {
                 }
                 if (!issued) {
                     if (step.retryable()) {
-                        if (next == 0 && claim.selections().isEmpty()) {
+                        if (next == 0 && claim.selections().isEmpty() && claim.loot().slots() == 0) {
                             claims.discard(playerId, questId);
                         } else {
-                            claims.write(playerId, questId,
-                                new Claim(Phase.READY, claim.definition(), next, uncertain, claim.selections()));
+                            claims.write(playerId, questId, claim.advance(Phase.READY, next, uncertain));
                         }
                     }
                     return RewardClaimStatus.PARTIAL_FAILURE;
                 }
-                claims.write(playerId, questId,
-                    new Claim(Phase.READY, claim.definition(), next + 1, uncertain, claim.selections()));
+                claims.write(playerId, questId, claim.advance(Phase.READY, next + 1, uncertain));
             }
             claims.finish(playerId, questId, uncertain);
             quest.setClaimed(playerId, target.nowMillis());
@@ -195,6 +233,7 @@ final class RewardClaimExecution {
             }
             return RewardClaimCheck.State.UNCLAIMED;
         }
+        if (quest.isPartyRewardExcluded(playerId)) return RewardClaimCheck.State.UNAVAILABLE;
         return quest.isComplete(playerId) ? RewardClaimCheck.State.UNCLAIMED : RewardClaimCheck.State.INCOMPLETE;
     }
 

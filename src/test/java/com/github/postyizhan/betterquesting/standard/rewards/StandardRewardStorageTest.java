@@ -9,8 +9,11 @@ import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.api.util.UuidConverter;
 import com.github.postyizhan.betterquesting.questing.rewards.RewardRegistry;
 import com.github.postyizhan.betterquesting.questing.rewards.RewardStorage;
+import com.github.postyizhan.betterquesting.standard.loot.LootEntry;
+import com.github.postyizhan.betterquesting.standard.loot.LootGroup;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import java.util.List;
+import java.util.Random;
 import java.util.UUID;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
@@ -22,6 +25,37 @@ class StandardRewardStorageTest {
     private static final UUID PLAYER_A = UUID.fromString("00000000-0000-0000-0000-000000000021");
     private static final UUID PLAYER_B = UUID.fromString("00000000-0000-0000-0000-000000000022");
     private static final UUID QUEST_ID = UUID.fromString("00000001-0000-0001-0000-000000000005");
+
+    @Test
+    void lootGroupConfigurationRoundTripsAndTheSeedReproducesWeightedEntries() {
+        StandardRewardFactories.register();
+        var config = storageOf(new RewardLootGroup(4, 6)).writeToNBT(new NBTTagList(), null);
+        assertEnvelope(config, "bq_standard:loot_group");
+        var loaded = new RewardStorage();
+        loaded.readFromNBT(config, false);
+        var reward = assertInstanceOf(RewardLootGroup.class, loaded.getValue(REWARD_INDEX));
+        assertEquals(4, reward.groupId());
+
+        var group = new LootGroup();
+        var light = new LootEntry();
+        for (String id : List.of("minecraft:stick", "minecraft:apple")) {
+            var item = new ItemTypeSpec();
+            item.itemId = id;
+            light.items.add(item);
+        }
+        var heavy = new LootEntry();
+        heavy.weight = 3;
+        var diamond = new ItemTypeSpec();
+        diamond.itemId = "minecraft:diamond";
+        heavy.items.add(diamond);
+        group.add(1, heavy);
+        group.add(0, light);
+
+        var expected = List.of("minecraft:diamond", "minecraft:diamond", "minecraft:stick", "minecraft:apple",
+            "minecraft:diamond", "minecraft:diamond", "minecraft:diamond");
+        assertEquals(expected, reward.roll(group, new Random(0)).stream().map(item -> item.itemId).toList());
+        assertEquals(expected, reward.roll(group, new Random(0)).stream().map(item -> item.itemId).toList());
+    }
 
     @Nested
     class Item {

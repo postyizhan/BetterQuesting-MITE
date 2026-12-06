@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.network.claim;
 
 import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
+import com.github.postyizhan.betterquesting.standard.loot.LootRegistry;
 import com.github.postyizhan.betterquesting.storage.QuestClaimPersistence;
 import java.util.Objects;
 import java.util.Optional;
@@ -14,6 +15,7 @@ public final class RewardClaimService {
     private final RewardClaimTarget target;
     private final LongSupplier clock;
     private final QuestClaimPersistence claims;
+    private final LootRegistry loot;
     private final boolean durable;
 
     /**
@@ -26,7 +28,7 @@ public final class RewardClaimService {
      */
     public RewardClaimService(ClaimAttemptLimiter limiter, RewardClaimDispatcher.QuestLookup lookup,
                               RewardClaimTarget target, LongSupplier clock) {
-        this(limiter, lookup, target, clock, null, false);
+        this(limiter, lookup, target, clock, null, null, false);
     }
 
     /**
@@ -34,17 +36,23 @@ public final class RewardClaimService {
      */
     public RewardClaimService(ClaimAttemptLimiter limiter, RewardClaimDispatcher.QuestLookup lookup,
                               RewardClaimTarget target, LongSupplier clock, QuestClaimPersistence claims) {
-        this(limiter, lookup, target, clock, claims, true);
+        this(limiter, lookup, target, clock, claims, null);
+    }
+
+    public RewardClaimService(ClaimAttemptLimiter limiter, RewardClaimDispatcher.QuestLookup lookup,
+                              RewardClaimTarget target, LongSupplier clock, QuestClaimPersistence claims, LootRegistry loot) {
+        this(limiter, lookup, target, clock, claims, loot, true);
     }
 
     private RewardClaimService(ClaimAttemptLimiter limiter, RewardClaimDispatcher.QuestLookup lookup,
                                RewardClaimTarget target, LongSupplier clock,
-                               QuestClaimPersistence claims, boolean durable) {
+                               QuestClaimPersistence claims, LootRegistry loot, boolean durable) {
         this.limiter = Objects.requireNonNull(limiter, "limiter");
         this.lookup = Objects.requireNonNull(lookup, "lookup");
         this.target = Objects.requireNonNull(target, "target");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.claims = claims;
+        this.loot = loot;
         this.durable = durable;
     }
 
@@ -89,7 +97,7 @@ public final class RewardClaimService {
         if (!admitted && limiter.wasSettled(playerId, request.questId(), tick)) {
             return new RewardClaimResult(request.questId(), RewardClaimStatus.ALREADY_CLAIMED);
         }
-        RewardClaimResult result = RewardClaimDispatcher.dispatch(request, playerId, lookup, target, admitted, claims);
+        RewardClaimResult result = RewardClaimDispatcher.dispatch(request, playerId, lookup, target, admitted, claims, loot);
         if (admitted && durable && switch (result.status()) {
             case CLAIMED, ALREADY_CLAIMED -> true;
             default -> false;

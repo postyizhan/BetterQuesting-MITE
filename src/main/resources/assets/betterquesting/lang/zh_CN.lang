@@ -93,6 +93,7 @@ bq_standard.task.xp=获得经验
 bq_standard.reward.choice=自选物品
 bq_standard.reward.command=命令
 bq_standard.reward.item=物品
+bq_standard.reward.loot_group=战利品组
 bq_standard.reward.questcompletion=完成指定任务
 bq_standard.reward.scoreboard=计分板
 bq_standard.reward.xp=经验

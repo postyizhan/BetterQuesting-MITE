@@ -19,13 +19,23 @@ public final class QuestClaimPersistence {
     private static final int CLAIMED = 1; // Also the entire representation in older worlds.
     private static final int ACTIVE = 2;
     private static final int INTERRUPTED = 3;
+    private static final int ACTIVE_WITH_LOOT = 4;
 
     public enum Phase { READY, ISSUING, CLAIMED, INTERRUPTED }
 
     public record Claim(Phase phase, String definition, int next, boolean uncertain,
-                        Map<Integer, Integer> selections) {
+                        Map<Integer, Integer> selections, QuestClaimLoot loot) {
         public Claim {
             selections = Map.copyOf(selections);
+            Objects.requireNonNull(loot, "loot");
+        }
+
+        public Claim(Phase phase, String definition, int next, boolean uncertain, Map<Integer, Integer> selections) {
+            this(phase, definition, next, uncertain, selections, QuestClaimLoot.EMPTY);
+        }
+
+        public Claim advance(Phase phase, int next, boolean uncertain) {
+            return new Claim(phase, definition, next, uncertain, selections, loot);
         }
 
         public boolean finished() {
@@ -53,7 +63,7 @@ public final class QuestClaimPersistence {
                 Phase phase = format == CLAIMED ? Phase.CLAIMED : Phase.INTERRUPTED;
                 return new Claim(phase, "", 0, false, Map.of());
             }
-            if (format != ACTIVE) throw new IOException("Unknown claim file format");
+            if (format != ACTIVE && format != ACTIVE_WITH_LOOT) throw new IOException("Unknown claim file format");
             String definition = input.readUTF();
             int next = input.readInt();
             int flags = input.readUnsignedByte();
@@ -69,16 +79,18 @@ public final class QuestClaimPersistence {
                     throw new IOException("Invalid claim selection");
                 }
             }
+            var loot = format == ACTIVE_WITH_LOOT ? QuestClaimLoot.read(input) : QuestClaimLoot.EMPTY;
             requireEnd(input);
             Phase phase = (flags & 1) == 0 ? Phase.READY : Phase.ISSUING;
-            return new Claim(phase, definition, next, (flags & 2) != 0, selections);
+            return new Claim(phase, definition, next, (flags & 2) != 0, selections, loot);
         }).orElse(null);
     }
 
     public void write(UUID playerId, UUID questId, Claim claim) throws IOException {
         storage.writeRequiringAtomicMove(pathFor(playerId, questId), stream -> {
             var output = new DataOutputStream(stream);
-            output.writeByte(ACTIVE);
+            boolean hasLoot = claim.loot().slots() > 0;
+            output.writeByte(hasLoot ? ACTIVE_WITH_LOOT : ACTIVE);
             output.writeUTF(claim.definition());
             output.writeInt(claim.next());
             output.writeByte((claim.phase() == Phase.ISSUING ? 1 : 0) | (claim.uncertain() ? 2 : 0));
@@ -87,6 +99,7 @@ public final class QuestClaimPersistence {
                 output.writeInt(selection.getKey());
                 output.writeInt(selection.getValue());
             }
+            if (hasLoot) claim.loot().write(output);
         });
     }
 

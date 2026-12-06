@@ -177,11 +177,17 @@ final class StandardChannelServerWiring {
         Connection connection = currentConnection(player);
         if (connection == null) return;
         var progress = CommonBootstrap.writableQuestProgress(player.mcServer);
-        handleClick(connection, request, QuestDatabase.INSTANCE, progress, packet -> Network.sendToClient(player, packet));
+        handleClick(connection, request, QuestDatabase.INSTANCE, progress, packet -> Network.sendToClient(player, packet),
+            MiteQuestEvents.stationBridge(player.mcServer));
     }
 
     void handleClick(Connection connection, ClickRequest request, QuestDatabase quests,
                      QuestProgressLifecycle progress, Consumer<Packet> send) {
+        handleClick(connection, request, quests, progress, send, null);
+    }
+
+    void handleClick(Connection connection, ClickRequest request, QuestDatabase quests,
+                     QuestProgressLifecycle progress, Consumer<Packet> send, QuestEventBridge events) {
         long now = clock.getAsLong();
         boolean allowed = checkboxRequests.onRejection(connection.player(), now).shouldReport();
         CheckboxStatus status;
@@ -191,7 +197,7 @@ final class StandardChannelServerWiring {
             else if (request == null || request.click() == null) status = CheckboxStatus.INVALID_REQUEST;
             else if (!connection.owns(request.token())) status = CheckboxStatus.FORBIDDEN;
             else if (progress == null) status = CheckboxStatus.UNAVAILABLE;
-            else status = executeClick(connection, request, quests, progress, now);
+            else status = executeClick(connection, request, quests, progress, events, now);
         } catch (Exception | Error unexpectedFailure) {
             status = CheckboxStatus.SAVE_FAILED;
             failure = unexpectedFailure;
@@ -210,11 +216,11 @@ final class StandardChannelServerWiring {
     }
 
     private CheckboxStatus executeClick(Connection connection, ClickRequest request, QuestDatabase quests,
-                                        QuestProgressLifecycle progress, long now) throws Exception {
+                                        QuestProgressLifecycle progress, QuestEventBridge events, long now) throws Exception {
         UUID player = connection.session().playerIdentity().id();
         try {
             var result = connection.session().execute("checkbox/" + request.id(), CHECKBOX_OPERATION, now, 1,
-                () -> applyClick(connection, quests, progress, player, request.click(), now), ignored -> 1);
+                () -> applyClick(connection, quests, progress, events, player, request.click(), now), ignored -> 1);
             return switch (result.outcome()) {
                 case EXECUTED -> result.value().orElseThrow();
                 case DUPLICATE -> CheckboxStatus.DUPLICATE;
@@ -226,7 +232,8 @@ final class StandardChannelServerWiring {
     }
 
     private CheckboxStatus applyClick(Connection connection, QuestDatabase quests, QuestProgressLifecycle progress,
-                                      UUID player, CheckboxClick click, long now) throws IOException, Refused {
+                                      QuestEventBridge events, UUID player, CheckboxClick click, long now)
+        throws IOException, Refused {
         var definition = quests.get(click.questId());
         ITask task = definition == null ? null : definition.getTasks().getValue(click.taskId());
         boolean clickable = task instanceof TaskCheckbox && definition instanceof QuestInstance quest
@@ -243,6 +250,7 @@ final class StandardChannelServerWiring {
             task.resetUser(player);
             throw failure;
         }
+        if (events != null) events.onTaskChanged(player, click.questId());
         if (pending == null) return CheckboxStatus.CHECKED;
         report(connection, "task_checkbox SAVE_PENDING", now, pending);
         return CheckboxStatus.SAVE_PENDING;

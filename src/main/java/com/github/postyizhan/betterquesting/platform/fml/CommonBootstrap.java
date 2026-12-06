@@ -60,6 +60,7 @@ public final class CommonBootstrap {
     private static Object questLootServer;
     private static QuestLootLifecycle questLootLifecycle;
     private static LootChestService lootChestService;
+    private static LootRegistry questLootGroups;
     private static Catalog lootCatalog;
 
     private CommonBootstrap() {
@@ -396,12 +397,17 @@ public final class CommonBootstrap {
                 failure);
         }
         lootChestService = new LootChestService(MiteWorldStorage.resolve(server), loaded.orElseGet(LootRegistry::new));
+        questLootGroups = loaded.orElse(null);
         lootCatalog = loaded.map(LootSyncServerWiring::capture).orElse(null);
         questLootServer = server;
     }
 
     static LootChestService lootChests(MinecraftServer server) {
         return server == questLootServer ? lootChestService : null;
+    }
+
+    static LootRegistry questLootGroups(MinecraftServer server) {
+        return server == questLootServer ? questLootGroups : null;
     }
 
     static Catalog lootCatalog(Object server) {
@@ -777,6 +783,7 @@ public final class CommonBootstrap {
         questLootServer = null;
         questLootLifecycle = null;
         lootChestService = null;
+        questLootGroups = null;
         lootCatalog = null;
     }
 

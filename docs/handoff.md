@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+阶段 7 战利品组奖励与队伍共享发放从 `98326c0` 的 **4385 / 0 / 0 / 0** 增至 **4396 / 0 / 0 / 0**。离线全量重跑汇总 443 份 JUnit XML。发放规则、两次变异及专服联机日志见 §12.157。
+
 任务编辑 GUI 第 2 片从 **4375 / 0 / 0 / 0** 增至 **4385 / 0 / 0 / 0**，离线全量重跑汇总 441 份 JUnit XML。真实按键、条目草稿、字段校验与三次反转见 §12.156。
 
 任务编辑 GUI 从干净副本 `a7d8c40` 的 **4362 / 0 / 0 / 0** 增至 **4375 / 0 / 0 / 0**。离线全量重跑汇总 441 份 JUnit XML。权限、无头栅格、保存回包和两次反转见 §12.155。
@@ -4419,3 +4421,45 @@ TCP 依次收到 `REJECTED`、`CHOICE_REQUIRED`、查询态 `CHOICE_REQUIRED`、
 恢复后用 `./gradlew --offline clean test --rerun-tasks --console=plain` 完整重跑。将 NBT 摘要提取移到 `questing/edit` 后，画布分层断言通过。441 份 XML 汇总 **4385 / 0 / 0 / 0**，含 29 项详情栅格测试。
 
 待办为服务端条目持久化、专服命令白名单同步、图标和贴图选择器，以及真实图形客户端的键盘、剪贴板与注册表查找验收。指定异源审核待补。Claude 两次烟测返回 `403 Insufficient account balance`，Antigravity 返回 `403 PERMISSION_DENIED`，配置的 Gemini Carbon 与 Hydrogen Sonar 均返回 `model_not_found`。烟测仅发送 `OK` 探针。
+
+### 12.157 阶段 7 战利品组奖励与队伍共享发放
+
+任务奖励 `bq_standard:loot_group` 通过 `groupID` 引用世界 `QuestLoot.json` 中的组 ID，通过 `rolls` 指定抽取次数，缺省为 `1`，允许 `1` 至 `256`。每次依组内权重有放回地抽取一个条目并发放条目内每个物品栈。每单最多记录 4096 个物品规格栈，抽取快照上限为 8 MiB。旧数字物品 ID 和 `mite:` ID 走同一查找，抽中物品的通配损伤值取 `0`。发放复用物品奖励的 NBT 变量替换和 `InventoryPlayer.addItemStackToInventoryOrDropIt`。
+
+```json
+{"rewardID:8":"bq_standard:loot_group","index:3":0,"groupID:3":7,"rolls:3":2}
+```
+
+服务端在任何发奖副作用前保存完整抽取结果。有自选项时，在受益玩家的选项通过校验后抽取。续领读取有序物品栈并按物品栈推进 §12.154 的 `ISSUING` 游标。可重试的首栈拒绝保留抽取结果，重启后即使战利品库被替换也能续领。结果不明的栈继续按 §12.154 跳过并最终报告 `INTERRUPTED`。旧的领取记录和只含选择的活跃记录继续可读，完成记录仍使用原终态字节。
+
+在世界的 `betterquesting/QuestingParties.json` 中为队伍设置 `properties:10` → `betterquesting:10` → `party_share_rewards:1` 为 `1` 可开启共享发放，缺省为 `0`。玩法完成和 Checkbox 完成走服务端事件桥。已有存档中缺少归属标记的完成记录沿用其领取资格。管理复制及奖励直接写入另一个任务完成的入口仍按原行为记录进度。
+
+| 事件 | 受益者与动作 |
+|---|---|
+| 默认模式 | 完成者通过原 `claim` 通道领取。仅由其事件同步完成进度的队员没有本次奖励资格。 |
+| 共享模式 | 完成事件发生时，在线且满足前置的同队成员各获一份。资格逐玩家保存，发放沿用各自的领取文件和游标。已有个人领取记录的队员仍使用该记录。 |
+| 在线且具备资格，暂时不可直接发放 | 需要自选时各自确认。死亡或 Ghost 恢复后可用原通道领取。已有明确未发的部分按个人游标续领。 |
+| 共享模式下离线 | 每名离线成员对本次完成记一条 `reason=offline`。进度同步仍可发生，随后上线也不会获得本次共享奖励。 |
+| 未满足前置或队伍外 | 无本次共享奖励。 |
+
+两个变异使用 `./gradlew --offline test --rerun-tasks --console=plain --tests` 定向运行。失败后先核对变异源码和对应 XML，再恢复并校验 SHA-256。
+
+| 临时变异 | XML 四元组 | 唯一失败 |
+|---|---|---|
+| 续领的首栈处于 `READY` 时重新抽取 | 1 / 1 / 0 / 0 | `retryAtTheFirstStackUsesPersistedRollsAndCompletedReplayDoesNotDraw` 的抽取次数由 2 变成 4。 |
+| 共享模式只保留完成者 | 1 / 1 / 0 / 0 | `sharedModePaysEveryOnlineMemberWhoMeetsThePrerequisite` 的在线队友经验由 7 变成 0。 |
+
+恢复后运行 `./gradlew --offline clean test --rerun-tasks --console=plain`，443 份 JUnit XML 合计 **4396 / 0 / 0 / 0**。新增 11 项，覆盖同 seed 抽取、抽取结果续领、队伍配置存档往返、默认归属、共享前置、离线日志和独立游标。
+
+Mac 曾能返回 `Darwin arm64`，同步与 `~/.hermes/scripts/bq-mac.sh server` 启动时转发端口 `127.0.0.1:6001` 持续返回 `Connection refused`。Mac 启动与联机取证待补。
+
+Linux aarch64 的隔离专服以临时夹具准备任务、队伍和满背包。夹具在服务端线程通过生产事件桥提交原生方块移除。启动从世界的战利品库读取了数字钻石 ID `264`，两名无头客户端走真实 TCP、FishModLoader 登录及生产 `betterquesting:claim` 通道。默认任务对完成者回 `CLAIMED`，对队友回 `NOT_CLAIMABLE`。共享任务对两人各两次返回 `ALREADY_CLAIMED`。
+
+```text
+[12:09:21] [Server thread/INFO] (STDOUT) Starting minecraft server version 1.6.4-MITE-HDS (R196) DEV
+[12:09:27] [Server thread/INFO] (STDOUT) Done (5.470s)! For help, type "help" or "?"
+[12:10:10] [Server thread/INFO] (betterquesting) BetterQuesting skipped shared reward player=00000000-0000-0000-0000-000000000063 quest=00000000-0000-0000-0000-000000000012 reason=offline
+[12:10:10] [Server thread/INFO] (betterquesting) [party-reward-proof] host inventory diamonds +4, full peer inventory diamonds +0, world drop diamonds +4, marks=CLAIMED/CLAIMED, offline claim=false
+```
+
+异源审核待补。Claude 两次烟测均返回 `403 Insufficient account balance`，Antigravity 的 Gemini 烟测返回 `403 PERMISSION_DENIED`。两个渠道仅发送了 `OK` 探针。

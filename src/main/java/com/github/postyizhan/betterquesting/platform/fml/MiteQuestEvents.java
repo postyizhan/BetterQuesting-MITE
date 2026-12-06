@@ -2,6 +2,7 @@ package com.github.postyizhan.betterquesting.platform.fml;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
+import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.api.util.NbtTagComparison;
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.Actor;
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.BlockBreak;
@@ -28,6 +29,7 @@ import huix.glacier.api.registry.sync.remappers.RegistryRemapper;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -81,8 +83,10 @@ public final class MiteQuestEvents {
             current = null;
             return;
         }
+        var partyRewards = new PartyRewardDistribution(QuestDatabase.INSTANCE, progress,
+            CommonBootstrap.questLootGroups(server), () -> onlineRewardPlayers(server));
         var bridge = new QuestEventBridge(QuestDatabase.INSTANCE, parties, progress,
-            changes -> sync(server, changes), System::currentTimeMillis);
+            changes -> sync(server, changes), System::currentTimeMillis, partyRewards);
         current = new Session(server, Thread.currentThread(), bridge, new QuestPollingBridge(bridge));
     }
 
@@ -353,6 +357,22 @@ public final class MiteQuestEvents {
         var handler = player.playerNetServerHandler;
         return manager != null && handler != null && !handler.isConnectionClosed() && player.getEntityName() != null
             && manager.getPlayerForUsername(player.getEntityName()) == player;
+    }
+
+    private static Map<UUID, Optional<RewardClaimTarget>> onlineRewardPlayers(MinecraftServer server) {
+        var manager = server.getConfigurationManager();
+        if (manager == null) return Map.of();
+        Map<UUID, Optional<RewardClaimTarget>> online = new HashMap<>();
+        for (Object entry : manager.playerEntityList) {
+            if (!(entry instanceof ServerPlayer player) || player.mcServer != server || !isConnected(player)
+                || player.playerNetServerHandler.playerEntity != player) continue;
+            UUID id = QuestSyncServerWiring.resolveViewer(player);
+            if (id == null) continue;
+            RewardClaimTarget target = player.isGhost() || !player.isEntityAlive() ? null
+                : new MiteRewardClaimTarget(player, id, QuestDatabase.INSTANCE);
+            online.put(id, Optional.ofNullable(target));
+        }
+        return online;
     }
 
     private static BlockSample blockAt(World world, int x, int y, int z) {

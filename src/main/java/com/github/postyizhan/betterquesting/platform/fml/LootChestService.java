@@ -110,7 +110,6 @@ final class LootChestService {
         List<ItemStack> stacks = new ArrayList<>();
         for (ItemTypeSpec reward : frame.rewards()) {
             String itemId = reward.itemId;
-            if (!itemId.isEmpty() && itemId.chars().allMatch(Character::isDigit)) itemId = "mite:" + itemId;
             Item item = MiteItemLookup.findLegacyItem(itemId);
             int meta = reward.meta == ItemTypeSpec.WILDCARD_META ? 0 : reward.meta;
             if (item == null || reward.amount <= 0 || meta < 0 || meta >= Short.MAX_VALUE) {

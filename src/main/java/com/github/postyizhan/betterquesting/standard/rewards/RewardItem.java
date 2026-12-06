@@ -144,7 +144,7 @@ public class RewardItem implements IReward {
         return giveStack(playerId, target, items.get(index));
     }
 
-    static boolean giveStack(UUID playerId, RewardClaimTarget target, ItemTypeSpec spec) {
+    public static boolean giveStack(UUID playerId, RewardClaimTarget target, ItemTypeSpec spec) {
         return target.giveItem(spec.itemId, spec.meta, spec.amount,
             RewardTagSubstitution.substitute(spec.tags, playerId, target));
     }

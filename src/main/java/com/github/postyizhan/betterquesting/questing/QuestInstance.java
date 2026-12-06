@@ -17,6 +17,7 @@ import com.github.postyizhan.betterquesting.api.util.UuidConverter;
 import com.github.postyizhan.betterquesting.platform.api.DirtyPlayerSink;
 import com.github.postyizhan.betterquesting.questing.rewards.RewardStorage;
 import com.github.postyizhan.betterquesting.questing.tasks.TaskStorage;
+import com.github.postyizhan.betterquesting.standard.rewards.RewardLootGroup;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskLocation;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskScoreboard;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskXP;
@@ -37,6 +38,9 @@ import org.apache.logging.log4j.Logger;
 
 public class QuestInstance implements IQuest {
     private static final Logger LOGGER = LogManager.getLogger("BetterQuesting/QuestInstance");
+    private static final String PARTY_REWARD = "bqPartyReward";
+    private static final byte PROGRESS_ONLY = 1;
+    private static final byte SHARED_REWARD = 2;
 
     private final TaskStorage tasks;
     private final RewardStorage rewards;
@@ -129,29 +133,59 @@ public class QuestInstance implements IQuest {
     public boolean hasClaimed(UUID uuid) {
         if (rewards.size() <= 0) return true;
         synchronized (completeUsers) {
-            if (qInfo.getProperty(NativeProps.GLOBAL) && !qInfo.getProperty(NativeProps.GLOBAL_SHARE)) {
-                return completeUsers.values().stream().anyMatch(entry -> entry != null && entry.getBoolean("claimed"));
-            }
             NBTTagCompound entry = getCompletionInfo(uuid);
-            return entry != null && entry.getBoolean("claimed");
+            boolean ownClaimed = entry != null && entry.getBoolean("claimed");
+            if (ownClaimed || partyReward(entry) != 0) return ownClaimed;
+            if (qInfo.getProperty(NativeProps.GLOBAL) && !qInfo.getProperty(NativeProps.GLOBAL_SHARE)) {
+                return completeUsers.values().stream().anyMatch(other -> other != null && other.getBoolean("claimed"));
+            }
+            return false;
         }
     }
 
     @Override
     public void setComplete(UUID uuid, long timestamp) {
+        recordCompletion(uuid, timestamp, (byte) 0);
+    }
+
+    /** Copies completion earned through another member's event. */
+    public void setPartyProgressComplete(UUID uuid, long timestamp) {
+        recordCompletion(uuid, timestamp, PROGRESS_ONLY);
+    }
+
+    /** Records an eligible party beneficiary while preserving an existing claim and completion time. */
+    public void setPartyRewardComplete(UUID uuid, long timestamp) {
+        recordCompletion(uuid, timestamp, SHARED_REWARD);
+    }
+
+    public boolean isPartyRewardExcluded(UUID uuid) {
+        return partyReward(getCompletionInfo(uuid)) == PROGRESS_ONLY;
+    }
+
+    private static byte partyReward(NBTTagCompound entry) {
+        return entry != null && NbtCompat.getTagId(entry, PARTY_REWARD) == 1 ? entry.getByte(PARTY_REWARD) : 0;
+    }
+
+    private void recordCompletion(UUID uuid, long timestamp, byte partyReward) {
         if (uuid == null) return;
-        boolean changed;
+        boolean keepCompletion;
         synchronized (completeUsers) {
             NBTTagCompound entry = getCompletionInfo(uuid);
+            if (entry != null && partyReward == PROGRESS_ONLY) return;
+            keepCompletion = entry != null && partyReward == SHARED_REWARD;
             if (entry == null) {
                 entry = new NBTTagCompound();
                 completeUsers.put(uuid, entry);
             }
-            entry.setBoolean("claimed", false);
-            entry.setLong("timestamp", timestamp);
-            changed = true;
+            if (partyReward != 0) entry.setByte(PARTY_REWARD, partyReward);
+            else if (partyReward(entry) == PROGRESS_ONLY) entry.removeTag(PARTY_REWARD);
+            if (!keepCompletion) {
+                entry.setBoolean("claimed", false);
+                entry.setLong("timestamp", timestamp);
+            }
         }
-        if (changed) dirtyPlayers.markDirty(uuid);
+        dirtyPlayers.markDirty(uuid);
+        if (keepCompletion) return;
         for (DBEntry<ITask> entry : tasks.getEntries()) {
             ITask task = entry.getValue();
             if (task != null && task.ignored(uuid)) task.setComplete(uuid);
@@ -162,7 +196,8 @@ public class QuestInstance implements IQuest {
     public boolean isComplete(UUID uuid) {
         if (qInfo.getProperty(NativeProps.GLOBAL)) {
             synchronized (completeUsers) {
-                return !completeUsers.isEmpty();
+                return completeUsers.containsKey(uuid)
+                    || completeUsers.values().stream().anyMatch(entry -> partyReward(entry) != PROGRESS_ONLY);
             }
         }
         return getCompletionInfo(uuid) != null;
@@ -489,7 +524,9 @@ public class QuestInstance implements IQuest {
      */
     public boolean canClaimBasically(UUID uuid) {
         NBTTagCompound entry = getCompletionInfo(uuid);
-        return entry != null && !hasClaimed(uuid) && !canSubmit(uuid);
+        if (entry == null || hasClaimed(uuid)) return false;
+        byte ownership = partyReward(entry);
+        return ownership == SHARED_REWARD || (ownership != PROGRESS_ONLY && !canSubmit(uuid));
     }
 
     /**
@@ -543,6 +580,7 @@ public class QuestInstance implements IQuest {
     public boolean claimRewards(UUID playerId, RewardClaimTarget target) {
         if (playerId == null || target == null) return false;
         if (!canClaimAll(playerId)) return false;
+        if (rewards.getEntries().stream().anyMatch(entry -> entry.getValue() instanceof RewardLootGroup)) return false;
 
         if (!grantRewards(playerId, target)) return false;
         setClaimed(playerId, target.nowMillis());

@@ -12,6 +12,7 @@ import com.github.postyizhan.betterquesting.network.claim.RewardClaimStatus;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimTransportPackets;
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentity;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.standard.loot.LootRegistry;
 import java.io.IOException;
 import java.util.Optional;
 import java.util.UUID;
@@ -70,7 +71,7 @@ final class RewardClaimServerWiring {
         RewardClaimTarget target = player.isGhost() || !player.isEntityAlive()
             ? new RewardClaimTarget() {}
             : new MiteRewardClaimTarget(player, identity.id(), database);
-        handle(frame, identity.id(), target, database, progress, attempts, tick)
+        handle(frame, identity.id(), target, database, progress, attempts, tick, CommonBootstrap.questLootGroups(server))
             .ifPresent(result -> Network.sendToClient(player, RewardClaimTransportPackets.result(result)));
     }
 
@@ -104,7 +105,8 @@ final class RewardClaimServerWiring {
         }
         var target = new MiteRewardClaimTarget(beneficiary, identity.id(), QuestDatabase.INSTANCE);
         var service = new RewardClaimService(proxyAttempts, new QuestDatabaseClaimLookup(QuestDatabase.INSTANCE),
-            target, () -> Integer.toUnsignedLong(server.getTickCounter()), progress.claimPersistence());
+            target, () -> Integer.toUnsignedLong(server.getTickCounter()), progress.claimPersistence(),
+            CommonBootstrap.questLootGroups(server));
         var status = service.claimOnBehalfOf(requesterIdentity.id(), true, true, questId);
         BetterQuestingMod.LOGGER.info("BetterQuesting processed proxy claim requester={} player={} quest={} status={}",
             requesterIdentity.id(), identity.id(), questId, status);
@@ -132,9 +134,15 @@ final class RewardClaimServerWiring {
     static Optional<byte[]> handle(byte[] frame, UUID senderId, RewardClaimTarget target,
                                     QuestDatabase database, QuestProgressLifecycle progress,
                                     ClaimAttemptLimiter limiter, long tick) {
+        return handle(frame, senderId, target, database, progress, limiter, tick, null);
+    }
+
+    static Optional<byte[]> handle(byte[] frame, UUID senderId, RewardClaimTarget target,
+                                    QuestDatabase database, QuestProgressLifecycle progress,
+                                    ClaimAttemptLimiter limiter, long tick, LootRegistry loot) {
         var lookup = new QuestDatabaseClaimLookup(progress == null ? null : database);
         var service = new RewardClaimService(limiter, lookup, target, () -> tick,
-            progress == null ? null : progress.claimPersistence());
+            progress == null ? null : progress.claimPersistence(), loot);
         Optional<byte[]> response = service.handle(senderId, frame);
         response.flatMap(RewardClaimCodec::decodeResult).ifPresent(result -> {
             if (result.status() == RewardClaimStatus.CLAIMED || result.status() == RewardClaimStatus.PARTIAL_FAILURE

@@ -4,8 +4,10 @@ import com.github.postyizhan.betterquesting.api.enums.EnumPartyStatus;
 import com.github.postyizhan.betterquesting.api.properties.IPropertyContainer;
 import com.github.postyizhan.betterquesting.api.properties.IPropertyType;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
+import com.github.postyizhan.betterquesting.api.properties.basic.PropertyTypeBoolean;
 import com.github.postyizhan.betterquesting.api.questing.party.IParty;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
+import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.storage.PropertyContainer;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -19,6 +21,9 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 public class PartyInstance implements IParty {
+    public static final IPropertyType<Boolean> SHARE_REWARDS = new PropertyTypeBoolean(
+        ResourceKey.parse("betterquesting:party_share_rewards"), false);
+
     private static final Logger LOGGER = LogManager.getLogger("BetterQuesting/PartyInstance");
 
     private final HashMap<UUID, EnumPartyStatus> members = new HashMap<>();

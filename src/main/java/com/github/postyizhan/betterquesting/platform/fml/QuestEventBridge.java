@@ -4,6 +4,7 @@ import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuest;
 import com.github.postyizhan.betterquesting.api.questing.tasks.ITask;
 import com.github.postyizhan.betterquesting.platform.api.DirtyPlayerSink;
+import com.github.postyizhan.betterquesting.platform.fml.PartyRewardDistribution.Payout;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.questing.QuestTickDriver.TaskRef;
@@ -15,8 +16,10 @@ import com.github.postyizhan.betterquesting.standard.tasks.TaskInteractItem;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskOptionalRetrieval;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskRetrieval;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +41,7 @@ final class QuestEventBridge {
     private final DirtyPlayerSink dirtyPlayers;
     private final Consumer<Changes> sync;
     private final LongSupplier clock;
+    private final PartyRewardDistribution partyRewards;
     private final Set<BlockPosition> brokenThisTick = new HashSet<>();
     private final Map<UUID, Integer> taskCounts = new HashMap<>();
     private final Map<UUID, ArrayDeque<PendingTask>> pending = new HashMap<>();
@@ -46,11 +50,17 @@ final class QuestEventBridge {
 
     QuestEventBridge(QuestDatabase quests, PartyManager parties, DirtyPlayerSink dirtyPlayers,
                      Consumer<Changes> sync, LongSupplier clock) {
+        this(quests, parties, dirtyPlayers, sync, clock, null);
+    }
+
+    QuestEventBridge(QuestDatabase quests, PartyManager parties, DirtyPlayerSink dirtyPlayers,
+                     Consumer<Changes> sync, LongSupplier clock, PartyRewardDistribution partyRewards) {
         this.quests = quests;
         this.parties = parties;
         this.dirtyPlayers = dirtyPlayers;
         this.sync = sync;
         this.clock = clock;
+        this.partyRewards = partyRewards;
     }
 
     int onBlockBreak(BlockBreak event, boolean removed) {
@@ -130,10 +140,14 @@ final class QuestEventBridge {
         UUID player = actor.id();
         if (ref == null || !(ref.task() instanceof TaskOptionalRetrieval task) || !eligible(ref, player)
             || !quests.isUnlockedFor(ref.quest(), player) || !reserve(tick, player) || !task.skip(player)) return false;
+        onTaskChanged(player, questId);
+        return true;
+    }
+
+    void onTaskChanged(UUID player, UUID questId) {
         Map<UUID, Set<UUID>> changed = new HashMap<>();
         recordChange(changed, player, questId);
-        finish(changed, Set.of(player), quests.orderedEntries().toList());
-        return true;
+        finish(changed, Set.of(player), quests.orderedEntries().toList(), player);
     }
 
     boolean reserve(int tick, UUID player) {
@@ -149,7 +163,7 @@ final class QuestEventBridge {
 
     void drainPending(int tick) {
         if (pending.isEmpty()) return;
-        Map<UUID, Set<UUID>> changed = new HashMap<>();
+        Map<UUID, Map<UUID, Set<UUID>>> changedBySource = new LinkedHashMap<>();
         var playerQueues = pending.entrySet().iterator();
         while (playerQueues.hasNext()) {
             var entry = playerQueues.next();
@@ -160,11 +174,21 @@ final class QuestEventBridge {
                 TaskRef ref = update.ref();
                 if (quests.get(ref.questId()) != ref.quest() || ref.quest().getTasks().getValue(ref.index()) != ref.task()
                     || !participants(update.source()).contains(player) || !eligible(ref, player)) continue;
-                if (update.apply().test(player)) recordChange(changed, player, ref.questId());
+                if (update.apply().test(player)) {
+                    recordChange(changedBySource.computeIfAbsent(update.source(), id -> new HashMap<>()),
+                        player, ref.questId());
+                }
             }
             if (queue.isEmpty()) playerQueues.remove();
         }
-        if (!changed.isEmpty()) finish(changed, changed.keySet(), quests.orderedEntries().toList());
+        if (changedBySource.isEmpty()) return;
+        var definitions = quests.orderedEntries().toList();
+        changedBySource.forEach((source, changed) -> {
+            var participants = new LinkedHashSet<UUID>();
+            if (changed.containsKey(source)) participants.add(source);
+            participants.addAll(changed.keySet());
+            finish(changed, participants, definitions, source);
+        });
     }
 
     boolean eligible(TaskRef ref, UUID player) {
@@ -194,14 +218,16 @@ final class QuestEventBridge {
                 }
             }
         }
-        return finish(changed, participants, definitions);
+        return finish(changed, participants, definitions, actor.id());
     }
 
     private int finish(Map<UUID, Set<UUID>> changed, Set<UUID> participants,
-                       List<Map.Entry<UUID, IQuest>> definitions) {
+                       List<Map.Entry<UUID, IQuest>> definitions, UUID source) {
         if (changed.isEmpty()) return 0;
         Set<UUID> global = new HashSet<>();
         Set<QuestPlayer> completedThisEvent = new HashSet<>();
+        List<Payout> payouts = new ArrayList<>();
+        var party = partyRewards == null || parties == null ? null : parties.getParty(source);
         long completedAt = clock.getAsLong();
         // Apply the event to all eligible tasks before completing quests. A prerequisite completed
         // by this event must not give a second credit to a task that was locked when it happened.
@@ -218,7 +244,22 @@ final class QuestEventBridge {
                     if ((!advanced && !prefilled) || completedThisEvent.contains(questPlayer)
                         || (quest.isComplete(player) && (!advanced || quest.getCompletionInfo(player) == null))
                         || !quests.isUnlockedFor(quest, player) || !quest.isTaskLogicSatisfied(player)) continue;
-                    quest.setComplete(player, completedAt);
+                    boolean firstCompletion = quest.getCompletionInfo(player) == null;
+                    if (player.equals(source)) {
+                        boolean ownsNewCompletion = firstCompletion || quest.isPartyRewardExcluded(player);
+                        quest.setComplete(player, completedAt);
+                        if (ownsNewCompletion && party != null) {
+                            var recipients = partyRewards.select(party.getValue(), source, entry.getKey(), quest, completedAt);
+                            for (Payout payout : recipients) {
+                                payouts.add(payout);
+                                completedThisEvent.add(new QuestPlayer(entry.getKey(), payout.player()));
+                                recordChange(changed, payout.player(), entry.getKey());
+                            }
+                        }
+                    } else {
+                        if (!firstCompletion) continue;
+                        quest.setPartyProgressComplete(player, completedAt);
+                    }
                     completedThisEvent.add(questPlayer);
                     recordChange(changed, player, entry.getKey());
                     if (quest.getProperty(NativeProps.GLOBAL)) global.add(entry.getKey());
@@ -227,6 +268,7 @@ final class QuestEventBridge {
             }
         } while (completed);
 
+        if (!payouts.isEmpty()) partyRewards.issue(payouts);
         sync.accept(new Changes(changed, global));
         return changed.size();
     }
@@ -276,7 +318,7 @@ final class QuestEventBridge {
         }
 
         void finish() {
-            if (!changed.isEmpty()) QuestEventBridge.this.finish(changed, participants, quests.orderedEntries().toList());
+            if (!changed.isEmpty()) QuestEventBridge.this.finish(changed, participants, quests.orderedEntries().toList(), source);
         }
     }
 

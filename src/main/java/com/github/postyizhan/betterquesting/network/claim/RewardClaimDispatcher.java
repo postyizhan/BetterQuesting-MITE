@@ -2,6 +2,7 @@ package com.github.postyizhan.betterquesting.network.claim;
 
 import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
+import com.github.postyizhan.betterquesting.standard.loot.LootRegistry;
 import com.github.postyizhan.betterquesting.storage.QuestClaimPersistence;
 import java.io.IOException;
 import java.util.UUID;
@@ -42,11 +43,12 @@ public final class RewardClaimDispatcher {
      */
     public static RewardClaimResult dispatch(RewardClaimRequest request, UUID playerId,
                                               QuestLookup lookup, RewardClaimTarget target) {
-        return dispatch(request, playerId, lookup, target, true, null);
+        return dispatch(request, playerId, lookup, target, true, null, null);
     }
 
     static RewardClaimResult dispatch(RewardClaimRequest request, UUID playerId, QuestLookup lookup,
-                                      RewardClaimTarget target, boolean admitted, QuestClaimPersistence claims) {
+                                      RewardClaimTarget target, boolean admitted, QuestClaimPersistence claims,
+                                      LootRegistry loot) {
         if (request == null) {
             return new RewardClaimResult(NO_QUEST_UUID, RewardClaimStatus.REJECTED);
         }
@@ -70,7 +72,7 @@ public final class RewardClaimDispatcher {
                 ? RewardClaimStatus.ALREADY_CLAIMED : RewardClaimStatus.REJECTED);
         }
         if (claims != null) {
-            return new RewardClaimResult(questId, RewardClaimExecution.claim(request, playerId, quest, target, claims));
+            return new RewardClaimResult(questId, RewardClaimExecution.claim(request, playerId, quest, target, claims, loot));
         }
         if (quest.hasClaimed(playerId)) {
             return new RewardClaimResult(questId, RewardClaimStatus.ALREADY_CLAIMED);
@@ -80,6 +82,13 @@ public final class RewardClaimDispatcher {
         }
         return new RewardClaimResult(questId,
                 quest.claimRewards(playerId, target) ? RewardClaimStatus.CLAIMED : RewardClaimStatus.PARTIAL_FAILURE);
+    }
+
+    /** Pays a server-selected party beneficiary through the same durable claim path as a manual request. */
+    public static RewardClaimStatus claimSharedReward(UUID questId, QuestInstance quest, RewardClaimTarget target,
+                                                      QuestClaimPersistence claims, LootRegistry loot) {
+        var request = new RewardClaimRequest(questId, RewardClaimRequest.NO_CHOICE);
+        return RewardClaimExecution.claim(request, target.playerId(), quest, target, claims, loot);
     }
 
     public static RewardClaimCheck.State check(QuestClaimPersistence claims, QuestInstance quest, UUID playerId,

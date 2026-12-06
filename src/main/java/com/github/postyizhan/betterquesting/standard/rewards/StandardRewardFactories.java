@@ -6,6 +6,7 @@ import com.github.postyizhan.betterquesting.questing.rewards.RewardRegistry;
 import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardChoice;
 import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardCommand;
 import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardItem;
+import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardLootGroup;
 import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardQuestCompletion;
 import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardScoreboard;
 import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardXP;
@@ -32,6 +33,7 @@ public final class StandardRewardFactories {
         registerIfAbsent(FactoryRewardScoreboard.INSTANCE);
         registerIfAbsent(FactoryRewardQuestCompletion.INSTANCE);
         registerIfAbsent(FactoryRewardChoice.INSTANCE);
+        registerIfAbsent(FactoryRewardLootGroup.INSTANCE);
     }
 
     private static void registerIfAbsent(IFactoryData<IReward, NBTTagCompound> factory) {

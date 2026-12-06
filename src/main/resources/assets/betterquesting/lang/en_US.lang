@@ -93,6 +93,7 @@ bq_standard.task.xp=Gain experience
 bq_standard.reward.choice=Item choice
 bq_standard.reward.command=Command
 bq_standard.reward.item=Items
+bq_standard.reward.loot_group=Loot group
 bq_standard.reward.questcompletion=Quest completion
 bq_standard.reward.scoreboard=Scoreboard
 bq_standard.reward.xp=Experience

@@ -21,9 +21,13 @@ import com.github.postyizhan.betterquesting.network.claim.RewardClaimStatus;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimTransportPackets;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
+import com.github.postyizhan.betterquesting.standard.loot.LootEntry;
+import com.github.postyizhan.betterquesting.standard.loot.LootGroup;
+import com.github.postyizhan.betterquesting.standard.loot.LootRegistry;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardChoice;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardCommand;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardItem;
+import com.github.postyizhan.betterquesting.standard.rewards.RewardLootGroup;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardScoreboard;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardXP;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
@@ -534,6 +538,95 @@ class RewardClaimServerWiringTest {
             new ClaimAttemptLimiter(20, 5, 8), OWNER, QUEST, 2));
     }
 
+    @Test
+    void retryAtTheFirstStackUsesPersistedRollsAndCompletedReplayDoesNotDraw() throws IOException {
+        var world = lootWorld();
+        var group = new CountingLootGroup();
+        var loot = new LootRegistry();
+        loot.add(2, group);
+        var refusing = new Target(OWNER);
+        refusing.rejectItems = true;
+        assertEquals(RewardClaimStatus.PARTIAL_FAILURE, send(world, REQUEST, OWNER, refusing, 1, loot));
+        assertEquals(2, group.rolls);
+        assertEquals(List.of(), refusing.grants);
+        var pending = world.progress.claimPersistence().read(OWNER, QUEST);
+        assertEquals(Phase.READY, pending.phase());
+        assertEquals(0, pending.next());
+
+        group.getValue(0).items.get(0).amount = 9;
+        var restarted = lootWorld();
+        var target = new Target(OWNER);
+        assertEquals(RewardClaimStatus.CLAIMED, send(restarted, REQUEST, OWNER, target, 1, loot));
+        assertEquals(RewardClaimStatus.ALREADY_CLAIMED, send(restarted, REQUEST, OWNER, target, 22, loot));
+        assertEquals(2, group.rolls);
+        assertEquals(List.of("minecraft:stick:3", "minecraft:stick:3"), target.items);
+        assertEquals(List.of(7L), target.grants);
+    }
+
+    @Test
+    void interruptedLootResumesFromItsSavedStackWithoutACatalog() throws IOException {
+        var world = lootWorld();
+        var loot = new LootRegistry();
+        var group = new CountingLootGroup();
+        group.getValue(0).items.get(0).meta = ItemTypeSpec.WILDCARD_META;
+        group.getValue(0).items.add(item("minecraft:diamond", 1));
+        loot.add(2, group);
+        Target target = new Target(OWNER) {
+            @Override
+            public boolean giveItem(String id, int meta, int amount, NBTTagCompound tags) {
+                assertEquals(Phase.ISSUING, readPhase(world));
+                assertEquals(0, meta);
+                boolean result = super.giveItem(id, meta, amount, tags);
+                if (id.equals("minecraft:diamond")) throw new IllegalStateException("ambiguous diamond delivery");
+                return result;
+            }
+        };
+        assertEquals(RewardClaimStatus.PARTIAL_FAILURE, send(world, REQUEST, OWNER, target, 1, loot));
+        assertEquals(List.of("minecraft:stick:3", "minecraft:diamond:1"), target.items);
+        assertEquals(2, group.rolls);
+
+        var restarted = lootWorld();
+        var resumed = new Target(OWNER);
+        assertEquals(RewardClaimStatus.INTERRUPTED, send(restarted, REQUEST, OWNER, resumed, 1));
+        assertEquals(RewardClaimStatus.INTERRUPTED, send(restarted, REQUEST, OWNER, resumed, 22));
+        assertEquals(List.of("minecraft:stick:3", "minecraft:diamond:1"), resumed.items);
+        assertEquals(List.of(7L), resumed.grants);
+    }
+
+    @Test
+    void missingLootGroupPreventsAnyPayoutAndLeavesTheClaimRetryable() throws IOException {
+        var world = lootWorld();
+        var target = new Target(OWNER);
+        assertEquals(RewardClaimStatus.NOT_CLAIMABLE, send(world, REQUEST, OWNER, target, 1, new LootRegistry()));
+        assertFalse(exists(world, OWNER, QUEST));
+        assertTrue(target.grants.isEmpty());
+    }
+
+    private World lootWorld() throws IOException {
+        var world = world(new DirectoryWorldStorage(directory));
+        world.quest.getRewards().removeID(0);
+        world.quest.getRewards().add(4, new RewardLootGroup(2, 2));
+        world.quest.getRewards().add(8, xpReward(7));
+        world.quest.setComplete(OWNER, 1);
+        return world;
+    }
+
+    private static final class CountingLootGroup extends LootGroup {
+        private int rolls;
+
+        CountingLootGroup() {
+            var entry = new LootEntry();
+            entry.items.add(item("minecraft:stick", 3));
+            add(0, entry);
+        }
+
+        @Override
+        public List<ItemTypeSpec> getRandomReward(float roll) {
+            rolls++;
+            return super.getRandomReward(roll);
+        }
+    }
+
     private static World world(DirectoryWorldStorage storage) throws IOException {
         var quests = new QuestDatabase();
         var quest = (QuestInstance) quests.createNew(QUEST);
@@ -597,8 +690,13 @@ class RewardClaimServerWiringTest {
     }
 
     private static RewardClaimStatus send(World world, byte[] request, UUID sender, RewardClaimTarget target, long tick) {
+        return send(world, request, sender, target, tick, null);
+    }
+
+    private static RewardClaimStatus send(World world, byte[] request, UUID sender, RewardClaimTarget target, long tick,
+                                          LootRegistry loot) {
         return RewardClaimServerWiring.handle(request, sender, target, world.quests, world.progress,
-            world.limiter, tick).flatMap(RewardClaimCodec::decodeResult).orElseThrow().status();
+            world.limiter, tick, loot).flatMap(RewardClaimCodec::decodeResult).orElseThrow().status();
     }
 
     private static boolean exists(World world, UUID player, UUID quest) {
