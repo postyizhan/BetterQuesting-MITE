@@ -18,7 +18,7 @@
 |---|---|
 | 客户端小功能 | 书签、外观选择、按键绑定存本地（`config/betterquesting-*.json`），不跨设备、不跨玩家同步。这是刻意选择，不是遗漏。 |
 | 主题贴图 | `panel_default.png`、`line_icons/*.png` 均为纯色占位贴图，走真实解码路径；美术资源待替换，不影响逻辑。 |
-| 编辑器 | 有节点增删改、连线、排序、任务线创建向导、图标选择、多选、批量操作和地图总览。富文本和撤销栈待实现。 |
+| 编辑器 | 有节点增删改、连线、排序、任务线创建向导、图标选择、多选、批量操作和地图总览。任务详情支持描述格式码，编辑撤销栈待实现。 |
 | 多人验证 | 并发的领奖、提交站、任务编辑、任务线排序已做 8–16 线程 × 20 轮取证；**未做**长时间多人在线压力（数小时、并行玩法混合）。 |
 | 玩家进度 | 单人/集成服读 `QuestDatabase`，远程读登录快照 + `quest_sync`；两者语义已分别验证，但「单人世界中其他玩家进度」不适用（单机无此场景）。 |
 | 兼容模块 | 任务书物品+无序合成、命令方块 `/bq_cb` 已接；未做 NEI/EMI 类展示集成、配方变体配置。 |
@@ -26,6 +26,8 @@
 | 服务器运维 | 硬核生命、命令方块扩展、队伍共享奖励默认均为关闭，需显式开启。 |
 
 ## 当前真实基线
+
+任务描述富文本从干净副本 `c489d2e` 的 **4721 / 0 / 0 / 0** 增至 **4732 / 0 / 0 / 0**。离线全量重跑汇总 461 份 JUnit XML。颜色、样式、截断和两次反转见 §12.175。
 
 任务线地图总览从干净副本 `76eeb43` 的 **4711 / 0 / 0 / 0** 增至 **4721 / 0 / 0 / 0**。离线全量重跑汇总 460 份 JUnit XML。交互、200 节点的命令预算及两次反转见 §12.174。
 
@@ -4895,6 +4897,29 @@ Linux aarch64、Java 17 上用隔离专服执行真实服务端玩家的致死�
 恢复后执行 `./gradlew --offline clean test --rerun-tasks --console=plain`。460 份 XML 汇总 **4721 / 0 / 0 / 0**，新增 6 项无头栅格和 4 项逻辑用例。
 
 指定异源审核和真实客户端的绘制、鼠标手势验证待补。Claude 两次烟测返回 `403 Insufficient account balance`，Antigravity Gemini 返回 `403 PERMISSION_DENIED`，已配置网关的 Gemini Carbon 和 Hydrogen Sonar 返回 `404 model_not_found`。Qwen 补审的两次请求均在收到正文前超时。
+
+### 12.175 任务描述富文本
+
+任务详情的描述先走现有的 lang 查找，再解析 `§0`–`§f` 的 16 色及粗体、斜体、下划线和删除线。颜色码清除已有样式，`§r` 恢复主题默认色和普通样式。`§k` 保留原字形，客户端首次遇见时记录一条 WARN。未知序列跳过并计数，保留相邻正文和显式换行。源文本超过 2048 个码点时，取前 2047 个码点并追加 `…`，截断点上的半个格式码直接丢弃。 [QuestDetailText.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/QuestDetailText.java)
+
+排版沿用 `BreakIterator` 断行、空行和正文裁剪。先按带样式的字宽换行，再按同色同样式的范围绘制。描述解析结果存入 64 项客户端 LRU，键保存有界文本和截断状态，哈希碰撞再按文本相等性区分。帧绘制使用已排好的行。Loom 重映射中间 jar 的 `javap -p -c -s` 核实了 `FontRenderer.drawString(Ljava/lang/String;III)I` 的样式重置、`§l/o/n/m` 的分派和粗体每个 UTF-16 单元的额外进位。 [QuestDetailPanel.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/QuestDetailPanel.java) [MiteCanvasDrawTarget.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/MiteCanvasDrawTarget.java)
+
+| 验证 | 断言 |
+|---|---|
+| 两帧 ARGB | `(201,97)` 为 `FFFF5555`，`(202,97)` 为 `FF55FF55`，`(203,97)` 在 `§r` 后为 `FFFFFFFF`。逻辑用例另验证 `§r` 恢复非白色主题值 `C0123456`。 |
+| 粗体换行与长文 | 158 像素正文内，79 个双宽字填满首行，第 80 个字在次行的 `(201,107)` 和 `(202,107)` 保持红色，绿色从 `(203,107)` 开始。滚动后可见中文和 `…`，栅格仍限制在正文区域。 |
+| 非法输入和缓存 | 样例中的五个非法序列均计入计数，两个含 `§k` 的描述共触发一次 WARN。2048 个补充字符完整保留，超限时按码点裁剪。值相等的两个字符串重新排版时得到同一个解析对象，哈希碰撞的 `Aa` 和 `BB` 返回各自的文本。 |
+
+变异前两组定向测试合计 **55 / 0 / 0 / 0**。每次反转使用 `./gradlew --offline test --rerun-tasks --console=plain` 和 `--tests`，核对实际源码及 JUnit XML 后用 `cmp` 和 SHA-256 验证恢复。 [QuestDetailPanelRasterTest.java](../src/test/java/com/github/postyizhan/betterquesting/platform/fml/client/QuestDetailPanelRasterTest.java) [QuestDetailTextTest.java](../src/test/java/com/github/postyizhan/betterquesting/client/gui/QuestDetailTextTest.java)
+
+| 临时变异 | XML 四元组 | 失败断言 |
+|---|---|---|
+| 把格式码当普通字符 | 3 / 2 / 0 / 0 | `legacyDescriptionPaintsDifferentColorsAndResetOnEveryDraw` 的红色像素从 `FFFF5555` 变为 `FFFFFFFF`。`boldDescriptionWrapsUsingItsGlyphWidthAndKeepsItsStyle` 的首行末列变为底色 `FF1A1A1A`。长文滚动裁剪仍通过。 |
+| 绕过解析缓存 | 9 / 2 / 0 / 0 | `secondLayoutReusesTheParseAndHashCollisionsKeepDistinctText` 和 `repeatedUseKeepsAParseCachedAsOlderEntriesAreEvicted` 的对象复用断言失败。 |
+
+恢复后执行 `./gradlew --offline clean test --rerun-tasks --console=plain`。461 份 JUnit XML 汇总 **4732 / 0 / 0 / 0**，本批新增 9 项逻辑和 2 项无头栅格用例。
+
+真实客户端的字形和 GUI 缩放待验。指定异源审核待补。Claude 两次 OK 探针返回 `403 Insufficient account balance`，Antigravity Gemini 返回 `403 PERMISSION_DENIED`，已配置网关的 Gemini Carbon 与 Hydrogen Sonar 返回 `404 model_not_found`，网关目录无 Claude 或 Gemini 模型。
 
 ## 13. 阶段 10 可选兼容模块
 
