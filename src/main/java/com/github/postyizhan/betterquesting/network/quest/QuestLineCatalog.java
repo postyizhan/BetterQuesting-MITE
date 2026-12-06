@@ -2,7 +2,9 @@ package com.github.postyizhan.betterquesting.network.quest;
 
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
+import com.github.postyizhan.betterquesting.questing.QuestLine;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
+import com.github.postyizhan.betterquesting.questing.edit.EditFieldLimits;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -16,6 +18,8 @@ import java.util.UUID;
 
 /** A detached, ordered list of chapters and their stored membership at one database revision. */
 public record QuestLineCatalog(long revision, List<QuestLineCatalog.Chapter> chapters) {
+    private static final int ICON_EXTENSION = 0x49434F4E; // ICON
+
     public QuestLineCatalog {
         chapters = List.copyOf(chapters);
         if (revision < 0 || chapters.size() > LoginChapterSnapshot.MAX_CHAPTERS) {
@@ -31,9 +35,14 @@ public record QuestLineCatalog(long revision, List<QuestLineCatalog.Chapter> cha
         }
     }
 
-    public record Chapter(UUID id, String name, List<UUID> members) {
+    public record Chapter(UUID id, String name, List<UUID> members, String iconId) {
+        public Chapter(UUID id, String name, List<UUID> members) {
+            this(id, name, members, "");
+        }
+
         public Chapter {
             Objects.requireNonNull(id);
+            iconId = EditFieldLimits.lineIconOrEmpty(iconId);
             members = List.copyOf(members);
             if (name.length() > LoginChapterSnapshot.MAX_NAME_UTF16
                 || members.size() > LoginChapterSnapshot.MAX_NODES_PER_CHAPTER
@@ -47,12 +56,13 @@ public record QuestLineCatalog(long revision, List<QuestLineCatalog.Chapter> cha
         synchronized (database) {
             return new QuestLineCatalog(revision, database.copyForDefinitionEdit().getOrderedEntries().stream()
                 .map(entry -> new Chapter(entry.getKey(), entry.getValue().getProperty(NativeProps.NAME),
-                    entry.getValue().orderedEntries().map(Map.Entry::getKey).toList()))
+                    entry.getValue().orderedEntries().map(Map.Entry::getKey).toList(),
+                    entry.getValue().getProperty(QuestLine.ICON_ID)))
                 .toList());
         }
     }
 
-    void write(DataOutputStream out) throws IOException {
+    void write(DataOutputStream out, boolean includeIcons) throws IOException {
         out.writeLong(revision);
         out.writeInt(chapters.size());
         for (Chapter chapter : chapters) {
@@ -60,6 +70,10 @@ public record QuestLineCatalog(long revision, List<QuestLineCatalog.Chapter> cha
             out.writeUTF(chapter.name());
             out.writeInt(chapter.members().size());
             for (UUID id : chapter.members()) writeId(out, id);
+        }
+        if (includeIcons && chapters.stream().anyMatch(chapter -> !chapter.iconId().isEmpty())) {
+            out.writeInt(ICON_EXTENSION);
+            for (Chapter chapter : chapters) out.writeUTF(chapter.iconId());
         }
     }
 
@@ -81,6 +95,13 @@ public record QuestLineCatalog(long revision, List<QuestLineCatalog.Chapter> cha
             var members = new ArrayList<UUID>(size);
             for (int j = 0; j < size; j++) members.add(readId(in));
             chapters.add(new Chapter(id, name, members));
+        }
+        if (in.available() > 0) {
+            if (in.readInt() != ICON_EXTENSION || chapters.isEmpty()) throw new IOException("Invalid quest line icon extension");
+            for (int i = 0; i < chapters.size(); i++) {
+                Chapter chapter = chapters.get(i);
+                chapters.set(i, new Chapter(chapter.id(), chapter.name(), chapter.members(), in.readUTF()));
+            }
         }
         return new QuestLineCatalog(revision, chapters);
     }

@@ -1,5 +1,10 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
+import com.github.postyizhan.betterquesting.client.gui.CanvasNineSliceCommand;
+import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Converts canvas geometry and colours into the arguments needed by the platform primitives.
  */
@@ -26,12 +31,32 @@ public final class CanvasDrawGeometry {
         return new Corners(x, y, saturatingSum(x, width), saturatingSum(y, height));
     }
 
-    /** Normalized texture cuts, or null if the axis has no center texels between the borders. */
-    static double[] nineSliceTextureCuts(int size, int borderWidth) {
-        if (borderWidth <= 0 || size <= 2L * borderWidth) {
-            return null;
+    record TextureSlice(CanvasRect destination, CanvasRect source, boolean tiled) {}
+
+    /** Maps the panel's outside edges to equally sized source texels, even when corners are cropped. */
+    static List<TextureSlice> nineSlices(CanvasRect rect, int width, int height, int border, boolean tileCenter) {
+        int[] x = CanvasNineSliceCommand.destinationCuts(rect.x(), rect.width(), border);
+        int[] y = CanvasNineSliceCommand.destinationCuts(rect.y(), rect.height(), border);
+        int[] u = sourceCuts(x, width);
+        int[] v = sourceCuts(y, height);
+        List<TextureSlice> slices = new ArrayList<>(9);
+        for (int row = 0; row < 3; row++) {
+            for (int column = 0; column < 3; column++) {
+                if (x[column] < x[column + 1] && y[row] < y[row + 1]) {
+                    slices.add(new TextureSlice(slice(x, y, column, row), slice(u, v, column, row),
+                        tileCenter && row == 1 && column == 1));
+                }
+            }
         }
-        return new double[] {0, (double) borderWidth / size, (double) (size - borderWidth) / size, 1};
+        return slices;
+    }
+
+    private static int[] sourceCuts(int[] destination, int size) {
+        return new int[] {0, destination[1] - destination[0], size - (destination[3] - destination[2]), size};
+    }
+
+    private static CanvasRect slice(int[] x, int[] y, int column, int row) {
+        return new CanvasRect(x[column], y[row], x[column + 1] - x[column], y[row + 1] - y[row]);
     }
 
     /**

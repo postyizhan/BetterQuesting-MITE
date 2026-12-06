@@ -4,15 +4,22 @@ import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.client.gui.CanvasDrawTarget;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.CanvasTextCommand;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import net.minecraft.ResourceManager;
 
-/** Test rasterizer for half-open ARGB fills and one pixel of ink per text code point. */
+/** Test rasterizer for half-open ARGB fills, nearest-neighbor images and unit-width glyphs. */
 final class SoftwareCanvasDrawTarget implements CanvasDrawTarget {
+    private record PanelImage(ResourceKey texture, int border, boolean tileCenter) {}
+
     private final int width;
     private final int[] pixels;
     private final Deque<CanvasRect> clips = new ArrayDeque<>();
@@ -21,6 +28,9 @@ final class SoftwareCanvasDrawTarget implements CanvasDrawTarget {
     private final Map<ResourceKey, Integer> itemIconColors;
     private final List<ResourceKey> attemptedItemIcons = new ArrayList<>();
     private final int glyphHeight;
+    private final ResourceManager resources;
+    private final Map<PanelImage, Optional<BufferedImage>> panels = new HashMap<>();
+    private final Map<ResourceKey, Optional<BufferedImage>> icons = new HashMap<>();
 
     SoftwareCanvasDrawTarget(int width, int height) {
         this(width, height, Map.of());
@@ -31,9 +41,19 @@ final class SoftwareCanvasDrawTarget implements CanvasDrawTarget {
     }
 
     SoftwareCanvasDrawTarget(int width, int height, Map<ResourceKey, Integer> itemIconColors, int glyphHeight) {
+        this(width, height, itemIconColors, glyphHeight, null);
+    }
+
+    SoftwareCanvasDrawTarget(int width, int height, ResourceManager resources) {
+        this(width, height, Map.of(), 1, resources);
+    }
+
+    private SoftwareCanvasDrawTarget(int width, int height, Map<ResourceKey, Integer> itemIconColors, int glyphHeight,
+                                     ResourceManager resources) {
         this.width = width;
         this.glyphHeight = glyphHeight;
         this.itemIconColors = Map.copyOf(itemIconColors);
+        this.resources = resources;
         pixels = new int[width * height];
         clips.push(new CanvasRect(0, 0, width, height));
     }
@@ -94,19 +114,60 @@ final class SoftwareCanvasDrawTarget implements CanvasDrawTarget {
 
     @Override
     public boolean drawNineSlice(CanvasRect rect, ResourceKey texture, int border) {
+        return drawNineSlice(rect, texture, border, false);
+    }
+
+    @Override
+    public boolean drawNineSlice(CanvasRect rect, ResourceKey texture, int border, boolean tileCenter) {
         attemptedTextures.add(texture);
-        return false;
+        if (resources == null) return false;
+        var key = new PanelImage(texture, border, tileCenter);
+        BufferedImage image = panels.computeIfAbsent(key, panel -> Optional.ofNullable(
+            new MitePanelTexture(panel.texture(), panel.border(), panel.tileCenter()).loadImage(resources))).orElse(null);
+        if (image == null) return false;
+        for (var slice : CanvasDrawGeometry.nineSlices(rect, image.getWidth(), image.getHeight(), border, tileCenter)) {
+            blit(image, slice.source(), slice.destination(), slice.tiled());
+        }
+        return true;
     }
 
     @Override
     public boolean drawItemIcon(CanvasRect rect, ResourceKey texture) {
         attemptedItemIcons.add(texture);
         Integer color = itemIconColors.get(texture);
-        if (color == null) {
-            return false;
+        if (color != null) {
+            fillRectangle(rect.x(), rect.y(), rect.width(), rect.height(), color);
+            return true;
         }
-        fillRectangle(rect.x(), rect.y(), rect.width(), rect.height(), color);
+        if (resources == null) return false;
+        BufferedImage image = icons.computeIfAbsent(texture, key -> {
+            try {
+                return Optional.of(MiteCanvasResources.readTexture(resources, key));
+            } catch (IOException unavailable) {
+                return Optional.empty();
+            }
+        }).orElse(null);
+        if (image == null || image.getHeight() % image.getWidth() != 0) return false;
+        blit(image, new CanvasRect(0, 0, image.getWidth(), image.getWidth()), rect, false);
         return true;
+    }
+
+    private void blit(BufferedImage image, CanvasRect source, CanvasRect dest, boolean tiled) {
+        CanvasRect clip = clips.element();
+        int right = Math.min(dest.x() + dest.width(), clip.x() + clip.width());
+        int bottom = Math.min(dest.y() + dest.height(), clip.y() + clip.height());
+        for (int y = Math.max(dest.y(), clip.y()); y < bottom; y++) {
+            int sourceY = source.y() + sample(y - dest.y(), source.height(), dest.height(), tiled);
+            for (int x = Math.max(dest.x(), clip.x()); x < right; x++) {
+                int sourceX = source.x() + sample(x - dest.x(), source.width(), dest.width(), tiled);
+                int index = y * width + x;
+                pixels[index] = over(image.getRGB(sourceX, sourceY), pixels[index]);
+            }
+        }
+    }
+
+    private static int sample(int offset, int sourceSize, int destSize, boolean tiled) {
+        return tiled ? offset % sourceSize : (2 * offset + 1) * sourceSize / (2 * destSize);
     }
 
     @Override

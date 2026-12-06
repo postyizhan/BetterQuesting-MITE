@@ -73,7 +73,7 @@ public final class QuestLinePage {
         dialogBounds = new CanvasRect(content.x(), content.y() + header, content.width(), content.height() - header);
         tabs = chapterTabs.map(available -> {
             var row = new QuestLineTabs(new CanvasRect(content.x(), content.y(), content.width(), tabHeight),
-                theme, target, translate);
+                theme, target, translate, itemAppearance);
             row.replace(available, line.id());
             return row;
         }).orElse(null);
@@ -275,7 +275,8 @@ public final class QuestLinePage {
             selected = keep;
             detail.select(keep);
         }
-        tabs.replace(catalog.chapters().stream().map(chapter -> new Tab(chapter.id(), chapter.name(), chapter.members().size()))
+        tabs.replace(catalog.chapters().stream().map(chapter ->
+                new Tab(chapter.id(), chapter.name(), chapter.members().size(), chapter.iconId()))
             .toList(), next.id());
     }
 

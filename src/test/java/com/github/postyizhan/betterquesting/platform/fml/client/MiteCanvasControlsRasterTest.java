@@ -94,7 +94,7 @@ class MiteCanvasControlsRasterTest {
         screen.drawScreen(0, 0, 0);
         assertPixel(29, 46, 0xFF779AC5);
         assertPixel(55, 46, 0xFF404040);
-        assertPixel(82, 46, 0xFF686868);
+        assertPixel(82, 46, 0xFF404040);
 
         screen.mouseClicked(55, 46, 0);
         screen.drawScreen(55, 46, 0);

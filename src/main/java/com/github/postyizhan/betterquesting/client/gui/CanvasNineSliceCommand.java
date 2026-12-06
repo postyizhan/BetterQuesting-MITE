@@ -5,8 +5,12 @@ import java.util.Objects;
 
 /** A nine-slice image with a solid border fallback. A null texture requests the fallback. */
 public record CanvasNineSliceCommand(
-    CanvasRect rectangle, ResourceKey texture, int borderWidth, int fallbackColor
+    CanvasRect rectangle, ResourceKey texture, int borderWidth, int fallbackColor, boolean tileCenter
 ) implements CanvasCommand {
+    public CanvasNineSliceCommand(CanvasRect rectangle, ResourceKey texture, int borderWidth, int fallbackColor) {
+        this(rectangle, texture, borderWidth, fallbackColor, false);
+    }
+
     public CanvasNineSliceCommand {
         Objects.requireNonNull(rectangle, "rectangle");
         if (borderWidth <= 0 || borderWidth > CanvasRect.MAX_DIMENSION) {

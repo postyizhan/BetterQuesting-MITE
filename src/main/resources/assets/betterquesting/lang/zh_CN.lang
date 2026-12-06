@@ -3,6 +3,7 @@ item.betterquesting.quest_book.name=任务书
 betterquesting.gui.tab.quests=任务
 betterquesting.gui.tab.quest_lines=任务线
 betterquesting.gui.tab.bookmarks=书签
+betterquesting.gui.bookmarks.empty=暂无书签
 betterquesting.gui.quest_line.title=任务线
 betterquesting.gui.quest_line.all=全部任务
 betterquesting.gui.quest_line.empty=当前没有可显示的任务。

@@ -136,17 +136,21 @@ public record QuestEditReply(UUID connectionToken, String operationId, Result re
     }
 
     public List<Packet> packets() {
-        byte[] bytes = encode(result);
+        return packets(true);
+    }
+
+    public List<Packet> packets(boolean includeChapterIcons) {
+        byte[] bytes = encode(result, includeChapterIcons);
         if (bytes == null) {
             // Preserve the commit outcome if a legacy value exceeds even the NBT string limit.
             Status fallback = result.status() == Status.SAVED ? Status.REFRESH_FAILED : Status.FAILED;
-            bytes = encode(new Result(fallback));
+            bytes = encode(new Result(fallback), includeChapterIcons);
         }
         return FRAGMENTER.split(TRANSFERS.getAndIncrement(), bytes).stream()
             .<Packet>map(fragment -> new ReplyPacket(FRAGMENTS.encode(fragment), null)).toList();
     }
 
-    private byte[] encode(Result value) {
+    private byte[] encode(Result value, boolean includeChapterIcons) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(bytes)) {
             out.writeInt(MAGIC);
@@ -165,7 +169,7 @@ public record QuestEditReply(UUID connectionToken, String operationId, Result re
                 case TREE_READY -> value.tree().write(out, MAX_REPLY_BYTES);
                 case TREE_SAVED -> out.writeLong(value.revision());
                 case TREE_REJECTED, LINE_REJECTED -> out.writeUTF(value.reason().name());
-                case LINE_READY -> value.lines().write(out);
+                case LINE_READY -> value.lines().write(out, includeChapterIcons);
                 case LINE_SAVED -> {
                     out.writeLong(value.revision());
                     UUID created = value.createdLine();

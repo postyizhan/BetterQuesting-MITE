@@ -24,7 +24,8 @@ public record BQTheme(
     int slotSize,
     int slotGap,
     int selectionColor,
-    ResourceKey nineSliceTexture
+    ResourceKey nineSliceTexture,
+    boolean tileNineSliceCenter
 ) {
     public static final int SLOT_INSET = 2;
     public static final int DETAIL_SIDE_MIN_WIDTH = 280;
@@ -84,6 +85,18 @@ public record BQTheme(
         this(panelBackground, borderColor, titleBackground, titleText, contentBackground, accentColor, disabledColor,
             padding, borderWidth, titleHeight, nodeWidth, nodeHeight, columnGap, rowGap, controlNormal, controlHover,
             controlPressed, slotSize, slotGap, DEFAULT_SELECTION_COLOR, nineSliceTexture);
+    }
+
+    /** Creates a theme with a stretched nine-slice center. */
+    public BQTheme(
+        int panelBackground, int borderColor, int titleBackground, int titleText,
+        int contentBackground, int accentColor, int disabledColor, int padding, int borderWidth, int titleHeight,
+        int nodeWidth, int nodeHeight, int columnGap, int rowGap, int controlNormal, int controlHover, int controlPressed,
+        int slotSize, int slotGap, int selectionColor, ResourceKey nineSliceTexture
+    ) {
+        this(panelBackground, borderColor, titleBackground, titleText, contentBackground, accentColor, disabledColor,
+            padding, borderWidth, titleHeight, nodeWidth, nodeHeight, columnGap, rowGap, controlNormal, controlHover,
+            controlPressed, slotSize, slotGap, selectionColor, nineSliceTexture, false);
     }
 
     public BQTheme {

@@ -3,6 +3,7 @@ item.betterquesting.quest_book.name=Quest Book
 betterquesting.gui.tab.quests=Quests
 betterquesting.gui.tab.quest_lines=Lines
 betterquesting.gui.tab.bookmarks=Bookmarks
+betterquesting.gui.bookmarks.empty=No bookmarks yet.
 betterquesting.gui.quest_line.title=Quest Lines
 betterquesting.gui.quest_line.all=All Quests
 betterquesting.gui.quest_line.empty=No quests are available.

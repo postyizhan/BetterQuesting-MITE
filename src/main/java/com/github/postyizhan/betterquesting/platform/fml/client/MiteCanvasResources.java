@@ -4,7 +4,11 @@ import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.client.gui.ItemSlotRenderer;
 import com.github.postyizhan.betterquesting.platform.fml.MiteItemLookup;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
+import java.awt.image.BufferedImage;
+import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.io.InputStream;
+import javax.imageio.ImageIO;
 import net.minecraft.Icon;
 import net.minecraft.Item;
 import net.minecraft.ItemStack;
@@ -25,6 +29,15 @@ final class MiteCanvasResources {
     static ResourceLocation location(ResourceKey key) {
         // The resource manager handles missing files. Keep failed lookups out of MITE's HUD queue.
         return new ResourceLocation(key.getDomain(), key.getPath(), false);
+    }
+
+    static BufferedImage readTexture(ResourceManager manager, ResourceKey key) throws IOException {
+        try (InputStream input = open(manager, key)) {
+            if (input == null) throw new FileNotFoundException(key.toString());
+            BufferedImage image = ImageIO.read(input);
+            if (image == null) throw new IOException("unrecognized image format");
+            return image;
+        }
     }
 
     static ItemSlotRenderer.Appearance itemAppearance(ItemTypeSpec spec) {

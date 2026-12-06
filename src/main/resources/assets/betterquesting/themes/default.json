@@ -19,5 +19,5 @@
   "rowGap": 8,
   "slotSize": 20,
   "slotGap": 4,
-  "nineSliceTexture": null
+  "nineSliceTexture": "betterquesting:textures/gui/panel_default.png"
 }

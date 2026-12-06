@@ -55,13 +55,17 @@ public sealed class BqButton permits BqTab {
 
     /** Builds the fill and the label. The renderer clips the label to {@link #bounds()}. */
     public final CanvasModel canvas(BQTheme theme, String label) {
+        return canvas(theme, label, 0);
+    }
+
+    final CanvasModel canvas(BQTheme theme, String label, int leadingSpace) {
         if (bounds.width() == 0 || bounds.height() == 0) {
             return CanvasModel.empty();
         }
         CanvasModel.Builder canvas = CanvasModel.builder();
         addBackground(canvas, theme);
         if (!label.isEmpty()) {
-            int x = bounds.x() + Math.min(theme.padding(), (bounds.width() - 1) / 2);
+            int x = bounds.x() + labelPadding(bounds, theme) + leadingSpace;
             int y = bounds.y() + Math.max(0, (bounds.height() - QuestListCanvasModel.LINE_HEIGHT) / 2);
             int end = Math.min(label.length(), CanvasTextCommand.MAX_TEXT_LENGTH);
             if (end < label.length() && Character.isSurrogatePair(label.charAt(end - 1), label.charAt(end))) {
@@ -70,6 +74,10 @@ public sealed class BqButton permits BqTab {
             canvas.addText(x, y, label.substring(0, end), theme.titleText());
         }
         return canvas.build();
+    }
+
+    static int labelPadding(CanvasRect bounds, BQTheme theme) {
+        return Math.min(theme.padding(), (bounds.width() - 1) / 2);
     }
 
     void addBackground(CanvasModel.Builder canvas, BQTheme theme) {

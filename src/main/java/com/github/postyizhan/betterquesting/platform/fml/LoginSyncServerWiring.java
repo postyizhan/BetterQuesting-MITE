@@ -388,7 +388,9 @@ public final class LoginSyncServerWiring {
 
         List<byte[]> encodedPayloads = new ArrayList<>(payloadCount);
         requiredQuestPayload.map(LoginBulkPayloadCodec::encode).ifPresent(encodedPayloads::add);
-        requiredChapterPayload.map(LoginBulkPayloadCodec::encode).ifPresent(encodedPayloads::add);
+        boolean includeChapterIcons = expected.session.supportsFeature(LoginSyncProtocol.CHAPTER_ICONS);
+        requiredChapterPayload.map(payload -> LoginBulkPayloadCodec.encode(payload, includeChapterIcons))
+            .ifPresent(encodedPayloads::add);
         encodedPayloads.addAll(payloads);
         typedPayload.map(LoginBulkPayloadCodec::encode).ifPresent(encodedPayloads::add);
         requiredNamePayload.map(LoginBulkPayloadCodec::encode).ifPresent(encodedPayloads::add);
@@ -535,6 +537,11 @@ public final class LoginSyncServerWiring {
      */
     static Optional<UUID> currentConnectionToken(Object serverOwner, Object handler) {
         return PRODUCTION.connectionTokenOf(serverOwner, handler);
+    }
+
+    static boolean supportsFeature(Object serverOwner, Object handler, long feature) {
+        Binding binding = PRODUCTION.currentBinding(serverOwner, handler);
+        return binding != null && binding.session.supportsFeature(feature);
     }
 
     Optional<UUID> connectionTokenOf(Object serverOwner, Object handler) {

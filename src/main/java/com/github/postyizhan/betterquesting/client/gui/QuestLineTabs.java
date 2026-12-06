@@ -1,17 +1,30 @@
 package com.github.postyizhan.betterquesting.client.gui;
 
+import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineSource.Tab;
+import com.github.postyizhan.betterquesting.core.BetterQuestingConstants;
+import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
 /** Scrollable chapter tabs. A drag reports the destination's final position in the chapter list. */
 final class QuestLineTabs {
+    private static final int ICON_SIZE = 12;
+    private static final int ICON_GAP = 3;
+    private static final ResourceKey DEFAULT_ICON = new ResourceKey(
+        BetterQuestingConstants.RESOURCE_DOMAIN, "textures/items/quest_book.png");
+
     private final CanvasRect bounds;
     private final BQTheme theme;
     private final CanvasDrawTarget target;
     private final UnaryOperator<String> translate;
+    private final Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance;
+    private final Map<String, ResourceKey> iconTextures = new HashMap<>();
     private final int capacity;
     private List<Tab> tabs = List.of();
     private BqControls controls = new BqControls(List.of());
@@ -22,16 +35,19 @@ final class QuestLineTabs {
     private int downY;
     private boolean dragged;
 
-    QuestLineTabs(CanvasRect bounds, BQTheme theme, CanvasDrawTarget target, UnaryOperator<String> translate) {
+    QuestLineTabs(CanvasRect bounds, BQTheme theme, CanvasDrawTarget target, UnaryOperator<String> translate,
+                  Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance) {
         this.bounds = bounds;
         this.theme = theme;
         this.target = target;
         this.translate = translate;
+        this.itemAppearance = itemAppearance;
         capacity = Math.max(1, bounds.width() / 95);
     }
 
     void replace(List<Tab> next, UUID selection) {
         tabs = List.copyOf(next);
+        iconTextures.clear();
         select(selection);
     }
 
@@ -53,7 +69,7 @@ final class QuestLineTabs {
         for (int i = 0; i < next.size(); i++) {
             Tab tab = next.get(i);
             if (tab.id().equals(id)) {
-                next.set(i, new Tab(id, tab.name(), Math.max(0, tab.nodeCount() + difference)));
+                next.set(i, new Tab(id, tab.name(), Math.max(0, tab.nodeCount() + difference), tab.iconId()));
                 replace(next, selected);
                 return;
             }
@@ -78,8 +94,8 @@ final class QuestLineTabs {
             var rect = cell(start, end - start);
             String name = QuestListCanvasModel.line(translate.apply(tab.name()), 256);
             String suffix = " (" + tab.nodeCount() + ")";
-            int pad = Math.min(theme.padding(), Math.max(0, (rect.width() - 1) / 2));
-            int limit = rect.width() - pad - target.textWidth(suffix);
+            int pad = BqButton.labelPadding(rect, theme);
+            int limit = rect.width() - pad - iconSpace(iconSize(rect)) - target.textWidth(suffix);
             while (!name.isEmpty() && target.textWidth(name) > limit) {
                 name = name.substring(0, name.offsetByCodePoints(name.length(), -1));
             }
@@ -96,12 +112,45 @@ final class QuestLineTabs {
     void draw(CanvasRenderAdapter renderer, int x, int y, boolean reorder) {
         move(x, y);
         for (BqButton button : controls.inPaintOrder()) {
-            renderer.draw(button.canvas(theme, button.labelKey()), button.bounds());
+            CanvasRect area = button.bounds();
+            int iconSize = button instanceof BqTab ? iconSize(area) : 0;
+            renderer.draw(button.canvas(theme, button.labelKey(), iconSpace(iconSize)), area);
+            if (iconSize > 0) {
+                Tab chapter = tabs.get(Integer.parseInt(button.id()));
+                drawIcon(chapter.iconId(), new CanvasRect(area.x() + BqButton.labelPadding(area, theme),
+                    area.y() + (area.height() - iconSize) / 2, iconSize, iconSize));
+            }
             if (reorder && dragged && isTab(pressed) && button instanceof BqTab
-                && button.bounds().contains(x, y) && button.bounds().width() > 0 && button.bounds().height() > 0) {
-                CanvasRect area = button.bounds();
+                && area.contains(x, y)) {
                 target.fillRectangle(area.x(), area.y(), area.width(), 1, theme.selectionColor());
             }
+        }
+    }
+
+    private int iconSize(CanvasRect area) {
+        int room = area.width() - BqButton.labelPadding(area, theme) - ICON_GAP - 1;
+        return Math.max(0, Math.min(ICON_SIZE, Math.min(area.height() - 2, room / 3)));
+    }
+
+    private static int iconSpace(int size) {
+        return size == 0 ? 0 : size + ICON_GAP;
+    }
+
+    private void drawIcon(String iconId, CanvasRect bounds) {
+        ResourceKey texture = iconId.isEmpty() ? DEFAULT_ICON : iconTextures.computeIfAbsent(iconId, this::resolveIcon);
+        if (target.drawItemIcon(bounds, texture)) return;
+        if (!DEFAULT_ICON.equals(texture) && target.drawItemIcon(bounds, DEFAULT_ICON)) return;
+        target.fillRectangle(bounds.x(), bounds.y(), bounds.width(), bounds.height(), theme.titleText());
+    }
+
+    private ResourceKey resolveIcon(String id) {
+        ItemTypeSpec spec = new ItemTypeSpec();
+        spec.itemId = id;
+        try {
+            ItemSlotRenderer.Appearance appearance = itemAppearance.apply(spec);
+            return appearance == null || appearance.texture() == null ? DEFAULT_ICON : appearance.texture();
+        } catch (RuntimeException unavailableItem) {
+            return DEFAULT_ICON;
         }
     }
 

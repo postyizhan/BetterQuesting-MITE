@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.network.sync;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -67,6 +68,39 @@ class LoginChapterSnapshotCodecTest {
         assertEquals(65_536, LoginChapterSnapshot.MAX_TOTAL_NODES);
         assertEquals(new LoginChapterSnapshot(List.of()),
             LoginChapterSnapshotCodec.decode(encoded).orElseThrow());
+    }
+
+    @Test
+    void optionalIconsCannotCrowdOutAChapterSnapshotAtTheWireLimit() {
+        String name = "Chapter";
+        String icon = "minecraft:book";
+        int count = 512;
+        var emptyChapter = new LoginChapterSnapshot.Chapter(FIRST_CHAPTER, name, "", EnumQuestVisibility.NORMAL,
+            "", 256, List.of(), icon);
+        int overhead = LoginChapterSnapshotCodec.encode(new LoginChapterSnapshot(List.of(emptyChapter)), false).length
+            - LoginChapterSnapshotCodec.MIN_ENCODED_BYTES;
+        String description = "x".repeat((LoginChapterSnapshotCodec.MAX_ENCODED_BYTES
+            - LoginChapterSnapshotCodec.MIN_ENCODED_BYTES) / count - overhead);
+        var chapters = new ArrayList<LoginChapterSnapshot.Chapter>();
+        for (int i = 0; i < count; i++) {
+            chapters.add(new LoginChapterSnapshot.Chapter(new UUID(0, i), name, description, EnumQuestVisibility.NORMAL,
+                "", 256, List.of(), icon));
+        }
+        var snapshot = new LoginChapterSnapshot(chapters);
+
+        byte[] legacy = LoginChapterSnapshotCodec.encode(snapshot, false);
+        assertTrue(legacy.length > LoginChapterSnapshotCodec.MAX_ENCODED_BYTES - count);
+        assertArrayEquals(legacy, LoginChapterSnapshotCodec.encode(snapshot));
+    }
+
+    @Test
+    void optionalIconMustBeAStringAndInvalidItemIdsUseTheDefault() {
+        var chapter = chapterTag(FIRST_CHAPTER, "NORMAL", List.of());
+        chapter.setString("iconId", "bad item id");
+        byte[] invalidIcon = BoundedNbtWireCodec.encode(root(chapter), WIDE);
+        assertEquals("", LoginChapterSnapshotCodec.decode(invalidIcon).orElseThrow().chapters().get(0).iconId());
+        chapter.setInteger("iconId", 1);
+        assertRejected(root(chapter));
     }
 
     @Test

@@ -11,7 +11,7 @@ public record QuestListPanelLayout(
 ) {
     public static final String QUESTS_TAB = "quests";
     public static final String QUEST_LINES_TAB = "quest_lines";
-    private static final String BOOKMARKS_TAB = "bookmarks";
+    public static final String BOOKMARKS_TAB = "bookmarks";
     private static final List<String> TAB_IDS = List.of(QUESTS_TAB, QUEST_LINES_TAB, BOOKMARKS_TAB);
     private static final int TAB_HEIGHT = QuestListCanvasModel.LINE_HEIGHT;
 
@@ -48,7 +48,8 @@ public record QuestListPanelLayout(
 
         CanvasModel.Builder chrome = CanvasModel.builder()
             .addRectangle(panel, theme.panelBackground())
-            .add(new CanvasNineSliceCommand(panel, theme.nineSliceTexture(), border, theme.borderColor()))
+            .add(new CanvasNineSliceCommand(panel, theme.nineSliceTexture(), border, theme.borderColor(),
+                theme.tileNineSliceCenter()))
             .addRectangle(titleBounds, theme.titleBackground())
             .addRectangle(contentBounds, theme.contentBackground());
 
@@ -93,7 +94,7 @@ public record QuestListPanelLayout(
             new CanvasRect(content.x(), content.y() + graphSize + gap, content.width(), detailSize));
     }
 
-    /** Creates a screen-local tab row. The bookmarks page is unavailable in this slice. */
+    /** Creates a screen-local tab row. */
     public BqControls createControls(String selectedTab) {
         int width = tabsBounds.width();
         int height = tabsBounds.height();
@@ -111,8 +112,7 @@ public record QuestListPanelLayout(
                 String id = TAB_IDS.get(index);
                 CanvasRect bounds = new CanvasRect(tabsBounds.x() + start + index * gap, tabsBounds.y(),
                     end - start, height);
-                controls.add(new BqTab(id, bounds, "betterquesting.gui.tab." + id,
-                    !BOOKMARKS_TAB.equals(id), id.equals(selectedTab)));
+                controls.add(new BqTab(id, bounds, "betterquesting.gui.tab." + id, true, id.equals(selectedTab)));
             }
         }
         return new BqControls(controls);

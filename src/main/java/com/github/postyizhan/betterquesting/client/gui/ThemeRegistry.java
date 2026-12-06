@@ -94,7 +94,7 @@ public final class ThemeRegistry {
             dimensionOrDefault(fields, "slotSize", BQTheme.DEFAULT.slotSize()),
             dimensionOrDefault(fields, "slotGap", BQTheme.DEFAULT.slotGap()),
             colorOrDefault(fields, "selectionColor", BQTheme.DEFAULT.selectionColor()),
-            texture(fields.get("nineSliceTexture")));
+            texture(fields.get("nineSliceTexture")), Boolean.parseBoolean(fields.get("tileNineSliceCenter")));
     }
 
     private static Map<String, String> readFields(JsonReader json) throws IOException {
@@ -109,6 +109,7 @@ public final class ThemeRegistry {
                 case "panelBackground", "borderColor", "titleBackground", "titleText",
                     "contentBackground", "accentColor", "disabledColor", "controlNormal", "controlHover",
                     "controlPressed", "selectionColor", "nineSliceTexture" -> expected = JsonToken.STRING;
+                case "tileNineSliceCenter" -> expected = JsonToken.BOOLEAN;
                 default -> {
                     json.skipValue();
                     continue;
@@ -124,7 +125,7 @@ public final class ThemeRegistry {
                 if (json.peek() != expected) {
                     throw new IllegalArgumentException("invalid type for " + name);
                 }
-                fields.put(name, json.nextString());
+                fields.put(name, expected == JsonToken.BOOLEAN ? Boolean.toString(json.nextBoolean()) : json.nextString());
             }
         }
         json.endObject();

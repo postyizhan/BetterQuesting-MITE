@@ -77,7 +77,8 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
 
     @Override
     public Optional<List<Tab>> tabs() {
-        return Optional.of(chapters().stream().map(chapter -> new Tab(chapter.id(), chapter.name(), chapter.members().size()))
+        return Optional.of(chapters().stream().map(chapter ->
+                new Tab(chapter.id(), chapter.name(), chapter.members().size(), chapter.iconId()))
             .toList());
     }
 
@@ -92,7 +93,7 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
         return catalog.get().map(QuestLineCatalog::chapters).orElseGet(() ->
             chapters.get().stream().flatMap(snapshot -> snapshot.chapters().stream())
                 .map(chapter -> new Chapter(chapter.chapterId(), chapter.name(),
-                    chapter.nodes().stream().map(LoginChapterSnapshot.Node::questId).toList()))
+                    chapter.nodes().stream().map(LoginChapterSnapshot.Node::questId).toList(), chapter.iconId()))
                 .toList());
     }
 

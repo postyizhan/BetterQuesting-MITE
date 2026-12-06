@@ -206,7 +206,8 @@ public final class CanvasRenderAdapter implements CanvasAdapterListener {
             if (rect.width() <= 0 || rect.height() <= 0) {
                 return false;
             }
-            if (image.texture() == null || !target.drawNineSlice(rect, image.texture(), image.borderWidth())) {
+            if (image.texture() == null
+                || !target.drawNineSlice(rect, image.texture(), image.borderWidth(), image.tileCenter())) {
                 drawFallbackBorder(rect, image.borderWidth(), image.fallbackColor());
             }
             return true;

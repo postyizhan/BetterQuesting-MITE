@@ -2,6 +2,7 @@ package com.github.postyizhan.betterquesting.client.gui;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,8 +30,10 @@ class ThemeRegistryTest {
             return bytes(packagedDefault());
         }, warnings::add);
 
-        assertEquals(BQTheme.DEFAULT, registry.resolve(null));
-        assertEquals(BQTheme.DEFAULT, registry.resolve("  "));
+        BQTheme theme = registry.resolve(null);
+        assertEquals(new ResourceKey("betterquesting", "textures/gui/panel_default.png"), theme.nineSliceTexture());
+        assertFalse(theme.tileNineSliceCenter());
+        assertEquals(theme, registry.resolve("  "));
         assertTrue(warnings.isEmpty());
     }
 
@@ -91,7 +94,7 @@ class ThemeRegistryTest {
 
     @Test
     void oldThemesUseTheDefaultSlotDimensions() throws IOException {
-        String custom = packagedDefault().replace("  \"slotSize\": 20,\n", "").replace("  \"slotGap\": 4,\n", "");
+        String custom = solidDefault().replace("  \"slotSize\": 20,\n", "").replace("  \"slotGap\": 4,\n", "");
         List<String> warnings = new ArrayList<>();
 
         assertEquals(BQTheme.DEFAULT, new ThemeRegistry(key -> bytes(custom), warnings::add).resolve("legacy"));
@@ -101,7 +104,7 @@ class ThemeRegistryTest {
     @ParameterizedTest
     @CsvSource({"slotSize,20,4", "slotGap,4,-1"})
     void invalidSlotDimensionsUseTheDefaultTheme(String field, int from, int to) throws IOException {
-        String valid = packagedDefault();
+        String valid = solidDefault();
         String invalid = valid.replace("\"" + field + "\": " + from, "\"" + field + "\": " + to);
         List<String> warnings = new ArrayList<>();
         ThemeRegistry registry = new ThemeRegistry(
@@ -141,10 +144,11 @@ class ThemeRegistryTest {
         "\"borderWidth\": 1, \"borderWidth\": 2",
         "\"borderWidth\": 1, \"nodeHeight\": 12",
         "\"borderWidth\": 1, \"controlHover\": \"#FF536982\"",
-        "\"borderWidth\": 1, \"nineSliceTexture\": \"../panel.png\""
+        "\"borderWidth\": 1, \"nineSliceTexture\": \"../panel.png\"",
+        "\"borderWidth\": 1, \"tileNineSliceCenter\": \"true\""
     })
     void malformedThemeFallsBackWithOneWarning(String invalid) throws IOException {
-        String valid = packagedDefault();
+        String valid = solidDefault();
         String document = invalid.startsWith("\"")
             ? valid.replace("\"nineSliceTexture\": null", "\"extra\": null")
                 .replace("\"borderWidth\": 1", invalid)
@@ -159,7 +163,7 @@ class ThemeRegistryTest {
 
     @Test
     void invalidIdIsNeverPassedToTheResourceManager() throws IOException {
-        String valid = packagedDefault();
+        String valid = solidDefault();
         List<String> warnings = new ArrayList<>();
         ThemeRegistry registry = new ThemeRegistry(key -> {
             assertEquals(DEFAULT, key);
@@ -196,6 +200,10 @@ class ThemeRegistryTest {
         }, warnings::add).resolve("default"));
         assertEquals(1, warnings.size());
         assertTrue(warnings.get(0).contains("using built-in default"));
+    }
+
+    private static String solidDefault() throws IOException {
+        return packagedDefault().replace("\"betterquesting:textures/gui/panel_default.png\"", "null");
     }
 
     private static String packagedDefault() throws IOException {

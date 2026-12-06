@@ -12,6 +12,7 @@ import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Result;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Status;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditRequest;
 import com.github.postyizhan.betterquesting.network.quest.QuestLineEditRequest;
+import com.github.postyizhan.betterquesting.network.sync.LoginSyncProtocol;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Rejected;
 import java.nio.ByteBuffer;
@@ -64,7 +65,8 @@ final class QuestEditServerWiring {
             player.sendChatToPlayer(ChatMessageComponent.createFromText("[BetterQuesting] " + response.chat()));
         }
         if (response.result() != null && token != null && token.equals(request.connectionToken())) {
-            for (var packet : new QuestEditReply(token, request.operationId(), response.result()).packets()) {
+            boolean includeChapterIcons = LoginSyncServerWiring.supportsFeature(server, handler, LoginSyncProtocol.CHAPTER_ICONS);
+            for (var packet : new QuestEditReply(token, request.operationId(), response.result()).packets(includeChapterIcons)) {
                 Network.sendToClient(player, packet);
             }
         }

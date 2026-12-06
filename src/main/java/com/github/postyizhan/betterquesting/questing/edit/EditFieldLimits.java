@@ -47,6 +47,10 @@ public final class EditFieldLimits {
         return id != null && id.length() <= LINE_ICON.maxChars() && ITEM_ID.matcher(id).matches();
     }
 
+    public static String lineIconOrEmpty(String id) {
+        return validLineIcon(id) ? id : "";
+    }
+
     /** Why a field was rejected. */
     public enum Violation {
         /** The value passed validation. */

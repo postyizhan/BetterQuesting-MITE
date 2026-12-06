@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.client.gui;
 
+import com.github.postyizhan.betterquesting.questing.edit.EditFieldLimits;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -31,10 +32,15 @@ public interface QuestLineSource {
         return integratedHost ? database : snapshot;
     }
 
-    record Tab(UUID id, String name, int nodeCount) {
+    record Tab(UUID id, String name, int nodeCount, String iconId) {
+        public Tab(UUID id, String name, int nodeCount) {
+            this(id, name, nodeCount, "");
+        }
+
         public Tab {
             Objects.requireNonNull(id, "id");
             Objects.requireNonNull(name, "name");
+            iconId = EditFieldLimits.lineIconOrEmpty(iconId);
         }
     }
 
