@@ -159,11 +159,13 @@ class InviteSyncServerWiringTest {
         assertTrue(parties.invitations().invitesFor(invitee.id()).isEmpty());
 
         post(2);
+        int beforeAccept = parties.getValue(PARTY).getMembers().size();
         send(invitee, Request.accept(2, PARTY));
         assertRevoked(Status.ACCEPTED, next(invitee));
         assertEquals(Status.ACCEPTED, next(invitee).status());
         assertEquals(PARTY, parties.getParty(invitee.id()).getID());
         assertEquals(EnumPartyStatus.MEMBER, parties.getValue(PARTY).getStatus(invitee.id()));
+        assertEquals(beforeAccept + 1, parties.getValue(PARTY).getMembers().size());
         assertTrue(parties.invitations().invitesFor(invitee.id()).isEmpty());
     }
 

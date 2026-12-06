@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+阶段 7 队伍成员界面与邀请通知从干净副本的 **4552 / 0 / 0 / 0** 增至 **4559 / 0 / 0 / 0**，离线全量重跑汇总 451 份 JUnit XML。已接通的交互、队伍动作通道缺口及三次反转见 §12.165。
+
 阶段 7 领奖并发与恢复取证从干净副本 `04002af` 的 **4472 / 0 / 0 / 0** 增至 **4552 / 0 / 0 / 0**。离线全量复跑汇总 450 份 JUnit XML。首次全量的单次深层 JSON 用例失败、领奖复现及反转见 §12.164。
 
 阶段 5 主题贴图、章节图标与书签空态从干净副本 `0990175` 的 **4454 / 0 / 0 / 0** 增至 **4472 / 0 / 0 / 0**。离线全量重跑汇总 449 份 JUnit XML，资源路径、像素和三次变异见 §12.163。
@@ -4629,6 +4631,26 @@ Linux aarch64、Java 17 上用隔离专服执行真实服务端玩家的致死�
 全量命令 `./gradlew --offline test --rerun-tasks --console=plain`。原始 HEAD 的开工与归档对照均为 **4472 / 0 / 0 / 0**。修复后首次全量为 **4552 / 1 / 0 / 0**，既有 `deeplyNestedDocumentIsRejectedNotSilentlyAccepted` 期望 20000 层 JSON 解析抛异常，实际解析返回。当前树全量复跑为 **4552 / 0 / 0 / 0**，触发条件待定位。 [DatabaseFixtureTest.java](../src/test/java/com/github/postyizhan/betterquesting/core/storage/json/DatabaseFixtureTest.java#L297)
 
 指定的异源审核待补。Claude 烟测返回 `403 Insufficient account balance`，配置的两个 Gemini 路由均返回 `404 model_not_found`，Antigravity CLI 报告未登录。已配置网关的 DeepSeek 补审两次截断，Qwen 补审请求超时，均未形成报告。
+
+### 12.165 阶段 7 队伍成员界面与邀请通知
+
+游戏内默认按 `P` 打开队伍界面，可在 ManyLib 重绑。成员按队长优先、名称排序。在线名称来自原版玩家列表，离线名称来自当前连接的 `name_sync` 缓存或集成服务器的名称缓存，缺名时显示 UUID。显示已有的共享奖励属性和共享进度不可用原因。运行时接线复用 ManyLib 的 HUD 绘制和客户端 tick。原版 API 由 Loom 重映射中间 jar 的 `javap` 核实，`NetClientHandler.handlePlayerInfo` 按连接标志更新 `playerInfoList`。 [MitePartyScreen.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/MitePartyScreen.java)
+
+`invite_sync` 的收件箱推送在 HUD 右上角提示，打开队伍界面后可接受、拒绝或忽略。每次显示持续 10 秒，同一连接内按队伍 ID 和到期时间去重。忽略只关闭通知。接受和拒绝发送现有请求并等待对应 operation ID 的回执，按 lang 键显示结果。接受回执触发一次队伍读取，成员只在 `party_sync` 快照到达后更新。队伍界面打开时每 5.1 秒尝试读取，符合现有单连接节流，收到 `NO_PARTY` 后首次绘制即为空态。 [InviteSyncClientWiring.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/InviteSyncClientWiring.java) [PartySyncClientWiring.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/PartySyncClientWiring.java)
+
+当前启动只为队伍注册 `party_sync` 与 `invite_sync`。§12.70 的 `PartyActionCodec` 提供消息编解码，§12.72 的 `PartyActionRouter` 返回路由判定。生产动作处理器、操作结果回包和主动移出推送尚未接通，创建、踢人、转让及退队入口禁用。共享进度缺少队伍属性和变更动作，§12.157 的 `betterquesting:party_share_rewards` 控制奖励发放。 [CommonBootstrap.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/CommonBootstrap.java#L83) [PartyActionRouter.java](../src/main/java/com/github/postyizhan/betterquesting/network/party/PartyActionRouter.java#L134)
+
+新栅格用例检查 3 行成员的顺序和像素、角色与在线标识、共享奖励状态、空态、通知命中与断线清理。接受用例验证回执与成员快照之间仍为空态，更新后成员数增加 1。原有服务端邀请往返用例也确认实际队伍人数增加 1。首次全量 **4559 / 1 / 0 / 0**，失败为原打开入口白名单遗漏 `MitePartyScreen`，补入该入口并断言它使用当前连接打开且只有一处调用后，全量 `./gradlew --offline clean test --rerun-tasks --console=plain` 的 451 份 XML 为 **4559 / 0 / 0 / 0**。 [PartyPanelRasterTest.java](../src/test/java/com/github/postyizhan/betterquesting/platform/fml/client/PartyPanelRasterTest.java)
+
+三项变异分别执行 `./gradlew --offline test --rerun-tasks --console=plain --tests '*PartyPanelRasterTest'`，每次查看失败 XML 与变异源码后逐项恢复，三份源码的 SHA-256 与变异前一致。
+
+| 临时变异 | XML 四元组 | 失败用例与实得 |
+|---|---|---|
+| 移除绘制踢人与转让时的队长门槛 | 7 / 1 / 0 / 0 | `nonLeaderKeepsKickAndTransferPixelsAsPanelBackground`，踢人位置由底色 `0xFF1A1A1A` 变为按钮色 `0xFF686868` |
+| 收到 `NO_PARTY` 时保留旧成员快照 | 7 / 1 / 0 / 0 | `evictionSnapshotImmediatelyClearsRosterAndRendersEmptyState`，仍看到原来的两名成员 |
+| 移除邀请去重 | 7 / 2 / 0 / 0 | `declinedInviteDisappearsAndSameDeadlineCannotOpenItAgain` 与 `repeatedPushDoesNotRestartTenSecondTimerAndIgnoreSendsNoResponse`，同一邀请在拒绝或超时后重弹 |
+
+图形客户端实测和异源审核待补。Claude 烟测返回 `403 Insufficient account balance`，已配置的两个 Gemini 路由均返回 `model_not_found`。
 
 ## 13. 阶段 10 可选兼容模块
 

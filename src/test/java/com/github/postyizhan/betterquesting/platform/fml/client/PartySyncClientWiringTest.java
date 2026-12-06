@@ -150,8 +150,10 @@ class PartySyncClientWiringTest {
 
         wiring.login(new Object(), true);
         assertTrue(wiring.entries().isEmpty());
+        wiring.refreshWhenReady(false);
         assertEquals(2, sent.size());
-        assertFalse(wiring.send(PartySyncRequest.everything()));
+        wiring.refreshWhenReady(true);
+        assertEquals(3, sent.size());
     }
 
     @Test

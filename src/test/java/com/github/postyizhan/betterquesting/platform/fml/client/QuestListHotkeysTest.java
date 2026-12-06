@@ -24,15 +24,18 @@ import org.junit.jupiter.api.Test;
  */
 class QuestListHotkeysTest {
     @Test
-    void configExposesTheOpenQuestsHotkeyWithItsDefaultKey() {
+    void configExposesQuestAndPartyHotkeysWithTheirDefaultKeys() {
         QuestListHotkeys.Configs configs = QuestListHotkeys.configs();
 
         assertEquals("betterquesting", configs.getName());
         List<ConfigHotkey> hotkeys = configs.getHotkeys();
-        assertEquals(1, hotkeys.size());
+        assertEquals(2, hotkeys.size());
         assertEquals("betterquesting.openQuests", hotkeys.get(0).getName());
         assertEquals("B", hotkeys.get(0).getKeybind().getStringValue());
         assertSame(QuestListHotkeys.openQuests(), hotkeys.get(0));
+        assertEquals("betterquesting.openParty", hotkeys.get(1).getName());
+        assertEquals("P", hotkeys.get(1).getKeybind().getStringValue());
+        assertEquals("P", QuestListHotkeys.partyKeys());
     }
 
     @Test
@@ -88,11 +91,13 @@ class QuestListHotkeysTest {
     @Test
     void registerBindsAReplacingCallbackToTheHotkey() {
         KeybindMulti keybind = assertInstanceOf(KeybindMulti.class, QuestListHotkeys.openQuests().getKeybind());
+        KeybindMulti party = assertInstanceOf(KeybindMulti.class, QuestListHotkeys.configs().getHotkeys().get(1).getKeybind());
 
         QuestListHotkeys.register();
         IHotkeyCallback first = keybind.getCallback();
 
         assertNotNull(first, "register() must install a callback on the openQuests keybind");
+        assertNotNull(party.getCallback(), "register() must install a callback on the openParty keybind");
         assertNotSame(QuestListHotkeys.callback(() -> true), first);
 
         QuestListHotkeys.register();

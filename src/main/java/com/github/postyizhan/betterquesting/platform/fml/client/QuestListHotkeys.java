@@ -10,19 +10,12 @@ import java.util.Objects;
 import java.util.function.BooleanSupplier;
 
 /**
- * Hotkey that opens the read-only quest list.
- *
- * <p>This is the minimal implementation of the "quest book open hotkey" item in plan.md stage 5.
- * It does not add a second way to open the quest list: the only thing the key does is call
- * {@link QuestListScreenOpener#openQuestList()}, the single production entry point. When that
- * call returns {@code false} (no snapshot, unusable viewport, or no screen) the key is left
- * uncancelled so the platform keeps processing it normally.</p>
+ * Hotkeys that open the quest book and party screen.
  *
  * <p>The callback is invoked by ManyLib's key dispatch on the client main thread. The hotkey uses
  * ManyLib's default {@code KeybindSettings}: the {@code INGAME} context, so it only fires while no
- * other screen is open, and {@code PRESS} activation. The default key is {@code B}. Because the
- * config is registered with {@link ConfigManager}, the hotkey appears on ManyLib's config screen
- * where the key can be rebound.</p>
+ * other screen is open, and {@code PRESS} activation. The default keys are {@code B} for the
+ * quest book and {@code P} for the party screen. Both can be rebound in ManyLib's config screen.</p>
  *
  * <p>Evidence level: JVM tests cover the callback decision and the one-time registration only.
  * Whether the key actually opens the screen in a live client has not been verified.</p>
@@ -39,6 +32,7 @@ public final class QuestListHotkeys {
 
     private static final ConfigHotkey OPEN_QUESTS = new ConfigHotkey(
         OPEN_QUESTS_NAME, OPEN_QUESTS_DEFAULT_KEYS, "打开任务列表");
+    private static final ConfigHotkey OPEN_PARTY = new ConfigHotkey("betterquesting.openParty", "P", "");
 
     private static final Configs CONFIGS = new Configs();
 
@@ -61,18 +55,19 @@ public final class QuestListHotkeys {
         registered = true;
         ConfigManager.getInstance().registerConfig(CONFIGS);
         OPEN_QUESTS.getKeybind().setCallback(callback(QuestListScreenOpener::openQuestList));
+        OPEN_PARTY.getKeybind().setCallback(callback(MitePartyScreen::open));
     }
 
     /**
      * Builds the hotkey callback around the given open action.
      *
-     * @param openQuestList the action that tries to open the quest list; {@code true} means it opened
+     * @param openScreen the action that tries to open the screen, returning true on success
      * @return a callback that only reacts to {@link KeyAction#PRESS} and cancels the key exactly when
      *     the action reports that it opened the screen
      */
-    static IHotkeyCallback callback(BooleanSupplier openQuestList) {
-        Objects.requireNonNull(openQuestList, "openQuestList");
-        return (action, key) -> action == KeyAction.PRESS && openQuestList.getAsBoolean();
+    static IHotkeyCallback callback(BooleanSupplier openScreen) {
+        Objects.requireNonNull(openScreen, "openScreen");
+        return (action, key) -> action == KeyAction.PRESS && openScreen.getAsBoolean();
     }
 
     /** Returns the config page that {@link #register()} hands to ManyLib. */
@@ -85,10 +80,15 @@ public final class QuestListHotkeys {
         return OPEN_QUESTS;
     }
 
+    static String partyKeys() {
+        var keybind = OPEN_PARTY.getKeybind();
+        return keybind.getKeys().isEmpty() ? "" : keybind.getKeysDisplayString();
+    }
+
     /** The ManyLib config page holding the BetterQuesting hotkeys. */
     public static final class Configs extends SimpleConfigs {
         private Configs() {
-            super(CONFIG_NAME, List.of(OPEN_QUESTS), List.of(), "BetterQuesting 只读任务列表");
+            super(CONFIG_NAME, List.of(OPEN_QUESTS, OPEN_PARTY), List.of(), "BetterQuesting 只读任务列表");
         }
     }
 }

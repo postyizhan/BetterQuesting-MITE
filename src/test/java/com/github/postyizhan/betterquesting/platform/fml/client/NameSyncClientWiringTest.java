@@ -756,14 +756,17 @@ class NameSyncClientWiringTest {
 
             assertEquals(1, cache.size(), "生产配置必须能应用回包");
             assertEquals("Bravo", cache.getName(remoteId), "回包名称必须进入会话缓存");
+            assertEquals("Bravo", NameSyncClientWiring.cachedName(remoteId));
             assertEquals("LocalOwner", shared.getName(localId), "远程同步必须保留单机缓存的原有名称");
             assertEquals(localId, shared.getUUID("LocalOwner"), "单机名称仍须指向原有 UUID");
             assertTrue(shared.isOP(localId), "远程同步必须保留单机缓存的原有 OP 标记");
             assertEquals(1, shared.size(), "远程同步必须保留单机缓存的条目数");
             assertNull(shared.getUUID("Bravo"), "远程名称不得进入单机存档缓存");
         } finally {
+            NameSyncClientWiring.onTerminal();
             shared.readFromNBT(previous, false);
         }
+        assertNull(NameSyncClientWiring.cachedName(remoteId));
     }
 
     /**

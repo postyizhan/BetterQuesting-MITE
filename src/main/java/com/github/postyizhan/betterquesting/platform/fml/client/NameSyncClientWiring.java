@@ -10,6 +10,7 @@ import com.github.postyizhan.betterquesting.network.operation.RejectionThrottle;
 import com.github.postyizhan.betterquesting.storage.NameCache;
 import fi.dy.masa.malilib.event.TickHandler;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.LongSupplier;
 import moddedmite.rustedironcore.network.Network;
 import moddedmite.rustedironcore.network.Packet;
@@ -80,17 +81,17 @@ public final class NameSyncClientWiring {
     /**
      * 应用成功的交付出口：把刚同步好的会话缓存交给消费方，接线随后就不再持有它。
      *
-     * <p>生产实现是空操作（{@link #NO_APPLIED_CACHE_CONSUMER}）：远程名称当前没有 GUI
-     * 消费方，只供后续查询面板使用；面板接入时替换这一个注入点即可，不需要把缓存留在
-     * 接线里等断线。</p>
+     * 队伍界面的名称查询使用独立的只读视图，接收会话仍在交付后释放。
      */
     @FunctionalInterface
     interface AppliedCacheSink {
         void deliver(INameCache applied);
     }
 
-    /** 生产交付出口：当前没有消费方，拿到缓存后什么都不做。 */
+    /** Sink for receiver tests that do not need to inspect the applied names. */
     static final AppliedCacheSink NO_APPLIED_CACHE_CONSUMER = applied -> { };
+
+    private static INameCache remoteNames;
 
     private static final int EXPIRE_INTERVAL_TICKS = 20;
     /** 日志限频窗口：对端可以逐片刷分片，日志必须有配额。 */
@@ -117,7 +118,11 @@ public final class NameSyncClientWiring {
         DEFAULT_SESSION_FACTORY,
         NameSyncDebug::info,
         NameSyncClientWiring::warnRejection,
-        NO_APPLIED_CACHE_CONSUMER);
+        applied -> remoteNames = applied);
+
+    static String cachedName(UUID id) {
+        return remoteNames == null ? null : remoteNames.getName(id);
+    }
 
     /** 只注册一次 tick handler；重复调用不抛异常（ManyLib 侧不保证幂等）。 */
     private static boolean tickHandlerRegistered;
@@ -267,6 +272,7 @@ public final class NameSyncClientWiring {
      * 绑定。带一个永远不会被读的参数只会让「传 null 也能过测试」掩盖真实的断线回归。</p>
      */
     public static void onLogin() {
+        remoteNames = null;
         try {
             entryPoint.login();
         } catch (RuntimeException | Error failure) {
@@ -276,6 +282,7 @@ public final class NameSyncClientWiring {
 
     /** 断开连接时调用；幂等，且不接收 {@code NetClientHandler}（理由见 {@link #onLogin()}）。 */
     public static void onTerminal() {
+        remoteNames = null;
         try {
             entryPoint.closeSession();
         } catch (RuntimeException | Error failure) {

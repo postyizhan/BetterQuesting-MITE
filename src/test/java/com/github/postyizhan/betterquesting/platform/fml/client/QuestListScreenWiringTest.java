@@ -36,6 +36,8 @@ class QuestListScreenWiringTest {
         "/platform/fml/client/QuestListScreenOpener.java";
     private static final String STATION_SUFFIX =
         "/platform/fml/client/GuiSubmitStation.java";
+    private static final String PARTY_SUFFIX =
+        "/platform/fml/client/MitePartyScreen.java";
 
     @Test
     void displayGuiScreenIsOnlyCalledFromTheScreenOpeners() throws IOException {
@@ -43,7 +45,8 @@ class QuestListScreenWiringTest {
         try (Stream<Path> files = Files.walk(Path.of("src/main/java"))) {
             for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
                 String normalized = file.toString().replace('\\', '/');
-                if (normalized.endsWith(OPENER_SUFFIX) || normalized.endsWith(STATION_SUFFIX)) {
+                if (normalized.endsWith(OPENER_SUFFIX) || normalized.endsWith(STATION_SUFFIX)
+                    || normalized.endsWith(PARTY_SUFFIX)) {
                     continue;
                 }
                 if (Files.readString(file).contains("displayGuiScreen")) {
@@ -52,12 +55,16 @@ class QuestListScreenWiringTest {
             }
         }
         assertTrue(offenders.isEmpty(),
-            "displayGuiScreen must only be referenced from QuestListScreenOpener or GuiSubmitStation, found in: "
-                + offenders);
+            "displayGuiScreen must only be referenced from the registered screen openers, found in: " + offenders);
 
         String opener = Files.readString(Path.of(OPENER_PATH));
         assertTrue(containsExactLine(opener, "client::displayGuiScreen"),
             "QuestListScreenOpener.java must pass client::displayGuiScreen as the display sink");
+
+        String party = Files.readString(Path.of("src/main/java/com/github/postyizhan/betterquesting" + PARTY_SUFFIX));
+        assertTrue(containsExactLine(party, "client.displayGuiScreen(new MitePartyScreen(connection));"),
+            "MitePartyScreen.java must open a screen for the active connection");
+        assertEquals(1, countOccurrences(party, "displayGuiScreen("));
     }
 
     @Test
