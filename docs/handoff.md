@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+提交站、任务字段与任务线排序并发取证从干净副本的 **4552 / 0 / 0 / 0** 增至 **4612 / 0 / 0 / 0**，最终离线复跑汇总 452 份 XML。既有深层 JSON 测试在最终夹具的首次全量出现一次失败，复跑通过。见 §12.165。
+
 阶段 7 领奖并发与恢复取证从干净副本 `04002af` 的 **4472 / 0 / 0 / 0** 增至 **4552 / 0 / 0 / 0**。离线全量复跑汇总 450 份 JUnit XML。首次全量的单次深层 JSON 用例失败、领奖复现及反转见 §12.164。
 
 阶段 5 主题贴图、章节图标与书签空态从干净副本 `0990175` 的 **4454 / 0 / 0 / 0** 增至 **4472 / 0 / 0 / 0**。离线全量重跑汇总 449 份 JUnit XML，资源路径、像素和三次变异见 §12.163。
@@ -4629,6 +4631,12 @@ Linux aarch64、Java 17 上用隔离专服执行真实服务端玩家的致死�
 全量命令 `./gradlew --offline test --rerun-tasks --console=plain`。原始 HEAD 的开工与归档对照均为 **4472 / 0 / 0 / 0**。修复后首次全量为 **4552 / 1 / 0 / 0**，既有 `deeplyNestedDocumentIsRejectedNotSilentlyAccepted` 期望 20000 层 JSON 解析抛异常，实际解析返回。当前树全量复跑为 **4552 / 0 / 0 / 0**，触发条件待定位。 [DatabaseFixtureTest.java](../src/test/java/com/github/postyizhan/betterquesting/core/storage/json/DatabaseFixtureTest.java#L297)
 
 指定的异源审核待补。Claude 烟测返回 `403 Insufficient account balance`，配置的两个 Gemini 路由均返回 `404 model_not_found`，Antigravity CLI 报告未登录。已配置网关的 DeepSeek 补审两次截断，Qwen 补审请求超时，均未形成报告。
+
+### 12.165 提交站与任务编辑并发取证
+
+提交站用同一玩家、8 个请求线程、每轮两波。任务字段和同一任务线的排序各用两名编辑者与 2 个请求线程。每组 20 轮，库存和定义变更按服务端线程模型执行。原版窗口事务逐笔回包，真实 Anvil 区块和 BQ 进度重载读到累计扣除并计入 8 颗钻石、输入剩 2 颗、输出为空。字段冲突后重读重试落盘，两份排序中只有胜者的完整顺序落盘。 [逐轮取证](evidence/concurrency-station-edit.md)
+
+`./gradlew --offline test --rerun-tasks --console=plain` 从 **4552 / 0 / 0 / 0** 增至 **4612 / 0 / 0 / 0**。临时编译副本的两处变异使全部 60 个取证用例按预期失败。正式环境未证实产品缺陷。指定的 Claude 和 Gemini 渠道不可用。GLM‑5.4 只读补审及复核结果见取证报告。
 
 ## 13. 阶段 10 可选兼容模块
 
