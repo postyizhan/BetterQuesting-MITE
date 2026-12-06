@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.network.quest;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuest.RequirementType;
 import com.github.postyizhan.betterquesting.api.util.NbtUuid.UuidValueType;
+import com.github.postyizhan.betterquesting.questing.edit.QuestEditEntry;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
 
@@ -110,7 +111,16 @@ public final class QuestEditPayload {
 
     /** Creates a text-only property patch. A null field keeps the stored value. */
     public static QuestEditPayload editText(UUID quest, String title, String description) {
-        return new QuestEditPayload(Action.EDIT, List.of(new Entry(quest, textConfig(title, description))), List.of(), false);
+        return editEntries(quest, title, description, null, null);
+    }
+
+    /** Builds a quest patch. A null table keeps the stored table, while an empty one removes its entries. */
+    public static QuestEditPayload editEntries(UUID quest, String title, String description,
+                                                List<QuestEditEntry> tasks, List<QuestEditEntry> rewards) {
+        NBTTagCompound config = textConfig(title, description);
+        if (tasks != null) config.setTag("tasks", QuestEditEntry.writeTable(tasks, false));
+        if (rewards != null) config.setTag("rewards", QuestEditEntry.writeTable(rewards, true));
+        return new QuestEditPayload(Action.EDIT, List.of(new Entry(quest, config)), List.of(), false);
     }
 
     public static Entry newQuest(UUID quest, String title) {

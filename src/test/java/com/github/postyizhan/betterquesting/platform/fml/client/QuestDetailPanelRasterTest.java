@@ -1,11 +1,15 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
+import com.github.postyizhan.betterquesting.api.storage.DBEntry;
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.CanvasTextCommand;
@@ -23,6 +27,7 @@ import com.github.postyizhan.betterquesting.network.claim.RewardClaimRequest;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimResult;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimStatus;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimTransportPackets;
+import com.github.postyizhan.betterquesting.network.loot.LootSyncCodec.Group;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Result;
@@ -34,6 +39,8 @@ import com.github.postyizhan.betterquesting.network.operation.MutationRequest;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
 import com.github.postyizhan.betterquesting.questing.edit.EditFieldLimits;
+import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction;
+import com.github.postyizhan.betterquesting.questing.tasks.TaskStorage;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardChoice;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardItem;
 import com.github.postyizhan.betterquesting.standard.rewards.StandardRewardFactories;
@@ -41,6 +48,8 @@ import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import com.github.postyizhan.betterquesting.standard.tasks.StandardTaskFactories;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskHunt;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskRetrieval;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskXP;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.InputStreamReader;
@@ -61,6 +70,7 @@ import net.minecraft.GuiScreen;
 import net.minecraft.NBTTagCompound;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.lwjgl.input.Keyboard;
 
@@ -932,6 +942,274 @@ class QuestDetailPanelRasterTest {
     }
 
     @Test
+    void addsTheFirstObjectiveWithItsRegisteredTypeAndFactoryDefaults() throws Exception {
+        var f = new Fixture("en_US", true);
+        f.quests.get(QUEST).getTasks().reset();
+        f.startEditing();
+        assertFalse(f.text().contains("Hunt creatures"));
+        f.clickEditorAction("Add objective");
+        var choices = new ArrayList<>(f.editorText());
+        f.scrollEditor(100);
+        choices.addAll(f.editorText());
+        assertTrue(choices.containsAll(List.of("Manual confirmation", "Visit a location", "Meet a creature",
+            "Hunt creatures", "Break blocks", "Use an item", "Interact with an entity", "Collect items",
+            "Collect optional items", "Craft items", "Gain experience", "Reach a scoreboard value")), choices.toString());
+        assertEquals(DISABLED, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.key(Keyboard.KEY_ESCAPE);
+        f.scrollEditor(-1000);
+        assertFalse(f.text().contains("Hunt creatures *"));
+
+        f.clickEditorAction("Add objective");
+        f.clickEditorAction("Hunt creatures");
+        assertTrue(f.text().containsAll(List.of("Target ID", "Zombie", "Quantity", "1")));
+        assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.clickClaim();
+        f.scrollEditor(-1000);
+        assertEquals(1, f.editorText().stream().filter("Hunt creatures *"::equals).count());
+        assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.clickClaim();
+
+        var config = f.sentConfig();
+        var tasks = config.getTagList("tasks");
+        assertEquals(1, tasks.tagCount());
+        var expected = new TaskHunt().writeToNBT(new NBTTagCompound());
+        expected.setString("taskID", "bq_standard:hunt");
+        expected.setInteger("index", 0);
+        assertEquals(expected, NbtCompat.getCompoundAt(tasks, 0));
+        assertFalse(config.hasKey("rewards"));
+        assertEquals(0, f.quests.get(QUEST).getTasks().size());
+    }
+
+    @Test
+    void confirmedDeletionCompactsIndicesAndPreservesSurvivingDefinitions() throws Exception {
+        var f = Fixture.editingWithThreeObjectives();
+        var original = f.quests.get(QUEST).getTasks();
+        f.openDeleteConfirmation("Gain experience");
+        assertEquals(DISABLED, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        assertEquals(2, f.editPackets.size());
+        f.key(Keyboard.KEY_ESCAPE);
+        f.draw();
+        assertTrue(f.text().contains("Gain experience [+]"));
+        f.key(Keyboard.KEY_ESCAPE);
+        f.scrollEditor(-1000);
+        assertEquals(List.of("Manual confirmation", "Gain experience", "Hunt creatures"), f.objectiveRows());
+
+        f.openDeleteConfirmation("Gain experience");
+        f.clickEditorAction("Delete entry");
+        f.scrollEditor(-1000);
+        assertEquals(List.of("Manual confirmation", "Hunt creatures"), f.objectiveRows());
+        f.clickClaim();
+
+        var config = f.sentConfig();
+        var tasks = config.getTagList("tasks");
+        assertEquals(2, tasks.tagCount());
+        assertEquals(List.of(0, 1), List.of(NbtCompat.getCompoundAt(tasks, 0).getInteger("index"),
+            NbtCompat.getCompoundAt(tasks, 1).getInteger("index")));
+        var decoded = new TaskStorage();
+        decoded.readFromNBT(tasks, false);
+        assertInstanceOf(TaskCheckbox.class, decoded.getValue(0));
+        var hunt = assertInstanceOf(TaskHunt.class, decoded.getValue(1));
+        assertEquals("Skeleton", hunt.idName);
+        assertEquals("kept", hunt.targetTags.getString("fixture"));
+        assertEquals(List.of(2, 7, 11), original.getEntries().stream().map(DBEntry::getID).toList());
+        assertFalse(config.hasKey("rewards"));
+    }
+
+    @Test
+    void oneUndoRestoresTheDeletedObjectiveAndItsOriginalOrder() throws Exception {
+        var f = Fixture.editingWithThreeObjectives();
+        f.click(DETAIL_X + 1, BUTTON_Y - 10);
+        f.draw();
+        var before = f.objectiveRows();
+        int top = f.label("Manual confirmation").y();
+        int bottom = f.label("Hunt creatures").y() + 10;
+        int[] pixels = f.sampleEntryPixels(top, bottom);
+
+        f.openDeleteConfirmation("Gain experience");
+        f.clickEditorAction("Delete entry");
+        f.scrollEditor(-1000);
+        assertEquals(List.of("Manual confirmation", "Hunt creatures"), f.objectiveRows());
+        f.shortcut(Keyboard.KEY_Z, null);
+        f.scrollEditor(-1000);
+        f.click(DETAIL_X + 1, BUTTON_Y - 10);
+        f.draw();
+        assertEquals(before, f.objectiveRows());
+        assertArrayEquals(pixels, f.sampleEntryPixels(top, bottom));
+        assertEquals(DISABLED, f.historyButtonPixel("Undo"));
+        assertEquals(ACTIVE, f.historyButtonPixel("Redo"));
+
+        f.shortcut(Keyboard.KEY_Y, null);
+        f.draw();
+        assertEquals(List.of("Manual confirmation", "Hunt creatures"), f.objectiveRows());
+        f.shortcut(Keyboard.KEY_Z, null);
+        f.clickClaim();
+        assertFalse(f.sentConfig().hasKey("tasks"));
+    }
+
+    @Test
+    void deletingTheOnlyRewardSendsAnExplicitEmptyRewardTable() throws Exception {
+        var f = Fixture.editing("en_US");
+        f.openDeleteConfirmation("Items");
+        f.clickEditorAction("Delete entry");
+        f.scrollEditor(-1000);
+        assertFalse(f.editorText().contains("Items"));
+        f.clickClaim();
+        var config = f.sentConfig();
+        assertTrue(config.hasKey("rewards"));
+        assertEquals(0, config.getTagList("rewards").tagCount());
+        assertFalse(config.hasKey("tasks"));
+        assertEquals(1, f.quests.get(QUEST).getRewards().size());
+    }
+
+    @Test
+    void newLootRewardRequiresAGroupAndSendsTheChosenIdAndFactoryRolls() throws Exception {
+        var f = Fixture.editing("en_US");
+        f.lootGroups = List.of(new Group(0, "Orchard", 1), new Group(42, "Valley", 2));
+        f.clickEditorAction("Add reward");
+        assertTrue(f.editorText().containsAll(List.of("Item choice", "Command", "Items", "Loot group", "Scoreboard", "Experience")));
+        assertFalse(f.editorText().contains("Quest completion"));
+        f.clickEditorAction("Loot group");
+        assertEquals(0xFFFF9090, f.label("Select an existing loot group").color());
+        assertEquals(DISABLED, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.clickEditorAction("Loot rolls");
+        f.key(Keyboard.KEY_RETURN);
+        f.clickClaim();
+        f.draw();
+        assertTrue(f.text().contains("Choose a loot group"));
+        assertEquals(2, f.editPackets.size());
+
+        f.clickEditorAction("Choose a loot group");
+        assertTrue(f.editorText().containsAll(List.of("#0 Orchard", "#42 Valley")));
+        f.clickEditorAction("#42 Valley");
+        assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.clickClaim();
+        f.scrollEditor(-1000);
+        assertEquals(1, f.editorText().stream().filter("Loot group *"::equals).count());
+        f.clickClaim();
+
+        var config = f.sentConfig();
+        var rewards = config.getTagList("rewards");
+        assertEquals(2, rewards.tagCount());
+        var loot = NbtCompat.getCompoundAt(rewards, 1);
+        assertEquals("bq_standard:loot_group", loot.getString("rewardID"));
+        assertEquals(1, loot.getInteger("index"));
+        assertEquals(42, loot.getInteger("groupID"));
+        assertEquals(1, loot.getInteger("rolls"));
+        assertFalse(config.hasKey("tasks"));
+        assertEquals(1, f.quests.get(QUEST).getRewards().size());
+    }
+
+    @Test
+    void lootPickerRefreshesAndAnAppliedGroupMustStillExistAtQuestSave() throws Exception {
+        var f = Fixture.editing("en_US");
+        f.clickEditorAction("Add reward");
+        f.clickEditorAction("Loot group");
+        f.clickEditorAction("Choose a loot group");
+        assertTrue(f.text().contains("No loot groups available"));
+        f.lootGroups = List.of(new Group(0, "Orchard", 1));
+        f.clickEditorAction("#0 Orchard");
+        assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.clickClaim();
+        f.lootGroups = List.of();
+        f.scrollEditor(-1000);
+        assertEquals(DISABLED, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.clickClaim();
+        assertEquals(2, f.editPackets.size());
+        f.clickEditorAction("Loot group *");
+        assertEquals(0xFFFF9090, f.label("Select an existing loot group").color());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Items, item, rewards", "Item choice, choice, choices"})
+    void newItemRewardsRequireAnItemAndUseTheirOwnConfigList(String label, String type, String itemList) throws Exception {
+        var f = Fixture.editing("en_US");
+        f.clickEditorAction("Add reward");
+        f.clickEditorAction(label);
+        assertEquals(DISABLED, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        assertEquals(0xFFFF9090, f.label("Unknown item ID").color());
+        f.clickEditorAction("Item ID");
+        f.replaceField("minecraft:diamond");
+        f.clickEditorAction("Quantity");
+        f.replaceField("2");
+        f.draw();
+        assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.clickClaim();
+        f.clickClaim();
+
+        var reward = NbtCompat.getCompoundAt(f.sentConfig().getTagList("rewards"), 1);
+        assertEquals("bq_standard:" + type, reward.getString("rewardID"));
+        assertFalse(reward.hasKey("groupID"));
+        var items = reward.getTagList(itemList);
+        assertEquals(1, items.tagCount());
+        var item = new ItemTypeSpec();
+        item.readFromNBT(NbtCompat.getCompoundAt(items, 0));
+        assertEquals("minecraft:diamond", item.itemId);
+        assertEquals(2, item.amount);
+        assertEquals(new ItemTypeSpec().meta, item.meta);
+    }
+
+    @Test
+    void newRetrievalObjectiveRequiresAnItemIdAndPositiveAmount() throws Exception {
+        var f = Fixture.editing("en_US");
+        f.clickEditorAction("Add objective");
+        f.clickEditorAction("Collect items");
+        assertEquals(DISABLED, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        assertEquals(0xFFFF9090, f.label("Unknown item ID").color());
+        assertEquals(0xFFFF9090, f.label("Use a positive integer").color());
+        f.clickEditorAction("Item ID");
+        f.replaceField("minecraft:diamond");
+        f.draw();
+        assertEquals(DISABLED, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.clickEditorAction("Quantity");
+        f.replaceField("3");
+        f.draw();
+        assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.clickClaim();
+        f.clickClaim();
+        var tasks = new TaskStorage();
+        tasks.readFromNBT(f.sentConfig().getTagList("tasks"), false);
+        var retrieval = assertInstanceOf(TaskRetrieval.class, tasks.getValue(1));
+        assertEquals(1, retrieval.requiredItems.size());
+        assertEquals("minecraft:diamond", retrieval.requiredItems.get(0).itemId);
+        assertEquals(3, retrieval.requiredItems.get(0).amount);
+        assertEquals(new ItemTypeSpec().meta, retrieval.requiredItems.get(0).meta);
+    }
+
+    @Test
+    void serverRejectionRestoresTheEntryDraftAndLeavesTextAvailableForRetry() throws Exception {
+        var f = Fixture.editingWithThreeObjectives();
+        var before = f.objectiveRows();
+        f.clickEditorAction("Title");
+        f.replaceField("Edited title");
+        f.openDeleteConfirmation("Gain experience");
+        f.clickEditorAction("Delete entry");
+        f.clickClaim();
+
+        var request = QuestEditRequest.decode(f.lastEditRequest()).orElseThrow();
+        var failure = assertThrows(QuestEditTransaction.Rejected.class, () -> QuestEditTransaction.apply(
+            f.quests, new QuestLineDatabase(), request.edit(), () -> {
+                throw new AssertionError("Rejected definition must never reach the writer");
+            }));
+        assertEquals(QuestEditTransaction.Reason.INVALID_FIELD, failure.reason());
+        f.replyEdit(new Result(Status.FAILED));
+        f.scrollEditor(-1000);
+        assertTrue(f.text().contains("Entry save failed. Entries restored."));
+        assertEquals(before, f.objectiveRows());
+        assertTrue(f.text().contains("Edited title"));
+        f.shortcut(Keyboard.KEY_Y, null);
+        f.shortcut(Keyboard.KEY_Z, null);
+        f.draw();
+        assertEquals(before, f.objectiveRows());
+        assertEquals(DISABLED, f.historyButtonPixel("Undo"));
+        assertEquals(DISABLED, f.historyButtonPixel("Redo"));
+        assertEquals("First quest", f.quests.get(QUEST).getProperty(NativeProps.NAME));
+
+        f.clickClaim();
+        assertFalse(f.sentConfig().hasKey("tasks"));
+        assertEquals("Edited title", f.sentProperties().getString("name"));
+    }
+
+    @Test
     void rewardFormsUseTheLocalCommandPrefixPolicyAndValidateItemIdsAndScores() throws Exception {
         String property = "bq.reward.commandAllowlist";
         String previous = System.setProperty(property, "say");
@@ -1115,6 +1393,7 @@ class QuestDetailPanelRasterTest {
         final List<UUID> refreshed = new ArrayList<>();
         final QuestDatabase quests = new QuestDatabase();
         final QuestEditClientWiring edits;
+        List<Group> lootGroups = List.of();
         boolean canSend = true;
         boolean detailAvailable = true;
         long nanoTime;
@@ -1137,7 +1416,8 @@ class QuestDetailPanelRasterTest {
 
         Fixture(CanvasRect panel, String title, String description, String locale,
                 Map<Integer, List<ItemTypeSpec>> choices, boolean editable) throws Exception {
-            edits = editable ? new QuestEditClientWiring(() -> TOKEN, () -> nanoTime, editPackets::add, refreshed::add) : null;
+            edits = editable ? new QuestEditClientWiring(() -> TOKEN, () -> nanoTime, editPackets::add, refreshed::addAll,
+                () -> false, () -> false, () -> false, () -> false, () -> lootGroups) : null;
             if (editable) {
                 StandardTaskFactories.register();
                 StandardRewardFactories.register();
@@ -1251,10 +1531,68 @@ class QuestDetailPanelRasterTest {
 
         static Fixture editing(String locale) throws Exception {
             var fixture = new Fixture(locale, true);
-            fixture.allowEditing();
-            fixture.ready();
-            fixture.enterEdit();
+            fixture.startEditing();
             return fixture;
+        }
+
+        static Fixture editingWithThreeObjectives() throws Exception {
+            var fixture = new Fixture("en_US", true);
+            var tasks = fixture.quests.get(QUEST).getTasks();
+            tasks.reset();
+            tasks.add(2, new TaskCheckbox());
+            tasks.add(7, new TaskXP());
+            var hunt = new TaskHunt();
+            hunt.idName = "Skeleton";
+            hunt.targetTags.setString("fixture", "kept");
+            tasks.add(11, hunt);
+            fixture.startEditing();
+            return fixture;
+        }
+
+        void startEditing() {
+            allowEditing();
+            ready();
+            enterEdit();
+            draw();
+        }
+
+        void scrollEditor(int delta) {
+            assertTrue(screen.scrollAt(DETAIL_X + 1, BODY_Y + 10, delta));
+            draw();
+        }
+
+        List<String> editorText() {
+            return raster.textCommands().stream().filter(c -> c.x() >= DETAIL_X && c.y() >= BODY_Y
+                && c.y() < BUTTON_Y - 20).map(CanvasTextCommand::text).toList();
+        }
+
+        List<String> objectiveRows() {
+            var labels = editorText();
+            return labels.subList(labels.indexOf("Objectives") + 1, labels.indexOf("Rewards"));
+        }
+
+        int[] sampleEntryPixels(int top, int bottom) {
+            int width = 80;
+            int[] pixels = new int[width * (bottom - top)];
+            int index = 0;
+            for (int y = top; y < bottom; y++) {
+                for (int x = DETAIL_X; x < DETAIL_X + width; x++) pixels[index++] = raster.pixel(x, y);
+            }
+            return pixels;
+        }
+
+        void clickEditorAction(String label) {
+            draw();
+            for (int n = 0; n < 12 && !editorText().contains(label); n++) scrollEditor(20);
+            assertTrue(editorText().contains(label), () -> "Missing row " + label + " in " + editorText());
+            clickText(label);
+            draw();
+        }
+
+        void openDeleteConfirmation(String label) {
+            clickEditorAction(label);
+            clickEditorAction("Delete entry");
+            assertTrue(editorText().contains("Delete this entry?"));
         }
 
         void clickText(String label) {
@@ -1341,8 +1679,12 @@ class QuestDetailPanelRasterTest {
         }
 
         NBTTagCompound sentProperties() {
+            return sentConfig().getCompoundTag("properties").getCompoundTag("betterquesting");
+        }
+
+        NBTTagCompound sentConfig() {
             var request = QuestEditRequest.decode(lastEditRequest()).orElseThrow();
-            return request.edit().entries().get(0).config().getCompoundTag("properties").getCompoundTag("betterquesting");
+            return request.edit().entries().get(0).config();
         }
 
         MutationRequest lastEditRequest() {
