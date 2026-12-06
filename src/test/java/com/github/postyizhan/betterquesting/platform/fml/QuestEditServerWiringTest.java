@@ -20,6 +20,9 @@ import com.github.postyizhan.betterquesting.network.operation.RejectionThrottle;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload.Action;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload.Entry;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Result;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Snapshot;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Status;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditRequest;
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentity;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
@@ -67,6 +70,7 @@ class QuestEditServerWiringTest {
     private final RejectionThrottle throttle = new RejectionThrottle(100, 1, 2, 16);
     private final QuestEditServerWiring wiring = new QuestEditServerWiring(() -> 1L, throttle);
     private final List<String> replies = new ArrayList<>();
+    private final List<Result> results = new ArrayList<>();
     private PacketSupplier previous;
 
     @BeforeEach
@@ -280,6 +284,58 @@ class QuestEditServerWiringTest {
         assertEquals(0, dedup.cachedOperationCount());
     }
 
+    @Test
+    void inspectionUsesTheEditPolicyAndDoesNotWriteOrReserveAnOperation() throws IOException {
+        Files.writeString(directory.resolve(QuestDatabaseLifecycle.EDITORS_PATH), PLAYER.toString());
+        World world = world();
+        var database = world.database();
+        var quest = world.quests().createNew(A);
+        quest.setProperty(NativeProps.NAME, "任务标题");
+        quest.setProperty(NativeProps.DESC, "第一行\n第二行");
+
+        register(database, QuestEditServerWiring.isEditor(false, "bob", "host", database, B), TOKEN);
+        deliver(QuestEditRequest.inspectPacket(TOKEN, "access", null));
+        deliver(QuestEditRequest.inspectPacket(TOKEN, "inspect", A));
+        assertEquals(List.of(new Result(Status.DENIED), new Result(Status.DENIED)), results);
+
+        register(database, QuestEditServerWiring.isEditor(false, "alice", "host", database, PLAYER), TOKEN);
+        deliver(QuestEditRequest.inspectPacket(B, "wrong-token", A));
+        deliver(QuestEditRequest.inspectPacket(TOKEN, "access", null));
+        deliver(QuestEditRequest.inspectPacket(TOKEN, "inspect", A));
+        assertEquals(new Result(Status.DENIED), results.get(2));
+        assertEquals(new Result(Status.ALLOWED), results.get(3));
+        assertEquals(new Result(Status.READY, new Snapshot(0, "任务标题", "第一行\n第二行")), results.get(4));
+        assertTrue(replies.isEmpty());
+        assertEquals(0, database.editRevision());
+        assertEquals(0, dedup.cachedOperationCount());
+        assertFalse(world.storage().exists(QuestDatabasePersistence.PATH));
+    }
+
+    @Test
+    void guiSaveUsesTheExistingTransactionAndReturnsTheCommittedDefinitionOrConflict() throws IOException {
+        World world = world();
+        var quest = world.quests().createNew(A);
+        quest.setProperty(NativeProps.DESC, "Kept description");
+        quest.setComplete(PLAYER, 1);
+        var task = new TaskCheckbox();
+        quest.getTasks().add(3, task);
+        register(world.database(), true, TOKEN);
+        var edit = new QuestEditRequest(0, QuestEditPayload.editText(A, "Saved title", null));
+
+        deliver(edit.guiPacket(TOKEN, "edit-gui").orElseThrow());
+        deliver(edit.packet(TOKEN, "edit-gui").orElseThrow());
+        deliver(edit.guiPacket(TOKEN, "edit-gui").orElseThrow());
+        deliver(edit.guiPacket(TOKEN, "different-save").orElseThrow());
+
+        Result saved = new Result(Status.SAVED, new Snapshot(1, "Saved title", "Kept description"));
+        assertEquals(List.of(saved, saved, new Result(Status.STALE)), results);
+        assertEquals(1, world.database().editRevision());
+        assertEquals(1, dedup.cachedOperationCount());
+        assertTrue(world.quests().get(A).isComplete(PLAYER));
+        assertEquals(task, world.quests().get(A).getTasks().getValue(3));
+        assertEquals("Saved title", world().quests().get(A).getProperty(NativeProps.NAME));
+    }
+
     private World world() throws IOException {
         var storage = new DirectoryWorldStorage(directory);
         var quests = new QuestDatabase();
@@ -290,8 +346,11 @@ class QuestEditServerWiringTest {
     }
 
     private void register(QuestDatabaseLifecycle database, boolean editor, UUID token) {
-        QuestEditServerWiring.registerReader((player, request) ->
-            replies.add(wiring.handle(request, editor, session, token, database)));
+        QuestEditServerWiring.registerReader((player, request) -> {
+            var response = wiring.handle(request, editor, session, token, database);
+            if (response.chat() != null) replies.add(response.chat());
+            if (response.result() != null) results.add(response.result());
+        });
     }
 
     private static Packet packet(UUID token, String operationId, long revision, QuestEditPayload edit) {

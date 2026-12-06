@@ -9,6 +9,7 @@ import com.github.postyizhan.betterquesting.network.handshake.HandshakeLimits;
 public final class LoginSyncProtocol {
     public static final int PROTOCOL_VERSION = 1;
     public static final int DATA_FORMAT_VERSION = 5;
+    public static final long QUEST_EDIT_GUI = 1L;
     public static final int LOGIN_FRAME_HEADER_BYTES = Integer.BYTES + 3
         + Long.BYTES * 2 + Integer.BYTES;
     public static final int FRAGMENT_WIRE_HEADER_BYTES = QuestingFragmentCodec.HEADER_BYTES;
@@ -25,9 +26,9 @@ public final class LoginSyncProtocol {
     public static final HandshakeCapabilities CAPABILITIES = new HandshakeCapabilities(
         PROTOCOL_VERSION,
         DATA_FORMAT_VERSION,
-        0L,
+        QUEST_EDIT_GUI,
         0L);
-    public static final HandshakeLimits LIMITS = new HandshakeLimits(63, 0L, 0L);
+    public static final HandshakeLimits LIMITS = new HandshakeLimits(63, QUEST_EDIT_GUI, 0L);
     public static final FragmentAssemblyLimits FRAGMENT_LIMITS = new FragmentAssemblyLimits(
         MAX_FRAGMENT_BYTES,
         MAX_TRANSFER_BYTES,

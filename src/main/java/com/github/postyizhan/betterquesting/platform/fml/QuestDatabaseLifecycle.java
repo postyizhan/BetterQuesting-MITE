@@ -1,8 +1,10 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Snapshot;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
@@ -24,6 +26,7 @@ public final class QuestDatabaseLifecycle {
     static final String EDITORS_PATH = "QuestEditors.txt";
     private static final int MAX_EDITORS_BYTES = 16 * 1024;
     private final WorldStorage storage;
+    private final QuestDatabase quests;
     private final QuestDatabasePersistence persistence;
     private final String build;
     private boolean retryOnWorldSave;
@@ -37,6 +40,7 @@ public final class QuestDatabaseLifecycle {
         String build
     ) {
         this.storage = Objects.requireNonNull(storage, "storage");
+        this.quests = Objects.requireNonNull(quests, "quests");
         this.persistence = new QuestDatabasePersistence(
             quests,
             questLines,
@@ -91,6 +95,13 @@ public final class QuestDatabaseLifecycle {
 
     long editRevision() {
         return persistence.editRevision();
+    }
+
+    /** Reads the fields and revision on the same server tick as the edit or inspection. */
+    Snapshot editSnapshot(UUID id) {
+        var quest = id == null || !availableForEdit ? null : quests.get(id);
+        return quest == null ? null : new Snapshot(editRevision(), quest.getProperty(NativeProps.NAME),
+            quest.getProperty(NativeProps.DESC));
     }
 
     public void onWorldSave() throws IOException {

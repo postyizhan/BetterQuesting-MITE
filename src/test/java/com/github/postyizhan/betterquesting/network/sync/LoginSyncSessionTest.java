@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.network.sync;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -47,6 +48,24 @@ class LoginSyncSessionTest {
         assertEquals(snapshot, client.publishedSnapshot().orElseThrow());
         assertEquals(1, published.size());
         assertEquals(0, cleared.get());
+    }
+
+    @Test
+    void questEditGuiFeatureIsNegotiatedOnlyWhenBothPeersSupportIt() {
+        var old = new HandshakeCapabilities(LoginSyncProtocol.PROTOCOL_VERSION, LoginSyncProtocol.DATA_FORMAT_VERSION, 0L, 0L);
+        var oldLimits = new HandshakeLimits(63, 0L, 0L);
+        var current = LoginSyncProtocol.CAPABILITIES;
+        for (var peer : List.of(old, current)) {
+            var client = new LoginSyncSession(LoginSyncSession.Role.CLIENT, current, LoginSyncProtocol.LIMITS);
+            var server = new LoginSyncSession(LoginSyncSession.Role.SERVER, peer, peer == old ? oldLimits : LoginSyncProtocol.LIMITS);
+            assertFalse(client.supportsFeature(LoginSyncProtocol.QUEST_EDIT_GUI));
+            client.receive(server.receive(client.start(TOKEN)).response().orElseThrow());
+            assertEquals(LoginSyncSession.State.READY, client.state());
+            assertEquals(peer == current, client.supportsFeature(LoginSyncProtocol.QUEST_EDIT_GUI));
+            client.close();
+            assertFalse(client.supportsFeature(LoginSyncProtocol.QUEST_EDIT_GUI));
+            server.close();
+        }
     }
 
     @Test

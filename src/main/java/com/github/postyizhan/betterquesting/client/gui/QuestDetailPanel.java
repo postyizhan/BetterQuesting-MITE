@@ -1,5 +1,8 @@
 package com.github.postyizhan.betterquesting.client.gui;
 
+import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Snapshot;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Status;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import java.text.BreakIterator;
 import java.util.ArrayList;
@@ -13,9 +16,10 @@ import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import org.apache.logging.log4j.LogManager;
 
-/** Scrollable quest text and reward preview with a fixed title and claim button. */
+/** Scrollable quest fields and reward preview, with a detached draft for editing. */
 final class QuestDetailPanel {
     private static final String LANG = "betterquesting.gui.quest_detail.";
+    private static final String EDIT_LANG = "betterquesting.gui.quest_edit.";
     private static final int LINE_HEIGHT = QuestListCanvasModel.LINE_HEIGHT;
     private static final int BUTTON_HEIGHT = LINE_HEIGHT + 4;
 
@@ -24,10 +28,13 @@ final class QuestDetailPanel {
     private final CanvasDrawTarget target;
     private final UnaryOperator<String> translate;
     private final QuestClaimSession claims;
+    private final QuestEditAccess edits;
     private final CanvasRect titleBounds;
     private final CanvasRect bodyBounds;
-    private final CanvasRect buttonBounds;
+    private final CanvasRect primaryBounds;
+    private final CanvasRect secondaryBounds;
     private final List<Row> rows = new ArrayList<>();
+    private final List<FieldSpan> fields = new ArrayList<>();
     private final Map<Integer, Integer> selections = new HashMap<>();
     private final Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance;
 
@@ -37,19 +44,25 @@ final class QuestDetailPanel {
     private ItemSlotRenderer slots;
     private int contentHeight;
     private int scroll;
-    private BqButton button;
-    private BqControls controls;
+    private List<ActionButton> buttons = List.of();
+    private BqControls controls = new BqControls(List.of());
     private ChoiceOption pressedChoice;
     private int requiredChoices;
+    private Object inspection;
+    private Draft draft;
+    private int focused;
+    private boolean saving;
+    private String editNotice;
 
     QuestDetailPanel(CanvasRect bounds, BQTheme theme, QuestLineSource source, CanvasDrawTarget target,
                      UnaryOperator<String> translate, QuestClaimSession claims,
-                     Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance) {
+                     Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance, QuestEditAccess edits) {
         this.theme = theme;
         this.source = source;
         this.target = target;
         this.translate = translate;
         this.claims = claims;
+        this.edits = edits;
         this.itemAppearance = itemAppearance;
         int inset = Math.min(theme.padding(), bounds.width() / 4);
         int width = bounds.width() - 2 * inset;
@@ -59,7 +72,11 @@ final class QuestDetailPanel {
         int titleHeight = Math.min(LINE_HEIGHT, Math.max(0, aboveButton - 1));
         titleBounds = new CanvasRect(x, bounds.y(), width, titleHeight);
         bodyBounds = new CanvasRect(x, bounds.y() + titleHeight, width, aboveButton - titleHeight);
-        buttonBounds = new CanvasRect(x, bounds.y() + aboveButton, width, buttonHeight);
+        int gap = edits == null ? 0 : Math.min(2, width / 4);
+        int primaryWidth = edits == null ? width : (width - gap) * 2 / 3;
+        primaryBounds = new CanvasRect(x, bounds.y() + aboveButton, primaryWidth, buttonHeight);
+        secondaryBounds = new CanvasRect(x + primaryWidth + gap, primaryBounds.y(), width - primaryWidth - gap,
+            buttonHeight);
     }
 
     void select(UUID id) {
@@ -68,18 +85,19 @@ final class QuestDetailPanel {
         detailFailed = false;
         slots = null;
         rows.clear();
+        fields.clear();
         selections.clear();
         requiredChoices = 0;
         contentHeight = 0;
         scroll = 0;
+        clearEdit();
         resetPointer();
-        button = null;
         update();
     }
 
     void draw(CanvasRenderAdapter renderer, int mouseX, int mouseY) {
         QuestClaimSession.State state = claimState();
-        updateButton(state);
+        updateButtons(state);
         controls.move(mouseX, mouseY);
         if (selected != null) {
             String title = detail == null ? translate.apply(LANG + "unavailable")
@@ -89,13 +107,32 @@ final class QuestDetailPanel {
                 .addText(titleBounds.x(), titleBounds.y(), title, theme.titleText()).build(), titleBounds);
             drawBody(mouseX, mouseY, state);
         }
-        renderer.draw(button.canvas(theme, translate.apply(button.labelKey())), buttonBounds);
+        if (editNotice != null) {
+            int height = noticeHeight();
+            CanvasRect notice = new CanvasRect(bodyBounds.x(), bodyBounds.y() + bodyBounds.height() - height,
+                bodyBounds.width(), height);
+            renderer.draw(CanvasModel.builder().addRectangle(notice, theme.titleBackground())
+                .addText(notice.x(), notice.y(), translate.apply(EDIT_LANG + editNotice), theme.titleText()).build(), notice);
+        }
+        for (BqButton button : controls.inPaintOrder()) {
+            renderer.draw(button.canvas(theme, translate.apply(button.labelKey())), button.bounds());
+        }
     }
 
     boolean press(int x, int y) {
         var state = claimState();
-        updateButton(state);
-        pressedChoice = choosing(state) ? choiceAt(x, y) : null;
+        updateButtons(state);
+        if (draft != null && viewport().contains(x, y)) {
+            int fieldY = y - bodyBounds.y() + scroll;
+            for (int i = 0; i < fields.size(); i++) {
+                FieldSpan field = fields.get(i);
+                if (fieldY >= field.start() && fieldY < field.end()) {
+                    focused = i;
+                    return true;
+                }
+            }
+        }
+        pressedChoice = !modal() && choosing(state) ? choiceAt(x, y) : null;
         return pressedChoice != null || controls.press(x, y);
     }
 
@@ -108,39 +145,136 @@ final class QuestDetailPanel {
             pressedChoice = null;
             return true;
         }
-        updateButton(state);
-        if (controls.release(x, y).isEmpty()) {
-            return false;
-        }
-        if (state.canCheck()) {
-            claims.refresh(selected);
-        } else if (choosing(state)) {
-            claims.choose(selected, selections);
-        } else {
-            claims.claim(selected);
+        updateButtons(state);
+        String action = controls.release(x, y).orElse("");
+        switch (action) {
+            case "edit" -> beginEdit();
+            case "save" -> save();
+            case "cancel" -> cancelEdit();
+            case "claim" -> {
+                if (state.canCheck()) claims.refresh(selected);
+                else if (choosing(state)) claims.choose(selected, selections);
+                else claims.claim(selected);
+            }
+            default -> { return false; }
         }
         return true;
     }
 
     void move(int x, int y) {
-        if (controls != null) {
-            controls.move(x, y);
-        }
+        controls.move(x, y);
     }
 
     void resetPointer() {
         pressedChoice = null;
-        if (controls != null) {
-            controls.resetPointer();
-        }
+        controls.resetPointer();
     }
 
     boolean scroll(int x, int y, int delta) {
-        if (!bodyBounds.contains(x, y) || contentHeight <= bodyBounds.height()) {
+        CanvasRect viewport = viewport();
+        if (!viewport.contains(x, y) || contentHeight <= viewport.height()) {
             return false;
         }
-        scroll = Math.max(0, Math.min(contentHeight - bodyBounds.height(), scroll + delta));
+        scroll = clampScroll((long) scroll + delta);
         return true;
+    }
+
+    boolean modal() {
+        return inspection != null || draft != null;
+    }
+
+    boolean moveEditFocus() {
+        if (draft == null || fields.isEmpty()) return false;
+        focused = (focused + 1) % fields.size();
+        FieldSpan field = fields.get(focused);
+        if (field.start() < scroll || field.end() > scroll + viewport().height()) {
+            scroll = clampScroll(field.start());
+        }
+        return true;
+    }
+
+    boolean cancelEdit() {
+        if (!modal()) return false;
+        if (!saving) {
+            clearEdit();
+            buildRows();
+        }
+        return true;
+    }
+
+    private void clearEdit() {
+        draft = null;
+        inspection = null;
+        saving = false;
+        focused = 0;
+        editNotice = null;
+    }
+
+    private void beginEdit() {
+        if (detail == null || edits == null || !edits.allowed() || modal()) return;
+        Object request = new Object();
+        inspection = request;
+        editNotice = "loading";
+        edits.inspect(selected, result -> {
+            if (inspection != request) return;
+            inspection = null;
+            if (result.status() == Status.READY && edits.allowed()) {
+                Snapshot snapshot = result.snapshot();
+                detail = detail.withText(snapshot.title(), snapshot.description());
+                draft = new Draft(snapshot, snapshot.title(), snapshot.description());
+                scroll = 0;
+                editNotice = null;
+                buildRows();
+            } else {
+                editNotice = "open_failed";
+            }
+        });
+    }
+
+    /** Draft injection seam for headless tests. The screen forwards focus keys only. */
+    void replaceDraftText(String title, String description) {
+        if (draft == null || saving) return;
+        draft = new Draft(draft.base(), title, description);
+        buildRows();
+    }
+
+    private void save() {
+        if (draft == null || saving || !edits.allowed()) return;
+        Draft submitted = draft;
+        saving = true;
+        editNotice = "saving";
+        edits.save(submitted.base().revision(), submitted.payload(selected), result -> {
+            if (draft != submitted) return;
+            saving = false;
+            switch (result.status()) {
+                case SAVED -> {
+                    Snapshot snapshot = result.snapshot();
+                    detail = detail.withText(snapshot.title(), snapshot.description());
+                    clearEdit();
+                    buildRows();
+                }
+                case REFRESH_FAILED -> {
+                    clearEdit();
+                    editNotice = "refresh_failed";
+                    buildRows();
+                }
+                case STALE -> editNotice = "stale";
+                case DENIED -> editNotice = "denied";
+                default -> editNotice = "save_failed";
+            }
+        });
+    }
+
+    private int noticeHeight() {
+        return draft == null && editNotice == null ? 0 : Math.min(LINE_HEIGHT, bodyBounds.height() / 2);
+    }
+
+    private CanvasRect viewport() {
+        return new CanvasRect(bodyBounds.x(), bodyBounds.y(), bodyBounds.width(), bodyBounds.height() - noticeHeight());
+    }
+
+    private int clampScroll(long offset) {
+        return (int) Math.max(0, Math.min((long) contentHeight - viewport().height(), offset));
     }
 
     private QuestClaimSession.State claimState() {
@@ -148,7 +282,7 @@ final class QuestDetailPanel {
             : claims == null ? QuestClaimSession.State.DISCONNECTED : claims.state(selected);
     }
 
-    private void updateButton(QuestClaimSession.State state) {
+    private ActionButton claimButton(QuestClaimSession.State state) {
         String label = switch (state) {
             case UNKNOWN -> detail != null ? "no_rewards" : "claim";
             case READY -> "claim";
@@ -159,12 +293,28 @@ final class QuestDetailPanel {
         String key = LANG + label;
         boolean enabled = choosing(state) ? requiredChoices > 0 && selections.size() == requiredChoices
             : state.canClaim() || state.canCheck();
-        if (button == null || !button.labelKey().equals(key) || button.enabled() != enabled) {
-            int color = state.claimed() ? theme.accentColor()
-                : selected == null ? theme.borderColor() : theme.disabledColor();
-            button = new BqButton("claim", buttonBounds, key, enabled, color);
-            controls = new BqControls(List.of(button));
+        int color = state.claimed() ? theme.accentColor() : selected == null ? theme.borderColor() : theme.disabledColor();
+        return new ActionButton("claim", primaryBounds, key, enabled && !modal(), color);
+    }
+
+    private void updateButtons(QuestClaimSession.State state) {
+        List<ActionButton> next;
+        if (draft != null) {
+            next = List.of(editButton("save", primaryBounds, !saving && edits.allowed()),
+                editButton("cancel", secondaryBounds, !saving));
+        } else if (detail != null && edits != null && edits.allowed()) {
+            next = List.of(claimButton(state), editButton("edit", secondaryBounds, inspection == null));
+        } else {
+            next = List.of(claimButton(state));
         }
+        if (!buttons.equals(next)) {
+            buttons = next;
+            controls = new BqControls(next.stream().map(ActionButton::create).toList());
+        }
+    }
+
+    private ActionButton editButton(String id, CanvasRect bounds, boolean enabled) {
+        return new ActionButton(id, bounds, EDIT_LANG + id, enabled, theme.disabledColor());
     }
 
     void update() {
@@ -187,25 +337,42 @@ final class QuestDetailPanel {
     }
 
     private void buildRows() {
-        if (bodyBounds.width() == 0 || bodyBounds.height() == 0) {
-            return;
-        }
-        String description = localized(detail.description());
-        if (!description.isBlank()) {
-            addText(description);
-        }
-        if (!detail.objectives().isEmpty()) {
-            addText(translate.apply(LANG + "objectives"));
+        rows.clear();
+        fields.clear();
+        contentHeight = 0;
+        requiredChoices = 0;
+        if (detail == null || bodyBounds.width() == 0 || bodyBounds.height() == 0) return;
+
+        addField(EDIT_LANG + "title", () -> addValue(draft == null ? localized(detail.title()) : draft.title()));
+        addField(EDIT_LANG + "description", () -> addValue(draft == null ? localized(detail.description()) : draft.description()));
+        addField(EDIT_LANG + "prerequisites", () -> {
+            if (detail.prerequisites().isEmpty()) addValue("");
+            detail.prerequisites().forEach(id -> addText(id.toString()));
+        });
+        addField(LANG + "objectives", () -> {
+            if (detail.objectives().isEmpty()) addValue("");
             detail.objectives().forEach(name -> addText(translate.apply(name)));
-        }
-        if (!detail.rewards().isEmpty()) {
-            addText(translate.apply(LANG + "rewards"));
+        });
+        addField(LANG + "rewards", () -> {
+            if (detail.rewards().isEmpty()) addValue("");
             for (QuestDetail.Reward reward : detail.rewards()) {
                 addText(translate.apply(reward.name()));
                 if (reward.choiceSlot() >= 0) requiredChoices++;
                 addSlots(reward);
             }
-        }
+        });
+        scroll = clampScroll(scroll);
+    }
+
+    private void addField(String label, Runnable values) {
+        int start = contentHeight;
+        addText(translate.apply(label));
+        values.run();
+        fields.add(new FieldSpan(start, contentHeight));
+    }
+
+    private void addValue(String value) {
+        addText(value.isBlank() ? translate.apply(EDIT_LANG + "none") : value);
     }
 
     private String localized(String value) {
@@ -278,7 +445,7 @@ final class QuestDetailPanel {
     }
 
     private ChoiceOption choiceAt(int x, int y) {
-        if (!bodyBounds.contains(x, y)) return null;
+        if (!viewport().contains(x, y)) return null;
         int rowY = y - bodyBounds.y() + scroll;
         for (Row row : rows) {
             if (row.choiceSlot() < 0 || rowY < row.start() || rowY >= row.start() + row.height()) continue;
@@ -299,15 +466,25 @@ final class QuestDetailPanel {
     }
 
     private void drawBody(int mouseX, int mouseY, QuestClaimSession.State state) {
-        if (rows.isEmpty()) {
+        CanvasRect viewport = viewport();
+        if (rows.isEmpty() || viewport.height() == 0) {
             return;
         }
-        target.beginClip(bodyBounds.x(), bodyBounds.y(), bodyBounds.width(), bodyBounds.height());
+        target.beginClip(viewport.x(), viewport.y(), viewport.width(), viewport.height());
         try {
+            if (draft != null) {
+                FieldSpan field = fields.get(focused);
+                int top = Math.max(0, field.start() - scroll);
+                int bottom = Math.min(viewport.height(), field.end() - scroll);
+                if (bottom > top) {
+                    target.fillRectangle(viewport.x(), viewport.y() + top, viewport.width(), bottom - top,
+                        theme.selectionColor());
+                }
+            }
             List<ItemSlotView> visibleSlots = new ArrayList<>();
             for (Row row : rows) {
                 int top = row.start() - scroll;
-                if (top >= bodyBounds.height()) {
+                if (top >= viewport.height()) {
                     break;
                 }
                 if (top + row.height() <= 0) {
@@ -321,7 +498,7 @@ final class QuestDetailPanel {
                     target.drawText(bodyBounds.x(), y, row.text(), theme.titleText());
                 }
                 if (!row.items().isEmpty() && y <= CanvasRect.MAX_COORDINATE - theme.slotSize()) {
-                    visibleSlots.addAll(slotsIn(row, y, choosing(state)));
+                    visibleSlots.addAll(slotsIn(row, y, !modal() && choosing(state)));
                 }
             }
             Set<String> selectedIds = selections.entrySet().stream()
@@ -339,4 +516,19 @@ final class QuestDetailPanel {
     private record ChoiceOption(int slot, int index) {}
 
     private record Row(int start, int height, String text, List<ItemSlotView.Entry> items, int choiceSlot) {}
+
+    private record FieldSpan(int start, int end) {}
+
+    private record ActionButton(String id, CanvasRect bounds, String key, boolean enabled, int disabledColor) {
+        BqButton create() {
+            return new BqButton(id, bounds, key, enabled, disabledColor);
+        }
+    }
+
+    private record Draft(Snapshot base, String title, String description) {
+        QuestEditPayload payload(UUID id) {
+            return QuestEditPayload.editText(id, title.equals(base.title()) ? null : title,
+                description.equals(base.description()) ? null : description);
+        }
+    }
 }

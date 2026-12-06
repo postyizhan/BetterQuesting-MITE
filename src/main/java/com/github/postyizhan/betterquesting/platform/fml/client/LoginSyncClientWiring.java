@@ -285,8 +285,13 @@ public final class LoginSyncClientWiring {
     }
 
     static UUID currentConnectionToken(Object handler) {
+        return currentConnectionToken(handler, 0L);
+    }
+
+    static UUID currentConnectionToken(Object handler, long feature) {
         Binding binding = PRODUCTION.currentBinding(handler);
         return binding != null && binding.session.state() == LoginSyncSession.State.PUBLISHED
+            && (feature == 0 || binding.session.supportsFeature(feature))
             ? binding.session.connectionToken().orElse(null) : null;
     }
 

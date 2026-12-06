@@ -6,11 +6,17 @@ import com.github.postyizhan.betterquesting.network.operation.MutationTransportP
 import com.github.postyizhan.betterquesting.network.operation.OperationDeduplicator;
 import com.github.postyizhan.betterquesting.network.operation.RejectionThrottle;
 import com.github.postyizhan.betterquesting.network.operation.ThrottledRejectionReporter;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload.Action;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditReply;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Result;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Status;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditRequest;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Rejected;
+import java.nio.ByteBuffer;
 import java.util.UUID;
 import java.util.function.LongSupplier;
+import moddedmite.rustedironcore.network.Network;
 import net.minecraft.ChatMessageComponent;
 import net.minecraft.EntityPlayer;
 import net.minecraft.NetServerHandler;
@@ -52,8 +58,15 @@ final class QuestEditServerWiring {
         UUID token = LoginSyncServerWiring.currentConnectionToken(server, handler).orElse(null);
         QuestDatabaseLifecycle database = CommonBootstrap.writableQuestDatabase(server);
         UUID playerId = session == null ? null : session.playerIdentity().id();
-        String reply = PRODUCTION.handle(request, isEditor(player, database, playerId), session, token, database);
-        player.sendChatToPlayer(ChatMessageComponent.createFromText("[BetterQuesting] " + reply));
+        Response response = PRODUCTION.handle(request, isEditor(player, database, playerId), session, token, database);
+        if (response.chat() != null) {
+            player.sendChatToPlayer(ChatMessageComponent.createFromText("[BetterQuesting] " + response.chat()));
+        }
+        if (response.result() != null && token != null && token.equals(request.connectionToken())) {
+            for (var packet : new QuestEditReply(token, request.operationId(), response.result()).packets()) {
+                Network.sendToClient(player, packet);
+            }
+        }
     }
 
     static boolean isEditor(ServerPlayer player, QuestDatabaseLifecycle database, UUID playerId) {
@@ -71,52 +84,91 @@ final class QuestEditServerWiring {
             || (database != null && database.isQuestEditor(playerId));
     }
 
-    String handle(MutationRequest request, boolean editor, OperationDeduplicator.Session session, UUID loginToken,
+    Response handle(MutationRequest request, boolean editor, OperationDeduplicator.Session session, UUID loginToken,
         QuestDatabaseLifecycle database) {
+        boolean loggedIn = session != null && !session.isClosed() && loginToken != null
+            && loginToken.equals(request.connectionToken());
+        if (QuestEditRequest.INSPECT_OPERATION_TYPE.equals(request.operationType())) {
+            return new Response(null, inspect(request, editor, loggedIn, database));
+        }
         long now = clock.getAsLong();
         String player = session == null ? "<unbound>" : session.playerIdentity().normalizedUsername();
-        if (!editor) return reject(player, now, OP_REQUIRED, null);
-        if (session == null || session.isClosed() || loginToken == null || !loginToken.equals(request.connectionToken())) {
-            return reject(player, now, "Quest editing requires your current logged-in connection.", null);
+        boolean gui = QuestEditRequest.GUI_OPERATION_TYPE.equals(request.operationType());
+        if (!editor) return reject(gui, Status.DENIED, player, now, OP_REQUIRED, null);
+        if (!loggedIn) {
+            return reject(gui, Status.FAILED, player, now, "Quest editing requires your current logged-in connection.", null);
         }
-        if (database == null) return reject(player, now, Reason.DATABASE_UNAVAILABLE.message(), null);
+        if (database == null) return reject(gui, Status.DENIED, player, now, Reason.DATABASE_UNAVAILABLE.message(), null);
         var decoded = QuestEditRequest.decode(request);
-        if (decoded.isEmpty()) return reject(player, now, "Malformed quest edit request.", null);
+        if (decoded.isEmpty()) return reject(gui, Status.FAILED, player, now, "Malformed quest edit request.", null);
 
         QuestEditRequest edit = decoded.get();
+        if (gui && (edit.edit().action() != Action.EDIT || edit.edit().entries().size() != 1)) {
+            return reject(true, Status.FAILED, player, now, "The quest edit GUI requires a single quest edit.", null);
+        }
+        Applied applied;
         try {
-            var result = session.execute(request.operationId(), request.operationType(), now, Applied.MAX_BYTES, () -> {
+            // Both write forms use the same operation ID and deduplication namespace.
+            var result = session.execute(request.operationId(), QuestEditRequest.OPERATION_TYPE, now, Applied.MAX_BYTES, () -> {
                 var saved = database.editQuests(edit.revision(), edit.edit());
                 UUID createdId = saved.createdIds().size() == 1 ? saved.createdIds().get(0) : null;
-                return new Applied(saved.revision(), createdId);
+                UUID editedId = edit.edit().action() == Action.EDIT && edit.edit().entries().size() == 1
+                    ? edit.edit().entries().get(0).questId() : null;
+                return new Applied(saved.revision(), createdId, editedId);
             }, ignored -> Applied.MAX_BYTES);
             if (result.outcome() == OperationDeduplicator.Outcome.REJECTED) {
-                return reject(player, now, "The quest edit operation could not be reserved.", null);
+                return reject(gui, Status.FAILED, player, now, "The quest edit operation could not be reserved.", null);
             }
-            Applied applied = result.value().orElseThrow();
-            return "Quest edit saved at revision " + applied.revision() + "."
-                + (applied.createdId() == null ? "" : " Created quest " + applied.createdId() + ".");
+            applied = result.value().orElseThrow();
         } catch (Rejected rejected) {
             String message = rejected.getMessage();
-            if (rejected.reason() == Reason.STALE_REVISION) {
+            boolean stale = rejected.reason() == Reason.STALE_REVISION;
+            if (stale) {
                 message += " The current revision is " + database.editRevision() + ".";
             }
-            return reject(player, now, message, null);
+            return reject(gui, stale ? Status.STALE : Status.FAILED, player, now, message, null);
         } catch (Exception failure) {
-            return reject(player, now, "The quest edit could not be saved.", failure);
+            return reject(gui, Status.FAILED, player, now, "The quest edit could not be saved.", failure);
+        }
+
+        String chat = "Quest edit saved at revision " + applied.revision() + "."
+            + (applied.createdId() == null ? "" : " Created quest " + applied.createdId() + ".");
+        return gui ? new Response(null, snapshot(database, applied.editedId(), Status.SAVED, Status.REFRESH_FAILED))
+            : new Response(chat, null);
+    }
+
+    private static Result inspect(MutationRequest request, boolean editor, boolean loggedIn, QuestDatabaseLifecycle database) {
+        if (!editor || !loggedIn || database == null) return new Result(Status.DENIED);
+        byte[] payload = request.payload();
+        if (payload.length == 0) return new Result(Status.ALLOWED);
+        if (payload.length != 2 * Long.BYTES) return new Result(Status.FAILED);
+        ByteBuffer id = ByteBuffer.wrap(payload);
+        return snapshot(database, new UUID(id.getLong(), id.getLong()), Status.READY, Status.FAILED);
+    }
+
+    private static Result snapshot(QuestDatabaseLifecycle database, UUID id, Status success, Status unavailable) {
+        try {
+            var snapshot = database.editSnapshot(id);
+            return snapshot == null ? new Result(unavailable) : new Result(success, snapshot);
+        } catch (RuntimeException failure) {
+            BetterQuestingMod.LOGGER.warn("Could not read the quest definition {} for the editor", id, failure);
+            return new Result(unavailable);
         }
     }
 
-    private String reject(String player, long now, String reason, Throwable failure) {
+    private Response reject(boolean gui, Status status, String player, long now, String reason, Throwable failure) {
         var decision = rejections.onRejection(player, now);
         if (decision.shouldReport()) {
             BetterQuestingMod.LOGGER.warn("BetterQuesting refused quest edit from {} ({} suppressed). {}",
                 player, decision.suppressedSincePreviousReport(), reason, failure);
         }
-        return reason;
+        return gui ? new Response(null, new Result(status)) : new Response(reason, null);
     }
 
-    private record Applied(long revision, UUID createdId) {
+    record Response(String chat, Result result) {}
+
+    private record Applied(long revision, UUID createdId, UUID editedId) {
+        // At most one of createdId and editedId is populated.
         static final long MAX_BYTES = Long.BYTES * 3L;
     }
 }

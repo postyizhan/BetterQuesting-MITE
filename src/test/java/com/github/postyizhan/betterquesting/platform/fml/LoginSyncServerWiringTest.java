@@ -49,9 +49,9 @@ class LoginSyncServerWiringTest {
     void protocolVersionOneClaimsNoFeatures() {
         assertEquals(1, LoginSyncProtocol.CAPABILITIES.protocolVersion());
         assertEquals(5, LoginSyncProtocol.CAPABILITIES.dataFormatVersion());
-        assertEquals(0L, LoginSyncProtocol.CAPABILITIES.supportedFeatureBits());
+        assertEquals(LoginSyncProtocol.QUEST_EDIT_GUI, LoginSyncProtocol.CAPABILITIES.supportedFeatureBits());
         assertEquals(0L, LoginSyncProtocol.CAPABILITIES.requiredFeatureBits());
-        assertEquals(0L, LoginSyncProtocol.LIMITS.knownFeatureBits());
+        assertEquals(LoginSyncProtocol.QUEST_EDIT_GUI, LoginSyncProtocol.LIMITS.knownFeatureBits());
         assertEquals(0L, LoginSyncProtocol.LIMITS.reservedFeatureBits());
         assertEquals(32766, LoginSyncProtocol.MAX_BULK_FRAME_BYTES);
         assertEquals(32710, LoginSyncProtocol.MAX_FRAGMENT_BYTES);

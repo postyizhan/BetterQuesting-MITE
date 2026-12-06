@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.network.quest;
 
+import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import net.minecraft.NBTTagCompound;
 
 import java.util.List;
@@ -86,6 +87,18 @@ public final class QuestEditPayload {
             case SORT -> Objects.requireNonNull(lineId, "lineId");
             default -> null;
         };
+    }
+
+    /** Creates a text-only property patch. A null field keeps the stored value. */
+    public static QuestEditPayload editText(UUID quest, String title, String description) {
+        NBTTagCompound config = new NBTTagCompound();
+        NBTTagCompound properties = new NBTTagCompound();
+        NBTTagCompound values = new NBTTagCompound();
+        if (title != null) values.setTag(NativeProps.NAME.getKey().getPath(), NativeProps.NAME.writeValue(title));
+        if (description != null) values.setTag(NativeProps.DESC.getKey().getPath(), NativeProps.DESC.writeValue(description));
+        properties.setTag(NativeProps.NAME.getKey().getDomain(), values);
+        config.setTag("properties", properties);
+        return new QuestEditPayload(Action.EDIT, List.of(new Entry(quest, config)), List.of(), false);
     }
 
     /**

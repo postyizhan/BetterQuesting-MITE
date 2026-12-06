@@ -18,13 +18,19 @@ public final class QuestLinePage {
     public QuestLinePage(QuestListPanelLayout layout, QuestLineSource source, QuestLineSource.Line line,
                          CanvasDrawTarget target, UnaryOperator<String> translate, QuestClaimSession claims,
                          Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance) {
+        this(layout, source, line, target, translate, claims, itemAppearance, null);
+    }
+
+    public QuestLinePage(QuestListPanelLayout layout, QuestLineSource source, QuestLineSource.Line line,
+                         CanvasDrawTarget target, UnaryOperator<String> translate, QuestClaimSession claims,
+                         Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance, QuestEditAccess edits) {
         var panes = layout.questLinePanes();
         graphBounds = panes.graph();
         theme = layout.theme();
         QuestLineLayout questLayout = new QuestLineLayout(line.requirements(), theme);
         nodes = questLayout.project(graphBounds, 1, 0, 0);
         graph = QuestLineCanvasModel.of(questLayout, graphBounds, 1, nodes, line.completed());
-        detail = new QuestDetailPanel(panes.detail(), theme, source, target, translate, claims, itemAppearance);
+        detail = new QuestDetailPanel(panes.detail(), theme, source, target, translate, claims, itemAppearance, edits);
     }
 
     public void update() {
@@ -40,7 +46,7 @@ public final class QuestLinePage {
     }
 
     public boolean press(int x, int y) {
-        if (detail.press(x, y)) {
+        if (detail.press(x, y) || detail.modal()) {
             return true;
         }
         if (!graphBounds.contains(x, y)) {
@@ -57,6 +63,18 @@ public final class QuestLinePage {
             }
         }
         return false;
+    }
+
+    public boolean editing() {
+        return detail.modal();
+    }
+
+    public boolean moveEditFocus() {
+        return detail.moveEditFocus();
+    }
+
+    public boolean cancelEdit() {
+        return detail.cancelEdit();
     }
 
     public boolean release(int x, int y) {

@@ -198,6 +198,17 @@ public final class QuestSyncClientWiring {
         return PRODUCTION.questDetail(handler, quest);
     }
 
+    static void refreshDefinition(NetClientHandler handler, UUID quest) {
+        if (handler != null && PRODUCTION.connection == handler && PRODUCTION.session != null) {
+            try {
+                Packet packet = QuestSyncTransportPackets.c2s(new QuestSyncRequest(true, true, List.of(quest)));
+                if (!QuestSyncTransportPackets.isRejected(packet)) PRODUCTION.sender.send(packet);
+            } catch (RuntimeException failure) {
+                logFailure("refresh a saved quest definition", failure);
+            }
+        }
+    }
+
     Optional<QuestDetail> questDetail(Object handler, UUID quest) {
         return handler != null && handler == connection && session != null
             ? Optional.ofNullable(database.get(quest)).map(QuestDetail::capture) : Optional.empty();

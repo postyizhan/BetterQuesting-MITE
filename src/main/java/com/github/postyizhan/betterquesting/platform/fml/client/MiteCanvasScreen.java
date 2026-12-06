@@ -15,6 +15,7 @@ import com.github.postyizhan.betterquesting.client.gui.ItemSlotRenderer;
 import com.github.postyizhan.betterquesting.client.gui.ItemSlotView;
 import com.github.postyizhan.betterquesting.client.gui.PanelInteractionController;
 import com.github.postyizhan.betterquesting.client.gui.QuestClaimSession;
+import com.github.postyizhan.betterquesting.client.gui.QuestEditAccess;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineCanvasModel;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineLayout;
 import com.github.postyizhan.betterquesting.client.gui.QuestLinePage;
@@ -217,6 +218,14 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         UnaryOperator<String> translate, Consumer<String> action, QuestClaimSession claims,
         Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance
     ) {
+        return forQuestLine(panelBounds, source, theme, target, translate, action, claims, itemAppearance, null);
+    }
+
+    static MiteCanvasScreen forQuestLine(
+        CanvasRect panelBounds, QuestLineSource source, BQTheme theme, CanvasDrawTarget target,
+        UnaryOperator<String> translate, Consumer<String> action, QuestClaimSession claims,
+        Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance, QuestEditAccess edits
+    ) {
         Optional<QuestLineSource.Line> data;
         try {
             data = source.load().filter(line -> !line.requirements().isEmpty());
@@ -229,7 +238,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         if (data.isEmpty()) {
             return forNotice(panel, QuestListPanelLayout.QUEST_LINES_TAB, QUEST_LINE_EMPTY, target, translate, action);
         }
-        QuestLinePage page = new QuestLinePage(panel, source, data.get(), target, translate, claims, itemAppearance);
+        QuestLinePage page = new QuestLinePage(panel, source, data.get(), target, translate, claims, itemAppearance, edits);
         Panel controls = new Panel(panel, panel.createControls(QuestListPanelLayout.QUEST_LINES_TAB), translate, action);
         return new MiteCanvasScreen(controls, new CanvasRenderAdapter(target), CanvasAdapterListener.NO_OP, null, page);
     }
@@ -332,6 +341,10 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
      */
     @Override
     protected void keyTyped(char character, int keyCode) {
+        if (questLine != null && ((keyCode == PanelInteractionController.KEY_TAB && questLine.moveEditFocus())
+            || (keyCode == QuestListKeyInput.KEY_ESCAPE && questLine.cancelEdit()))) {
+            return;
+        }
         if (keyCode == QuestListKeyInput.KEY_ESCAPE && slotPanel != null && slotPanel.cancel()) {
             return;
         }
@@ -412,6 +425,10 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
 
     @Override
     protected void mouseClicked(int mouseX, int mouseY, int button) {
+        if (button == PRIMARY_BUTTON && questLine != null && questLine.editing()) {
+            questLine.press(mouseX, mouseY);
+            return;
+        }
         if (button == PRIMARY_BUTTON && slotPanel != null && slotPanel.click(mouseX, mouseY)) {
             return;
         }
@@ -426,6 +443,10 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
 
     @Override
     protected void mouseMovedOrUp(int mouseX, int mouseY, int button) {
+        if (button == PRIMARY_BUTTON && questLine != null && questLine.editing()) {
+            questLine.release(mouseX, mouseY);
+            return;
+        }
         if (panel != null && button == PRIMARY_BUTTON) {
             Optional<String> action = panel.controls().release(mouseX, mouseY);
             if (action.isPresent()) {

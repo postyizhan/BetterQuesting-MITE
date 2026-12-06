@@ -63,7 +63,7 @@ class QuestListScreenWiringTest {
     @Test
     void openerWiresTheLiveQuestBookThroughTheCanvasScreenFactories() throws IOException {
         String opener = Files.readString(Path.of(OPENER_PATH));
-        assertTrue(opener.contains("MiteCanvasScreen.forQuestLine(panelBounds, line, theme, target, translate, action, claims, itemAppearance)"),
+        assertTrue(opener.contains("MiteCanvasScreen.forQuestLine(panelBounds, line, theme, target, translate, action, claims, itemAppearance, edits)"),
             "The quest line tab must use the data-backed canvas factory");
         assertTrue(opener.contains(").open(QuestListPanelLayout.QUEST_LINES_TAB);"),
             "The hotkey must open the quest line tab");
@@ -76,6 +76,8 @@ class QuestListScreenWiringTest {
         assertTrue(opener.contains("QuestSyncClientWiring.currentCompletion(handler, viewer)"));
         assertTrue(opener.contains("QuestSyncClientWiring.currentDetail(handler, id)"));
         assertTrue(opener.contains("RewardClaimClientWiring.current(handler)"));
+        assertTrue(opener.contains("QuestEditClientWiring.current(handler)"));
+        assertTrue(opener.contains("edits.requestAccess()"));
         assertTrue(opener.contains("QuestListScreenContent.forPanel("),
             "The tasks tab must still build list content for the themed viewport");
         assertTrue(opener.contains("new MiteCanvasScreen(content.canvas(),"),

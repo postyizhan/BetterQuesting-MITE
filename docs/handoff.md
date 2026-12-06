@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+任务编辑 GUI 从干净副本 `a7d8c40` 的 **4362 / 0 / 0 / 0** 增至 **4375 / 0 / 0 / 0**。离线全量重跑汇总 441 份 JUnit XML。权限、无头栅格、保存回包和两次反转见 §12.155。
+
 阶段 7 奖励发放与续领从干净副本的 **4345 / 0 / 0 / 0** 增至 **4362 / 0 / 0 / 0**。离线全量重跑汇总 440 份 JUnit XML。四类执行路径、两次反转和 Mac 专服取证见 §12.154。
 
 阶段 6 轮询与物品流入事件桥从干净副本的 **4325 / 0 / 0 / 0** 增至 **4345 / 0 / 0 / 0**。离线全量重跑汇总 440 份 JUnit XML。七类入口、两次反转与 Mac 专服取证见 §12.153。
@@ -4355,3 +4357,32 @@ Darwin arm64 取证通过 `~/.hermes/scripts/bq-mac.sh server` 启动独立的�
 TCP 依次收到 `REJECTED`、`CHOICE_REQUIRED`、查询态 `CHOICE_REQUIRED`、`CLAIMED`、`ALREADY_CLAIMED`。图形任务书的选项坐标和发包由 JVM 栅格测试覆盖。
 
 异源审核待补。Claude 烟测返回 `403 Insufficient account balance`。Antigravity 的 Gemini 帐号服务已禁用，已配置代理的两个 Gemini 型号均返回 404，代理模型清单没有 Claude 或 Gemini 项。烟测未发送改动。
+
+### 12.155 任务编辑 GUI 第 1 片，只读检视与编辑入口
+
+任务线选中任务后，详情面板逐组显示标题、描述、前置任务 UUID、目标和奖励。正文可滚动，奖励物品槽和领取按钮仍可在详情视图使用。编辑入口只在选中任务且收到当前连接的授权回包后绘制。服务端复用 `QuestEditServerWiring.isEditor` 判定内置服房主、原生 OP 和 `QuestEditors.txt` 管理员。登录握手的可选能力位 `QUEST_EDIT_GUI` 决定客户端是否发起权限查询，旧对端继续使用已支持的浏览和编辑协议。
+
+打开编辑器时，服务端在同一 tick 读取当前任务库版本和未翻译的标题、描述。字段行支持单击聚焦和 Tab 循环。保存按钮构造单任务 `QuestEditPayload.Action.EDIT`，仅携带相对服务端快照变化的文字字段。当前界面的文字改动由无头测试通过 `replaceDraftText` 注入，正常界面支持检视和焦点移动。没有字段改动时，保存仍可发送空字段补丁，沿用现有事务的版本处理。
+
+`quest_edit` 的 GUI 子操作复用原事务及去重命名空间，原 `quest/edit` 操作延续原有聊天回执。GUI 回执经有界分片传输，按连接 token 和 operation ID 匹配。最长登录描述的中文夹具已通过 2 片往返，单片均在 32766 字节以内。保存等待中禁用保存和取消。发送失败、10 秒超时、权限撤销和版本冲突均有本地化反馈并保留草稿。保存成功显示回执中的服务端值，远端另发已有的 `quest_sync` 单任务刷新请求。内置服沿用权威库视图。已核对 Loom 中间 jar 的 `GuiScreen.handleKeyboardInput → keyTyped(CI)V` 和 `Minecraft.getNetHandler()` 对 `EntityClientPlayerMP.sendQueue` 的读取。
+
+| 检查 | 断言 |
+|---|---|
+| 无编辑权限 | `[307,359) × [195,209)` 每个像素为内容区底色 `FF1A1A1A`，悬停和单击后仍只有最初的权限查询。 |
+| 有编辑权限 | 选中后 `(308,195)` 的按钮从 `FF404040` 变为悬停色 `FF536982`，未选中时是内容区底色。 |
+| 字段焦点 | `(341,67)` 从只读底色 `FF1A1A1A` 变为首行焦点色 `FFE6B865`。Tab 依次移动到描述、前置、目标、奖励，再回到标题。正文换行、滚动裁剪和奖励槽有回归断言。 |
+| 保存与取消 | `(201,195)` 在发送中为 `FF686868`，重复点击只产生一次保存请求。失败后显示 `保存失败`，绘制命令仍含 `Draft title` 和 `Draft description`，重试补丁相同。取消丢弃草稿，成功后标题和描述取服务端回执。 |
+| 服务端与连接 | 检视请求不写存档也不预留去重条目。兼容的两种写请求共享同一 operation ID，重复请求只提交一次。过期版本被拒绝，任务和已完成状态保留。错误 token、错误 operation ID、超时和断开后的回执不触发刷新。 |
+
+两次反转分别运行 `./gradlew --offline test --rerun-tasks --console=plain --tests '*QuestDetailPanelRasterTest'`。对照组为 **19 / 0 / 0 / 0**。反转后核对源码和 JUnit XML，再用 `cmp` 与 SHA-256 核对恢复文件。
+
+| 临时变异 | XML 四元组 | 唯一失败 |
+|---|---|---|
+| 在按钮构造处移除授权判断 | 19 / 1 / 0 / 0 | `deniedPermissionLeavesTheEditAreaAsPanelBackgroundAndInert` 在 `(307,195)` 期望 `FF1A1A1A`，实际 `FF536982`。 |
+| 收到保存失败时用初始快照重置草稿 | 19 / 1 / 0 / 0 | `failedSaveKeepsInjectedValuesAndUnlocksTheSamePatchForRetry` 的文本命令不再包含注入的草稿值。 |
+
+恢复后运行 `./gradlew --offline clean test --rerun-tasks --console=plain`。441 份 XML 汇总 **4375 / 0 / 0 / 0**，包括 19 项详情栅格测试。
+
+指定异源审核待补。Claude 烟测返回 `403 Insufficient account balance`，Antigravity 返回 `403 PERMISSION_DENIED`，已配置的两个 Gemini 路由返回 `model_not_found`。Qwen 与 GLM 的只读补审因超时或输出截断未形成报告。
+
+真实图形客户端验收待补。下一片先为标题和描述接真实文本输入，再为目标编辑器接结构化字段及服务端校验。

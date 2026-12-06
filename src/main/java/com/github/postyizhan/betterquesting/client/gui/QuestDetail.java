@@ -10,12 +10,23 @@ import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 /** Detached presentation of a quest definition, shared by the remote and integrated quest books. */
-public record QuestDetail(String title, String description, List<String> objectives, List<Reward> rewards) {
+public record QuestDetail(String title, String description, List<UUID> prerequisites,
+                          List<String> objectives, List<Reward> rewards) {
     public QuestDetail {
+        prerequisites = List.copyOf(prerequisites);
         objectives = List.copyOf(objectives);
         rewards = List.copyOf(rewards);
+    }
+
+    public QuestDetail(String title, String description, List<String> objectives, List<Reward> rewards) {
+        this(title, description, List.of(), objectives, rewards);
+    }
+
+    QuestDetail withText(String title, String description) {
+        return new QuestDetail(title, description, prerequisites, objectives, rewards);
     }
 
     public record Reward(String name, List<ItemSlotView.Stack> items, int choiceSlot, List<Integer> optionIndices) {
@@ -31,6 +42,7 @@ public record QuestDetail(String title, String description, List<String> objecti
 
     public static QuestDetail capture(IQuest quest) {
         return new QuestDetail(quest.getProperty(NativeProps.NAME), quest.getProperty(NativeProps.DESC),
+            quest.getRequirements().stream().sorted().toList(),
             quest.getTasks().getEntries().stream().map(DBEntry::getValue).filter(Objects::nonNull)
                 .map(task -> task.getUnlocalisedName()).toList(),
             quest.getRewards().getEntries().stream().filter(entry -> entry.getValue() != null)

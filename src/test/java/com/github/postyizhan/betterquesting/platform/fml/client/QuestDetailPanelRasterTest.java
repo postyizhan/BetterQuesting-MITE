@@ -11,6 +11,7 @@ import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.CanvasTextCommand;
 import com.github.postyizhan.betterquesting.client.gui.DatabaseQuestLineSource;
 import com.github.postyizhan.betterquesting.client.gui.ItemSlotRenderer;
+import com.github.postyizhan.betterquesting.client.gui.PanelInteractionController;
 import com.github.postyizhan.betterquesting.client.gui.QuestClaimSession;
 import com.github.postyizhan.betterquesting.client.gui.QuestDetail;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineSource;
@@ -22,6 +23,14 @@ import com.github.postyizhan.betterquesting.network.claim.RewardClaimRequest;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimResult;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimStatus;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimTransportPackets;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditReply;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Result;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Snapshot;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Status;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditRequest;
+import com.github.postyizhan.betterquesting.network.operation.MutationCodec;
+import com.github.postyizhan.betterquesting.network.operation.MutationRequest;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardChoice;
@@ -53,8 +62,12 @@ class QuestDetailPanelRasterTest {
     private static final int NODE_Y = 64;
     private static final int DETAIL_X = 201;
     private static final int BODY_Y = 67;
-    private static final int SLOT_Y = 117;
+    private static final int SLOT_Y = 167;
     private static final int BUTTON_Y = 195;
+    private static final int EDIT_X = 308;
+    private static final int PANEL_BODY = 0xFF1A1A1A;
+    private static final int HOVER = 0xFF536982;
+    private static final int DISABLED = 0xFF686868;
     private static final int INACTIVE = 0xFF3C3C3C;
     private static final int ACTIVE = 0xFF404040;
     private static final int CLAIMED = 0xFF779AC5;
@@ -64,6 +77,7 @@ class QuestDetailPanelRasterTest {
     private static final UUID QUEST = new UUID(0, 1);
     private static final UUID OTHER_QUEST = new UUID(0, 2);
     private static final UUID VIEWER = new UUID(1, 1);
+    private static final UUID TOKEN = new UUID(2, 2);
     private static final String CHANNEL = "betterquesting:claim";
     private static final ResourceKey ITEM_TEXTURE = new ResourceKey("minecraft", "textures/items/diamond.png");
 
@@ -87,8 +101,8 @@ class QuestDetailPanelRasterTest {
         f.replyCheck(RewardClaimCheck.State.UNCLAIMED);
         f.draw();
         assertTrue(f.raster.textCommands().size() > unselected);
-        assertEquals(List.of("First quest", "Find a diamond.", "Objectives", "Manual confirmation", "Rewards", "Items", "3"),
-            f.detailText());
+        assertEquals(List.of("First quest", "Title", "First quest", "Description", "Find a diamond.", "Prerequisites",
+            "None", "Objectives", "Manual confirmation", "Rewards", "Items", "3"), f.detailText());
         assertEquals(SELECTION, f.raster.pixel(NODE_X, NODE_Y - 1));
         assertEquals(CLAIMED, f.raster.pixel(NODE_X, NODE_Y));
         assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));
@@ -310,7 +324,7 @@ class QuestDetailPanelRasterTest {
         f.draw();
         List<String> initial = f.detailText();
         assertEquals(longTitle, initial.get(0));
-        assertTrue(initial.get(1).startsWith("Start "));
+        assertTrue(initial.stream().anyMatch(line -> line.startsWith("Start ")));
         assertTrue(initial.size() > 4);
         assertTrue(initial.stream().skip(1).allMatch(line -> f.raster.textWidth(line) <= 158));
         assertEquals(TEXT, f.raster.pixel(DETAIL_X + 157, 57));
@@ -343,10 +357,150 @@ class QuestDetailPanelRasterTest {
         assertEquals(SELECTION, f.raster.pixel(NODE_X, NODE_Y - 1));
     }
 
+    @Test
+    void deniedPermissionLeavesTheEditAreaAsPanelBackgroundAndInert() throws Exception {
+        var f = new Fixture("en_US", true);
+        f.edits.requestAccess();
+        f.replyEdit(new Result(Status.DENIED));
+        f.ready();
+        f.draw(EDIT_X, BUTTON_Y + 1);
+        for (int x = EDIT_X - 1; x < 359; x++) {
+            for (int y = BUTTON_Y; y < BUTTON_Y + 14; y++) {
+                assertEquals(PANEL_BODY, f.raster.pixel(x, y), "hidden edit area at " + x + ", " + y);
+            }
+        }
+        assertFalse(f.text().contains("Edit"));
+        f.clickEdit();
+        assertEquals(1, f.editPackets.size(), "the only packet is the initial permission query");
+        assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));
+    }
+
+    @Test
+    void authorizedEditPaintsAndHoversOnlyWithASelectedQuest() throws Exception {
+        var f = new Fixture("zh_CN", true);
+        f.allowEditing();
+        f.draw(EDIT_X, BUTTON_Y + 1);
+        assertEquals(PANEL_BODY, f.raster.pixel(EDIT_X, BUTTON_Y));
+        f.ready();
+        f.draw();
+        assertEquals(ACTIVE, f.raster.pixel(EDIT_X, BUTTON_Y));
+        assertTrue(f.text().contains("编辑"));
+        f.draw(EDIT_X, BUTTON_Y + 1);
+        assertEquals(HOVER, f.raster.pixel(EDIT_X, BUTTON_Y));
+        assertTrue(f.text().contains("前置任务"));
+    }
+
+    @Test
+    void focusedFieldChangesColorAndTabMovesThroughAllFields() throws Exception {
+        var f = new Fixture("en_US", true);
+        f.allowEditing();
+        f.ready();
+        int x = DETAIL_X + 140;
+        f.draw();
+        assertEquals(PANEL_BODY, f.raster.pixel(x, BODY_Y));
+        assertEquals(PANEL_BODY, f.raster.pixel(x, BODY_Y + 20));
+
+        f.enterEdit();
+        f.draw();
+        assertEquals(SELECTION, f.raster.pixel(x, BODY_Y));
+        assertEquals(PANEL_BODY, f.raster.pixel(x, BODY_Y + 20));
+        assertTrue(f.text().containsAll(List.of("Save", "Cancel")));
+        for (String label : List.of("Description", "Prerequisites", "Objectives", "Rewards")) {
+            f.screen.keyTyped('\t', PanelInteractionController.KEY_TAB);
+            f.draw();
+            assertEquals(PANEL_BODY, f.raster.pixel(x, BODY_Y));
+            int focusedRow = f.raster.textCommands().stream().filter(command -> label.equals(command.text()))
+                .findFirst().orElseThrow().y();
+            assertEquals(SELECTION, f.raster.pixel(x, focusedRow));
+        }
+        f.screen.keyTyped('\t', PanelInteractionController.KEY_TAB);
+        f.draw();
+        assertEquals(SELECTION, f.raster.pixel(x, BODY_Y));
+    }
+
+    @Test
+    void failedSaveKeepsInjectedValuesAndUnlocksTheSamePatchForRetry() throws Exception {
+        var f = new Fixture("zh_CN", true);
+        f.allowEditing();
+        f.ready();
+        f.enterEdit();
+        f.injectDraft("Draft title", "Draft description");
+
+        f.clickClaim(); // Save takes the primary footer button's place.
+        f.draw(DETAIL_X + 1, BUTTON_Y + 1);
+        assertEquals(DISABLED, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        assertTrue(f.text().contains("正在保存…"));
+        f.clickClaim();
+        assertEquals(3, f.editPackets.size(), "permission, inspection, then a single save");
+        QuestEditRequest sent = QuestEditRequest.decode(f.lastEditRequest()).orElseThrow();
+        assertEquals(7, sent.revision());
+        assertEquals(QuestEditPayload.Action.EDIT, sent.edit().action());
+        var entry = sent.edit().entries().get(0);
+        assertEquals(QUEST, entry.questId());
+        var config = entry.config();
+        var properties = config.getCompoundTag("properties").getCompoundTag("betterquesting");
+        assertEquals("Draft title", properties.getString("name"));
+        assertEquals("Draft description", properties.getString("desc"));
+        assertFalse(config.hasKey("preRequisites") || config.hasKey("tasks") || config.hasKey("rewards"));
+        assertEquals("First quest", f.quests.get(QUEST).getProperty(NativeProps.NAME));
+        assertTrue(f.claims.isEmpty());
+
+        f.replyEdit(new Result(Status.FAILED));
+        f.draw();
+        assertTrue(f.text().contains("保存失败"));
+        assertTrue(f.text().containsAll(List.of("Draft title", "Draft description")));
+        assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.clickClaim();
+        assertEquals(4, f.editPackets.size());
+        assertEquals(config, QuestEditRequest.decode(f.lastEditRequest()).orElseThrow().edit().entries().get(0).config());
+        assertTrue(f.refreshed.isEmpty());
+    }
+
+    @Test
+    void successfulReplyUsesServerTextAndCancelDropsOnlyTheDraft() throws Exception {
+        var f = new Fixture("en_US", true);
+        f.allowEditing();
+        f.ready();
+        f.enterEdit();
+        f.injectDraft("Discard this", "Discard that");
+        f.clickEdit(); // Cancel takes the secondary footer button's place.
+        f.draw();
+        assertFalse(f.text().contains("Discard this"));
+        assertEquals(2, f.editPackets.size());
+        assertTrue(f.text().contains("First quest"));
+
+        f.enterEdit();
+        f.injectDraft("Client draft", "Local description");
+        f.clickClaim();
+        f.draw();
+        assertEquals("First quest", f.detailText().get(0));
+        f.replyEdit(new Result(Status.SAVED, new Snapshot(8, "Saved on server", "Server description")));
+        f.draw();
+        assertEquals("Saved on server", f.detailText().get(0));
+        assertTrue(f.text().contains("Server description"));
+        assertFalse(f.text().contains("Client draft"));
+        assertTrue(f.text().contains("Edit"));
+        assertEquals(List.of(QUEST), f.refreshed);
+        assertEquals("First quest", f.quests.get(QUEST).getProperty(NativeProps.NAME));
+    }
+
+    @Test
+    void selectedQuestShowsItsPrerequisiteIdentifier() throws Exception {
+        var f = new Fixture();
+        f.click(NODE_X + 40, NODE_Y);
+        f.draw();
+        assertTrue(f.detailText().containsAll(List.of("Title", "Second quest", "Description", "Prerequisites",
+            QUEST.toString(), "Objectives", "Rewards")));
+    }
+
     private static final class Fixture {
         final SoftwareCanvasDrawTarget raster = new SoftwareCanvasDrawTarget(384, 228, Map.of(ITEM_TEXTURE, ICON), 8);
         final List<Packet> checks = new ArrayList<>();
         final List<Packet> claims = new ArrayList<>();
+        final List<Packet> editPackets = new ArrayList<>();
+        final List<UUID> refreshed = new ArrayList<>();
+        final QuestDatabase quests = new QuestDatabase();
+        final QuestEditClientWiring edits;
         boolean canSend = true;
         boolean detailAvailable = true;
         long nanoTime;
@@ -364,7 +518,15 @@ class QuestDetailPanelRasterTest {
         }
 
         Fixture(CanvasRect panel, String title, String description, String locale, boolean choice) throws Exception {
-            var quests = new QuestDatabase();
+            this(panel, title, description, locale, choice, false);
+        }
+
+        Fixture(String locale, boolean editable) throws Exception {
+            this(PANEL, "First quest", "Find a diamond.", locale, false, editable);
+        }
+
+        Fixture(CanvasRect panel, String title, String description, String locale, boolean choice, boolean editable) throws Exception {
+            edits = editable ? new QuestEditClientWiring(() -> TOKEN, () -> nanoTime, editPackets::add, refreshed::add) : null;
             var quest = quests.createNew(QUEST);
             quest.setProperty(NativeProps.NAME, title);
             quest.setProperty(NativeProps.DESC, description);
@@ -406,7 +568,7 @@ class QuestDetailPanelRasterTest {
             };
             var book = new QuestListScreenOpener.QuestBook(() -> panel, themes, ThemeRegistry.DEFAULT_ID, raster,
                 translations(locale), source, Optional::empty, session,
-                spec -> new ItemSlotRenderer.Appearance("Diamond", ITEM_TEXTURE), opened::set);
+                spec -> new ItemSlotRenderer.Appearance("Diamond", ITEM_TEXTURE), edits, opened::set);
             assertTrue(book.open(QuestListPanelLayout.QUEST_LINES_TAB));
             screen = assertInstanceOf(MiteCanvasScreen.class, opened.get());
             var buttonList = GuiScreen.class.getDeclaredField("buttonList");
@@ -434,8 +596,62 @@ class QuestDetailPanelRasterTest {
         }
 
         void draw() {
+            draw(0, 0);
+        }
+
+        void draw(int mouseX, int mouseY) {
             raster.clear();
-            screen.drawScreen(0, 0, 0);
+            screen.drawScreen(mouseX, mouseY, 0);
+        }
+
+        void clickEdit() {
+            click(EDIT_X, BUTTON_Y + 1);
+        }
+
+        void allowEditing() {
+            edits.requestAccess();
+            replyEdit(new Result(Status.ALLOWED));
+        }
+
+        void enterEdit() {
+            clickEdit();
+            var request = lastEditRequest();
+            assertEquals(QuestEditRequest.INSPECT_OPERATION_TYPE, request.operationType());
+            replyEdit(new Result(Status.READY, new Snapshot(7, "First quest", "Find a diamond.")));
+        }
+
+        void injectDraft(String title, String description) throws ReflectiveOperationException {
+            // Test-only input seam. No production key handler invokes this method.
+            var pageField = MiteCanvasScreen.class.getDeclaredField("questLine");
+            pageField.setAccessible(true);
+            Object page = pageField.get(screen);
+            var panelField = page.getClass().getDeclaredField("detail");
+            panelField.setAccessible(true);
+            Object panel = panelField.get(page);
+            var input = panel.getClass().getDeclaredMethod("replaceDraftText", String.class, String.class);
+            input.setAccessible(true);
+            input.invoke(panel, title, description);
+        }
+
+        MutationRequest lastEditRequest() {
+            Packet packet = editPackets.get(editPackets.size() - 1);
+            assertEquals(QuestEditRequest.CHANNEL, packet.getChannel());
+            return MutationCodec.decodeRequest(packet.toVanilla().data).orElseThrow();
+        }
+
+        void replyEdit(Result result) {
+            String channel = QuestEditRequest.CHANNEL.toString();
+            var previous = PacketReader.clientReaders.remove(channel);
+            try {
+                QuestEditReply.registerClient((ignored, reply) -> edits.receive(reply));
+                for (Packet packet : new QuestEditReply(TOKEN, lastEditRequest().operationId(), result).packets()) {
+                    PacketReader.clientReaders.get(channel).readPacket(PacketByteBuf.in(
+                        new DataInputStream(new ByteArrayInputStream(packet.toVanilla().data)))).apply(null);
+                }
+            } finally {
+                if (previous == null) PacketReader.clientReaders.remove(channel);
+                else PacketReader.clientReaders.put(channel, previous);
+            }
         }
 
         List<String> text() {

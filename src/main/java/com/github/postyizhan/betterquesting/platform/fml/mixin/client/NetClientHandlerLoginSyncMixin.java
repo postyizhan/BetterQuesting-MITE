@@ -5,6 +5,7 @@ import com.github.postyizhan.betterquesting.platform.fml.client.LoginSyncClientW
 import com.github.postyizhan.betterquesting.platform.fml.client.LootSyncClientWiring;
 import com.github.postyizhan.betterquesting.platform.fml.client.NameSyncClientWiring;
 import com.github.postyizhan.betterquesting.platform.fml.client.PartySyncClientWiring;
+import com.github.postyizhan.betterquesting.platform.fml.client.QuestEditClientWiring;
 import com.github.postyizhan.betterquesting.platform.fml.client.QuestSyncClientWiring;
 import com.github.postyizhan.betterquesting.platform.fml.client.RewardClaimClientWiring;
 import com.github.postyizhan.betterquesting.platform.fml.client.StandardChannelClientWiring;
@@ -28,6 +29,7 @@ public abstract class NetClientHandlerLoginSyncMixin {
         LootSyncClientWiring.onLogin((NetClientHandler) (Object) this);
         LoginSyncClientWiring.onLogin((NetClientHandler) (Object) this);
         QuestSyncClientWiring.onLogin((NetClientHandler) (Object) this);
+        QuestEditClientWiring.onLogin((NetClientHandler) (Object) this);
         NameSyncClientWiring.onLogin();
         PartySyncClientWiring.onLogin((NetClientHandler) (Object) this);
         InviteSyncClientWiring.onLogin((NetClientHandler) (Object) this);
@@ -71,6 +73,7 @@ public abstract class NetClientHandlerLoginSyncMixin {
     private void terminate() {
         LoginSyncClientWiring.onTerminal((NetClientHandler) (Object) this);
         QuestSyncClientWiring.onTerminal((NetClientHandler) (Object) this);
+        QuestEditClientWiring.onTerminal((NetClientHandler) (Object) this);
         RewardClaimClientWiring.onTerminal((NetClientHandler) (Object) this);
         NameSyncClientWiring.onTerminal();
         PartySyncClientWiring.onTerminal((NetClientHandler) (Object) this);

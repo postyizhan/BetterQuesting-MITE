@@ -225,6 +225,13 @@ public final class LoginSyncSession implements AutoCloseable {
         }
     }
 
+    public boolean supportsFeature(long feature) {
+        checkOwner();
+        synchronized (lifecycleLock) {
+            return handshake.negotiation().filter(negotiation -> (negotiation.featureBits() & feature) == feature).isPresent();
+        }
+    }
+
     public Optional<HandshakeHello> localHello() {
         checkOwner();
         synchronized (lifecycleLock) {
