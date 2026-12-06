@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import net.minecraft.NBTBase;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
@@ -66,7 +67,12 @@ public final class QuestDatabasePersistence {
     }
 
     /** Loads both databases as one unit, clearing both whenever the document cannot be applied. */
-    public synchronized JsonDocumentStore.Outcome load() throws IOException {
+    public JsonDocumentStore.Outcome load() throws IOException {
+        return load(stage -> {});
+    }
+
+    /** Reports the boundaries of a successful document read and root validation. */
+    synchronized JsonDocumentStore.Outcome load(Consumer<LoadStage> onStageComplete) throws IOException {
         writesDisabled = true;
         editRevision = 0;
         if (sessionBlocked) {
@@ -104,6 +110,7 @@ public final class QuestDatabasePersistence {
             }
             return result.outcome();
         }
+        onStageComplete.accept(LoadStage.DOCUMENT_READ);
         if (!JsonSchemaFields.isCompatibleMitePortFormat(result.root())) {
             clearDatabases();
             writesDisabled = true;
@@ -117,6 +124,7 @@ public final class QuestDatabasePersistence {
             store.quarantine(PATH);
             return JsonDocumentStore.Outcome.QUARANTINED;
         }
+        onStageComplete.accept(LoadStage.ROOT_VALIDATED);
 
         QuestDatabase loadedQuests = new QuestDatabase();
         QuestLineDatabase loadedQuestLines = new QuestLineDatabase();
@@ -156,6 +164,8 @@ public final class QuestDatabasePersistence {
         writesDisabled = false;
         return result.outcome();
     }
+
+    enum LoadStage { DOCUMENT_READ, ROOT_VALIDATED }
 
     /** Saves both database roots through one atomic, readback-validated replacement. */
     public synchronized void save(String build) throws IOException {
