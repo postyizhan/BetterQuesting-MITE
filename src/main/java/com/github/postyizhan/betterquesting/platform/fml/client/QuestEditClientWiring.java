@@ -4,6 +4,7 @@ import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.client.gui.QuestEditAccess;
 import com.github.postyizhan.betterquesting.network.fragment.BoundedFragmentAssembler;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
+import com.github.postyizhan.betterquesting.network.loot.LootSyncCodec.Group;
 import com.github.postyizhan.betterquesting.network.operation.MutationTransportPackets;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply;
@@ -45,6 +46,7 @@ public final class QuestEditClientWiring implements QuestEditAccess {
     private final BooleanSupplier linesSupported;
     private final BooleanSupplier lineDetailsSupported;
     private final BooleanSupplier questMoveSupported;
+    private final Supplier<List<Group>> lootGroups;
     private boolean accessRequested;
     private UUID allowedToken;
     private Pending pending;
@@ -77,6 +79,13 @@ public final class QuestEditClientWiring implements QuestEditAccess {
     QuestEditClientWiring(Supplier<UUID> loginToken, LongSupplier clock, Consumer<Packet> sender, Consumer<List<UUID>> refresh,
                           BooleanSupplier treeSupported, BooleanSupplier linesSupported, BooleanSupplier lineDetailsSupported,
                           BooleanSupplier questMoveSupported) {
+        this(loginToken, clock, sender, refresh, treeSupported, linesSupported, lineDetailsSupported, questMoveSupported,
+            List::of);
+    }
+
+    QuestEditClientWiring(Supplier<UUID> loginToken, LongSupplier clock, Consumer<Packet> sender, Consumer<List<UUID>> refresh,
+                          BooleanSupplier treeSupported, BooleanSupplier linesSupported, BooleanSupplier lineDetailsSupported,
+                          BooleanSupplier questMoveSupported, Supplier<List<Group>> lootGroups) {
         this.loginToken = loginToken;
         this.clock = clock;
         this.sender = sender;
@@ -85,6 +94,7 @@ public final class QuestEditClientWiring implements QuestEditAccess {
         this.linesSupported = linesSupported;
         this.lineDetailsSupported = lineDetailsSupported;
         this.questMoveSupported = questMoveSupported;
+        this.lootGroups = lootGroups;
     }
 
     static void registerReader() {
@@ -111,7 +121,8 @@ public final class QuestEditClientWiring implements QuestEditAccess {
                 () -> LoginSyncClientWiring.currentConnectionToken(handler, LoginSyncProtocol.QUEST_TREE_EDIT) != null,
                 () -> LoginSyncClientWiring.currentConnectionToken(handler, LoginSyncProtocol.QUEST_LINE_EDIT) != null,
                 () -> LoginSyncClientWiring.currentConnectionToken(handler, LoginSyncProtocol.QUEST_LINE_DETAILS) != null,
-                () -> LoginSyncClientWiring.currentConnectionToken(handler, LoginSyncProtocol.QUEST_TREE_MOVE) != null);
+                () -> LoginSyncClientWiring.currentConnectionToken(handler, LoginSyncProtocol.QUEST_TREE_MOVE) != null,
+                () -> LootSyncClientWiring.current().map(LootSyncClientWiring.View::groups).orElseGet(List::of));
         }
     }
 
@@ -137,6 +148,11 @@ public final class QuestEditClientWiring implements QuestEditAccess {
     @Override
     public boolean allowed() {
         return !closed && allowedToken != null && allowedToken.equals(loginToken.get());
+    }
+
+    @Override
+    public List<Group> lootGroups() {
+        return allowed() ? lootGroups.get() : List.of();
     }
 
     @Override

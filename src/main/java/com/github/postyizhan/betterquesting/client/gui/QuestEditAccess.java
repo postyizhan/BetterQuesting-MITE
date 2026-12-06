@@ -1,11 +1,13 @@
 package com.github.postyizhan.betterquesting.client.gui;
 
+import com.github.postyizhan.betterquesting.network.loot.LootSyncCodec.Group;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Result;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Status;
 import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog;
 import com.github.postyizhan.betterquesting.network.quest.QuestLineEditRequest;
 import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -17,6 +19,10 @@ public interface QuestEditAccess {
     void inspect(UUID questId, Consumer<Result> reply);
 
     void save(long revision, QuestEditPayload payload, Consumer<Result> reply);
+
+    default List<Group> lootGroups() {
+        return List.of();
+    }
 
     default boolean treeAllowed() {
         return false;

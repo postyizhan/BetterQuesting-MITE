@@ -343,7 +343,7 @@ final class QuestDetailPanel {
                 scroll = 0;
                 editNotice = null;
                 draft = new QuestEditor(snapshot, detail, theme, viewport(editorNoticeHeight()), target, translate,
-                    itemIds, commandAllowlist);
+                    itemIds, commandAllowlist, edits::lootGroups);
             } else {
                 editNotice = "open_failed";
             }
@@ -358,6 +358,7 @@ final class QuestDetailPanel {
         }
         QuestEditor submitted = draft;
         submitted.finishField();
+        boolean entryChanges = submitted.hasStructuralChanges();
         saving = true;
         editNotice = "saving";
         edits.save(submitted.revision(), submitted.payload(selected), result -> {
@@ -376,9 +377,14 @@ final class QuestDetailPanel {
                     editNotice = "refresh_failed";
                     buildRows();
                 }
-                case STALE -> editNotice = "stale";
-                case DENIED -> editNotice = "denied";
-                default -> editNotice = "save_failed";
+                default -> {
+                    if (entryChanges) submitted.rollbackEntries();
+                    editNotice = switch (result.status()) {
+                        case STALE -> "stale";
+                        case DENIED -> "denied";
+                        default -> entryChanges ? "entries_rejected" : "save_failed";
+                    };
+                }
             }
         });
     }
