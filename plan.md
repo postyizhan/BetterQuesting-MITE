@@ -15,6 +15,16 @@
 
 **2026-12-04 23:29 – 2026-12-05 06:00 夜间连续推进（goal 卡 `t_fa0b89e3`）**：10 个提交，测试基线 3865 → 3990（0 failures / 0 errors / 0 skipped）；注册了 `betterquesting:quest_sync` 与 `betterquesting:name_sync` 两条真实双向通道，其中 quest_sync 在真实专服 + 远程客户端上端到端跑通（§12.111，request → fragment → assemble → apply 3 quests，截图有任务条目）；单人世界面板仍为 `No quests`，结论与理由见 §12.114。
 
+**2026-12-05 19:00 – 2026-12-06 15:00 连续推进**：47 个提交，测试 3990 → **4472**（449 份 XML，0/0/0），主源码 488 个文件。
+
+- 阶段 4：通道扩到 11 条（quest_sync/name_sync/claim/party_sync/setting_sync/quest_edit/invite_sync/station_edit/score_sync/task_checkbox/loot_sync），claim 在专服与 GUI 上端到端打通（§12.151）。
+- 阶段 5：GUI 七片（主题与骨架、布局缩放裁剪、控件命中、真实数据源、物品槽拖拽、详情+领取、九宫格贴图与章节图标/书签页签）；按 B 打开即为真实任务线，不再是 `No quests`（§12.149）。
+- 阶段 6：事件桥两片——BlockBreak/Hunt/InteractItem 接真实事件（Mac 专服实测挖泥土 0→1 并解锁，§12.152），Location/Meeting/XP/Scoreboard 与 Retrieval/OptionalRetrieval/Crafting 接轮询与物品流入（§12.153）。
+- 阶段 7：四类奖励真正生效（XP/命令白名单/计分板/选择，§12.154）；战利品组奖励与队伍共享发放（§12.157）；硬核生命接死亡/重生/道具/命令（§12.161）。
+- 阶段 8：loot_chest、submit_station（容器/窗口/漏斗/重启复读）、observation_station（六面扫描/展示帧）。
+- 阶段 9：任务树结构编辑与任务线管理（§12.158/§12.159）。
+- 阶段 10：任务书物品+无序合成、命令方块 `/bq_cb`（§12.160/§12.162）。
+
 ## 1. 目标
 
 将 `BetterQuesting-master/` 中面向 Minecraft 1.7.10 Forge 的 BetterQuesting 移植到当前根目录的 Minecraft `1.6.4-MITE`、Fish Mod Loader `3.4.2` 工程中。
