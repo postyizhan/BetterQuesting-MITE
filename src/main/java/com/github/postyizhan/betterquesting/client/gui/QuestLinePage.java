@@ -35,6 +35,7 @@ public final class QuestLinePage {
     private QuestTreeEditor editor;
     private QuestLineDialog switchDialog;
     private QuestLineSource.Line line;
+    private QuestLineLayout graphLayout;
     private Map<UUID, QuestLineLayout.ScreenRect> nodes;
     private QuestLineCanvasModel graph;
     private QuestTreeSnapshot confirmedTree;
@@ -67,6 +68,15 @@ public final class QuestLinePage {
                          QuestClaimSession claims, Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance,
                          QuestEditAccess edits, Predicate<String> itemIds, Optional<Predicate<String>> commandAllowlist,
                          Supplier<List<ResourceKey>> lineIcons) {
+        this(layout, source, line, chapterTabs, target, translate, claims, itemAppearance, edits, itemIds,
+            commandAllowlist, lineIcons, null);
+    }
+
+    public QuestLinePage(QuestListPanelLayout layout, QuestLineSource source, QuestLineSource.Line line,
+                         Optional<List<Tab>> chapterTabs, CanvasDrawTarget target, UnaryOperator<String> translate,
+                         QuestClaimSession claims, Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance,
+                         QuestEditAccess edits, Predicate<String> itemIds, Optional<Predicate<String>> commandAllowlist,
+                         Supplier<List<ResourceKey>> lineIcons, QuestBookmarks.Profile bookmarks) {
         this.source = source;
         this.edits = edits;
         this.layout = layout;
@@ -107,9 +117,14 @@ public final class QuestLinePage {
                 return Optional.of(current.map(value -> value.withPrerequisites(parents))
                     .orElseGet(() -> new QuestDetail(node.title(), "", parents, List.of(), List.of())));
             }
+
+            @Override
+            public Optional<Map<UUID, BookmarkTarget>> bookmarkTargets(List<QuestBookmarks.Entry> entries) {
+                return source.bookmarkTargets(entries);
+            }
         };
         detail = new QuestDetailPanel(detailBounds, content, theme, details, target, translate, claims, itemAppearance,
-            edits, itemIds, commandAllowlist);
+            edits, itemIds, commandAllowlist, bookmarks);
         displayLine(line);
     }
 
@@ -180,12 +195,30 @@ public final class QuestLinePage {
             CanvasRect hit = CanvasRect.clip(graphBounds, node.x(), node.y(), node.right(), node.bottom());
             if (hit != null && hit.contains(x, y)) {
                 UUID id = entry.getKey();
-                selected = id.equals(selected) ? null : id;
-                detail.select(selected);
+                select(id.equals(selected) ? null : id);
                 return true;
             }
         }
         return false;
+    }
+
+    /** Selects a bookmarked node and brings it into the same viewport used for pointer selection. */
+    public boolean focus(UUID id) {
+        var node = nodes.get(id);
+        if (node == null) return false;
+        if (node.x() < graphBounds.x() || node.y() < graphBounds.y()
+            || node.right() > graphBounds.x() + graphBounds.width() || node.bottom() > graphBounds.y() + graphBounds.height()) {
+            double panX = graphBounds.x() + graphBounds.width() / 2.0 - (node.x() + node.right()) / 2.0;
+            double panY = graphBounds.y() + graphBounds.height() / 2.0 - node.centerY();
+            project(panX, panY, line.completed());
+        }
+        select(id);
+        return true;
+    }
+
+    private void select(UUID id) {
+        selected = id;
+        detail.select(id, line);
     }
 
     public boolean editing() {
@@ -307,10 +340,7 @@ public final class QuestLinePage {
         boolean sameLine = Objects.equals(line.id(), next.id());
         UUID keep = sameLine && !management.open() ? selected : null;
         displayLine(next);
-        if (keep != null && nodes.containsKey(keep)) {
-            selected = keep;
-            detail.select(keep);
-        }
+        if (keep != null) focus(keep);
         tabs.replace(catalog.chapters().stream().map(chapter ->
                 new Tab(chapter.id(), chapter.name(), chapter.members().size(), chapter.iconId()))
             .toList(), next.id());
@@ -320,9 +350,8 @@ public final class QuestLinePage {
         if (editor != null) editor.discard();
         line = next;
         confirmedTree = null;
-        selected = null;
         setLine(next);
-        detail.select(null);
+        select(null);
         if (edits == null) return;
         editor = new QuestTreeEditor(graphBounds, detailBounds, layout.titleBounds(), theme, target, translate,
             edits, next, this::treePublished);
@@ -341,9 +370,13 @@ public final class QuestLinePage {
     }
 
     private void setLine(QuestLineSource.Line line) {
-        QuestLineLayout questLayout = new QuestLineLayout(line.requirements(), theme, line.order());
-        nodes = questLayout.project(graphBounds, 1, 0, 0);
-        graph = QuestLineCanvasModel.of(questLayout, graphBounds, 1, nodes, line.completed());
+        graphLayout = new QuestLineLayout(line.requirements(), theme, line.order());
+        project(0, 0, line.completed());
+    }
+
+    private void project(double panX, double panY, Set<UUID> completed) {
+        nodes = graphLayout.project(graphBounds, 1, panX, panY);
+        graph = QuestLineCanvasModel.of(graphLayout, graphBounds, 1, nodes, completed);
     }
 
     private void showConfirmed(QuestLineSource.Line line, QuestTreeSnapshot tree) {
@@ -351,9 +384,6 @@ public final class QuestLinePage {
         Map<UUID, List<UUID>> requirements = new LinkedHashMap<>();
         for (UUID id : tree.order()) requirements.put(id, List.copyOf(tree.quests().get(id).parents().keySet()));
         setLine(new QuestLineSource.Line(line.name(), requirements, line.completed(), line.id(), tree.order()));
-        if (selected != null) {
-            if (!nodes.containsKey(selected)) selected = null;
-            detail.select(selected);
-        }
+        if (selected != null && !focus(selected)) select(null);
     }
 }

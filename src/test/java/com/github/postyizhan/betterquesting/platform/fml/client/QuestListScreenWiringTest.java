@@ -70,7 +70,8 @@ class QuestListScreenWiringTest {
     @Test
     void openerWiresTheLiveQuestBookThroughTheCanvasScreenFactories() throws IOException {
         String opener = Files.readString(Path.of(OPENER_PATH));
-        assertTrue(opener.contains("MiteCanvasScreen.forQuestLine(panelBounds, line, theme, target, translate, action, claims, itemAppearance, edits)"),
+        assertTrue(opener.contains("MiteCanvasScreen.forQuestLine(panelBounds, line, theme, target, translate, action,")
+            && opener.contains("claims, itemAppearance, edits, bookmarks, focus)"),
             "The quest line tab must use the data-backed canvas factory");
         assertTrue(opener.contains(").open(QuestListPanelLayout.QUEST_LINES_TAB);"),
             "The hotkey must open the quest line tab");
@@ -97,6 +98,8 @@ class QuestListScreenWiringTest {
             "The quest book must list themes discovered in the installed mod and active resource packs");
         assertTrue(opener.contains("client.mcDataDir.toPath().resolve(\"config\").resolve(QuestThemePreferences.FILE_NAME)"),
             "The appearance preference belongs to the client installation");
+        assertTrue(opener.contains("client.mcDataDir.toPath().resolve(\"config\").resolve(QuestBookmarks.FILE_NAME)"),
+            "Bookmarks must be opened from the client's configuration directory");
         assertTrue(opener.contains("ClientQuestState.INSTANCE::current"),
             "QuestListScreenOpener.java must source the snapshot from"
                 + " ClientQuestState.INSTANCE::current");

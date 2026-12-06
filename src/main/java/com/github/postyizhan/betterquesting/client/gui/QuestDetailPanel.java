@@ -21,6 +21,18 @@ final class QuestDetailPanel {
     private static final String EDIT_LANG = "betterquesting.gui.quest_edit.";
     private static final int LINE_HEIGHT = QuestListCanvasModel.LINE_HEIGHT;
     private static final int BUTTON_HEIGHT = LINE_HEIGHT + 4;
+    private static final String BOOKMARK_LANG = QuestBookmarksPage.LANG;
+    private static final String[] STAR = {
+        "....#....",
+        "...#+#...",
+        "...#+#...",
+        "###+++###",
+        ".#+++++#.",
+        "..#+++#..",
+        "..#+#+#..",
+        ".#+#.#+#.",
+        ".##...##."
+    };
 
     private final BQTheme theme;
     private final QuestLineSource source;
@@ -28,7 +40,9 @@ final class QuestDetailPanel {
     private final UnaryOperator<String> translate;
     private final QuestClaimSession claims;
     private final QuestEditAccess edits;
+    private final QuestBookmarks.Profile bookmarks;
     private final CanvasRect titleBounds;
+    private final CanvasRect bookmarkBounds;
     private final CanvasRect bodyBounds;
     private final CanvasRect primaryBounds;
     private final CanvasRect secondaryBounds;
@@ -39,8 +53,10 @@ final class QuestDetailPanel {
     private final Optional<Predicate<String>> commandAllowlist;
 
     private UUID selected;
+    private QuestLineSource.Line line;
     private QuestDetail detail;
     private boolean detailFailed;
+    private boolean bookmarkSaveFailed;
     private ItemSlotRenderer slots;
     private int contentHeight;
     private int scroll;
@@ -57,13 +73,14 @@ final class QuestDetailPanel {
     QuestDetailPanel(CanvasRect bounds, CanvasRect dialogBounds, BQTheme theme, QuestLineSource source, CanvasDrawTarget target,
                      UnaryOperator<String> translate, QuestClaimSession claims,
                      Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance, QuestEditAccess edits,
-                     Predicate<String> itemIds, Optional<Predicate<String>> commandAllowlist) {
+                     Predicate<String> itemIds, Optional<Predicate<String>> commandAllowlist, QuestBookmarks.Profile bookmarks) {
         this.theme = theme;
         this.source = source;
         this.target = target;
         this.translate = translate;
         this.claims = claims;
         this.edits = edits;
+        this.bookmarks = bookmarks;
         this.dialogBounds = dialogBounds;
         this.itemAppearance = itemAppearance;
         this.itemIds = itemIds;
@@ -74,7 +91,9 @@ final class QuestDetailPanel {
         int buttonHeight = Math.min(BUTTON_HEIGHT, bounds.height());
         int aboveButton = bounds.height() - buttonHeight;
         int titleHeight = Math.min(LINE_HEIGHT, Math.max(0, aboveButton - 1));
-        titleBounds = new CanvasRect(x, bounds.y(), width, titleHeight);
+        int starWidth = bookmarks == null ? 0 : Math.min(BUTTON_HEIGHT, width / 3);
+        titleBounds = new CanvasRect(x, bounds.y(), width - starWidth, titleHeight);
+        bookmarkBounds = new CanvasRect(x + width - starWidth, bounds.y(), starWidth, titleHeight);
         bodyBounds = new CanvasRect(x, bounds.y() + titleHeight, width, aboveButton - titleHeight);
         int gap = edits == null ? 0 : Math.min(2, width / 4);
         int primaryWidth = edits == null ? width : (width - gap) * 2 / 3;
@@ -83,10 +102,12 @@ final class QuestDetailPanel {
             buttonHeight);
     }
 
-    void select(UUID id) {
+    void select(UUID id, QuestLineSource.Line line) {
         selected = id;
+        this.line = line;
         detail = null;
         detailFailed = false;
+        bookmarkSaveFailed = false;
         slots = null;
         rows.clear();
         choiceGroups = List.of();
@@ -126,7 +147,38 @@ final class QuestDetailPanel {
             renderer.draw(background.build(), notice);
         }
         for (BqButton button : controls.inPaintOrder()) {
-            renderer.draw(button.canvas(theme, translate.apply(button.labelKey())), button.bounds());
+            if (button.id().equals("bookmark")) drawBookmark(renderer, button);
+            else renderer.draw(button.canvas(theme, translate.apply(button.labelKey())), button.bounds());
+        }
+    }
+
+    private void drawBookmark(CanvasRenderAdapter renderer, BqButton button) {
+        renderer.draw(button.canvas(theme, ""), bookmarkBounds);
+        boolean marked = bookmarks.contains(selected);
+        int color = marked ? theme.selectionColor() : theme.titleText();
+        int x = bookmarkBounds.x() + (bookmarkBounds.width() - STAR[0].length()) / 2;
+        int y = bookmarkBounds.y() + (bookmarkBounds.height() - STAR.length) / 2;
+        var icon = CanvasModel.builder();
+        for (int row = 0; row < STAR.length; row++) {
+            for (int col = 0; col < STAR[row].length(); col++) {
+                char pixel = STAR[row].charAt(col);
+                if (pixel != '#' && !(marked && pixel == '+')) continue;
+                if (bookmarkBounds.contains(x + col, y + row)) {
+                    icon.addRectangle(new CanvasRect(x + col, y + row, 1, 1), color);
+                }
+            }
+        }
+        renderer.draw(icon.build(), bookmarkBounds);
+        if (button.hovered()) {
+            String key = bookmarkSaveFailed ? BOOKMARK_LANG + "save_error" : button.labelKey();
+            String label = QuestListCanvasModel.line(translate.apply(key));
+            int inset = Math.min(2, bodyBounds.width() / 2);
+            int width = Math.min(bodyBounds.width(), target.textWidth(label) + 2 * inset);
+            int height = Math.min(bodyBounds.height(), LINE_HEIGHT + 2);
+            if (width == 0 || height == 0) return;
+            var tip = new CanvasRect(bodyBounds.x() + bodyBounds.width() - width, bodyBounds.y(), width, height);
+            renderer.draw(CanvasModel.builder().addRectangle(tip, theme.controlHover())
+                .addText(tip.x() + inset, tip.y() + 1, label, theme.titleText()).build(), tip);
         }
     }
 
@@ -141,6 +193,15 @@ final class QuestDetailPanel {
         updateButtons(state);
         String action = controls.release(x, y).orElse("");
         switch (action) {
+            case "bookmark" -> {
+                String title = detail == null ? selected.toString() : detail.title();
+                if (detail == null && !bookmarks.contains(selected)) {
+                    var entry = new QuestBookmarks.Entry(selected, line.id(), line.name(), title);
+                    title = source.bookmarkTargets(List.of(entry)).map(targets -> targets.get(selected))
+                        .map(QuestLineSource.BookmarkTarget::title).orElse(title);
+                }
+                bookmarkSaveFailed = !bookmarks.toggle(new QuestBookmarks.Entry(selected, line.id(), line.name(), title));
+            }
             case "edit" -> beginEdit();
             case "save" -> save();
             case "cancel" -> cancelEdit(false);
@@ -345,6 +406,12 @@ final class QuestDetailPanel {
             next = List.of(claimButton(state), editButton("edit", secondaryBounds, inspection == null));
         } else {
             next = List.of(claimButton(state));
+        }
+        if (bookmarks != null && selected != null && !modal() && bookmarkBounds.width() > 0 && bookmarkBounds.height() > 0) {
+            String key = BOOKMARK_LANG + (bookmarks.contains(selected) ? "remove" : "add");
+            var withBookmark = new ArrayList<>(next);
+            withBookmark.add(new ActionButton("bookmark", bookmarkBounds, key, true, theme.disabledColor()));
+            next = withBookmark;
         }
         if (!buttons.equals(next)) {
             buttons = next;

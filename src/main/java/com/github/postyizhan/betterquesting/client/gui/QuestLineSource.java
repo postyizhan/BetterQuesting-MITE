@@ -28,6 +28,13 @@ public interface QuestLineSource {
         return Optional.empty();
     }
 
+    /** An empty optional means definitions are unavailable. Missing IDs in a present map are deleted. */
+    default Optional<Map<UUID, BookmarkTarget>> bookmarkTargets(List<QuestBookmarks.Entry> bookmarks) {
+        return Optional.empty();
+    }
+
+    record BookmarkTarget(UUID questId, UUID lineId, String lineName, String title, boolean completed) {}
+
     static QuestLineSource forConnection(boolean integratedHost, QuestLineSource snapshot, QuestLineSource database) {
         return integratedHost ? database : snapshot;
     }

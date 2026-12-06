@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+阶段 5 本地任务书签从干净副本 `607ff51` 的 **4664 / 0 / 0 / 0** 增至 **4679 / 0 / 0 / 0**。离线全量重跑汇总 456 份 JUnit XML。交互、持久化和三次反转见 §12.170。
+
 阶段 5 多主题与本地外观切换从干净副本 `6adcedd` 的 **4645 / 0 / 0 / 0** 增至 **4664 / 0 / 0 / 0**。离线全量重跑汇总 454 份 JUnit XML。资源回退、栅格断言、持久化和三次反转见 §12.169。
 
 阶段 9 任务线创建向导与图标选择器从干净副本 `c2833fd` 的 **4634 / 0 / 0 / 0** 增至 **4645 / 0 / 0 / 0**。离线全量重跑汇总 453 份 JUnit XML。资源扫描、请求回执与两次反转见 §12.168。
@@ -4745,6 +4747,33 @@ Linux aarch64、Java 17 上用隔离专服执行真实服务端玩家的致死�
 恢复后执行 `./gradlew --offline clean test --rerun-tasks --console=plain`，454 份 JUnit XML 汇总 **4664 / 0 / 0 / 0**，比基线增加 19 项。
 
 图形客户端的 GL 绘制和 GUI 缩放待实测。Claude 三次 OK 探针返回 `403 Insufficient account balance`，Antigravity Gemini 返回 `403 PERMISSION_DENIED`，网关的两个 Gemini 别名返回 `404 model_not_found`。GLM 补审截断后重试超时，Qwen 定向补审超时。指定异源审核待补。
+
+### 12.170 阶段 5 本地任务书签
+
+任务详情标题右侧新增空心与实心星标，悬停显示「收藏」或「取消收藏」。书签页签以滚轮浏览任务标题、任务线名称和完成状态。点击有效条目打开对应任务线，通过同一节点投影选中任务并显示详情。节点超出视口时移动画布将其居中。任务迁移到其他任务线后，条目使用当前所属任务线。没有所属任务线时跳到「全部任务」画布。 [QuestDetailPanel.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/QuestDetailPanel.java) [QuestLinePage.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/QuestLinePage.java)
+
+收藏存放于客户端游戏目录的 `config/betterquesting-bookmarks.json`，按登录玩家名（大小写折叠）及单人存档目录名或联机端点分区。不同步到其他设备/玩家。收藏、取消和清理通过 `AtomicFileStorage` 写入，成功后更新内存。写失败保留上次确认的列表。首次读取损坏文件回退为空列表并记一条 WARN，随后打开任务书复用该存储实例。Loom 重映射中间 jar 的 `javap` 核对了 `mcDataDir`、`getSession`、`getUsername`、`getIntegratedServer`、`getFolderName`、`getNetManager` 和 `getSocketAddress`。 [QuestBookmarks.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/QuestBookmarks.java) [QuestListScreenOpener.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/QuestListScreenOpener.java)
+
+页面读取单人任务库或远程会话已收到的定义和完成状态，每 20 个客户端 tick 刷新，并在跳转及清理时复核。任务定义尚未同步时保留书签并提示等待。最新已收到的任务定义缺少某个 UUID 时，该行保留收藏时的标题并标为「已失效」。「清理失效书签」一次移除当前确认失效的条目。远程服上的其他玩家修改任务后，删除状态随现有定义同步或重连更新。 [QuestBookmarksPage.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/QuestBookmarksPage.java) [SnapshotQuestLineSource.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/SnapshotQuestLineSource.java)
+
+| 无头检查 | 栅格与状态断言 |
+|---|---|
+| 星标与书签数 | 星标内部 `(351,75)` 依次为 `FF404040 → FFE6B865 → FF404040`，悬停文案跟随状态。书签数 `0 → 1 → 0`，重新加载配置得到同样的收藏和取消结果 |
+| 滚动与选中 | 滚到底部后点击深层任务，画布 `(104,134)` 为选中描边 `FFE6B865`，`(104,140)` 为完成填色 `FF779AC5`。再次点击同一位置取消选中，描边恢复为 `FF779AC5` |
+| 失效与同步 | 条目标记 `(19,58)` 从完成色 `FF779AC5` 变为失效色 `FF686868`，显示「已失效」。点击该行留在书签页，清理后重新加载只剩有效 UUID。任务定义暂缺和清理抬键前失去定义均保留条目 |
+| 设置文件 | 七类损坏输入各回退为空并记录一条 WARN。另验证多玩家及多存档隔离、插入顺序、重载和写失败保留原收藏 |
+
+反转前定向测试为 **17 / 0 / 0 / 0**。每轮使用 `./gradlew --offline test --rerun-tasks --console=plain --tests` 定向运行，核对变异源码和 XML 后恢复。三个源码文件均用 `cmp` 与变异前的副本逐字节核对，并核对 SHA-256。 [QuestBookmarksRasterTest.java](../src/test/java/com/github/postyizhan/betterquesting/platform/fml/client/QuestBookmarksRasterTest.java) [QuestBookmarksTest.java](../src/test/java/com/github/postyizhan/betterquesting/client/gui/QuestBookmarksTest.java)
+
+| 临时变异 | XML 四元组 | 失败断言 |
+|---|---|---|
+| 收藏只更新内存，跳过写入非空列表 | 2 / 2 / 0 / 0 | `starTogglesPixelsAndBookmarkRowsAndPersists` 与 `savesByPlayerAndLocationAndPreservesOrderAcrossRestarts` 在重载时预期 1 条和 2 条，均读到空列表 |
+| 渲染标题直接读取当前任务 | 3 / 2 / 0 / 0 | `deletedQuestUsesInvalidStyleAndClearRemovesOnlyDeletedBookmarks` 与 `missingSnapshotCannotInvalidateOrClearBookmarks` 在绘制时抛出 `NullPointerException`。迁移任务线用例通过 |
+| 跳转移动画布后跳过选中 | 1 / 1 / 0 / 0 | `scrollingAndClickingBookmarkSelectsTheOffscreenNodeInItsOwnLine` 的 `(104,134)` 预期 `FFE6B865`，实得 `FF779AC5` |
+
+恢复后运行 `./gradlew --offline test --rerun-tasks --console=plain`。456 份 XML 汇总 **4679 / 0 / 0 / 0**，其中新增栅格用例 6 项、存储用例 9 项。
+
+图形客户端的 GL 绘制和 GUI 缩放待实测。指定异源审核待补。Claude 两次烟测返回 `403 Insufficient account balance`，Antigravity Gemini 返回 `403 PERMISSION_DENIED`，配置网关的 Gemini Carbon 和 Hydrogen Sonar 都返回 `404 model_not_found`。这些渠道只收到 OK 探针。
 
 ## 13. 阶段 10 可选兼容模块
 

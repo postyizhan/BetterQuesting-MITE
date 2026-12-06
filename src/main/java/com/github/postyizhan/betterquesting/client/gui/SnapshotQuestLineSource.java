@@ -6,6 +6,7 @@ import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -53,6 +54,32 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
     @Override
     public Optional<QuestDetail> detail(UUID id) {
         return details.apply(id);
+    }
+
+    @Override
+    public Optional<Map<UUID, BookmarkTarget>> bookmarkTargets(List<QuestBookmarks.Entry> bookmarks) {
+        var confirmed = tree.get();
+        var snapshot = quests.get();
+        if (confirmed.isEmpty() && snapshot.isEmpty()) return Optional.empty();
+
+        Map<UUID, String> titles = new HashMap<>();
+        if (confirmed.isPresent()) {
+            var nodes = confirmed.get().quests();
+            for (var bookmark : bookmarks) {
+                var node = nodes.get(bookmark.questId());
+                if (node != null) titles.put(bookmark.questId(), node.title());
+            }
+        } else {
+            Set<UUID> requested = new HashSet<>();
+            bookmarks.forEach(bookmark -> requested.add(bookmark.questId()));
+            for (var quest : snapshot.orElseThrow().quests()) {
+                if (requested.contains(quest.questId())) titles.put(quest.questId(), quest.name());
+            }
+        }
+        var available = chapters().stream()
+            .map(chapter -> new QuestBookmarks.Chapter(chapter.id(), chapter.name(), chapter.members()))
+            .toList();
+        return Optional.of(QuestBookmarks.resolve(bookmarks, available, titles::get, completed.get()::contains));
     }
 
     @Override
