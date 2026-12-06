@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+阶段 10 任务书物品与平台探针从干净副本的 **4425 / 0 / 0 / 0** 增至 **4430 / 0 / 0 / 0**，由离线全量重跑的 447 份 JUnit XML 汇总。物品、合成、专服开关及三次变异见 §13.1。
+
 阶段 9 任务线管理与章节切换从干净副本的 **4414 / 0 / 0 / 0** 增至 **4425 / 0 / 0 / 0**，由离线全量重跑的 446 份 JUnit XML 汇总。章节协议、草稿保护及取证见 §12.159。
 
 阶段 9 任务树结构编辑从干净副本的 **4396 / 0 / 0 / 0** 增至 **4414 / 0 / 0 / 0**。离线全量重跑汇总 445 份 JUnit XML。画布、请求顺序、回滚与变异记录见 §12.158。
@@ -4539,3 +4541,30 @@ Linux aarch64 的隔离专服以临时夹具准备任务、队伍和满背包。
 ```
 
 图形客户端实机验收待补，交互已有无头栅格覆盖。Claude 两次烟测均返回 `403 Insufficient account balance`，Antigravity 的 Gemini 返回 `403 PERMISSION_DENIED`，已配置网关的 Gemini Carbon 与 Hydrogen Sonar 都返回 `model_not_found`。这些请求只发送了 OK 探针，指定异源审核待补。
+
+## 13. 阶段 10 可选兼容模块
+
+### 13.1 任务书物品与命令方块探针
+
+任务书的同步注册名为 `betterquesting:quest_book`。启动时，RIC 的合成注册事件从 FML 分配数值 ID，在 RIC 同步表登记物品，再加上一书一纸的无序配方。物品位于杂项创造标签，使用上游 16×16 贴图和本片加入的中英文名称。默认启用，用 `-Dbq.compat.questBook=false` 可关闭物品与配方。平台签名、调用顺序及命令方块的探针见 [platform-probes.md](platform-probes.md#阶段-10-第一片任务书物品配方与命令方块)。
+
+右键回调与 B 键共用 `QuestListScreenOpener.openQuestList()`，由客户端入口安装。没有回调或可打开的界面时，客户端右键返回 `false`。专服接受物品使用并保留手中栈。CB4BQ 到此为止只有平台字节码和上游源码证据。
+
+Linux aarch64、Java 17 上的隔离专服使用 MITE、FishModLoader 3.4.2、RustedIronCore 1.5.0 和 ManyLib 2.3.1。探针用真实的 `RegistryHelper.getItem` 和 `CraftingManager.findMatchingRecipe` 核对注册与合成，确认交换配方槽位可匹配，缺纸拒绝，并调用真实物品右键钩子验证服务端接受。开关关闭后仍加载任务库，按名查不到物品，合成表也没有该产物。两次专服均执行 `stop`。
+
+```text
+[quest-book-probe] betterquesting:quest_book raw=4256 shapeless=1 swap=ok server-use=ok
+[quest-book-probe] disabled: ID absent, no recipe
+```
+
+定向对照组为 **5 / 0 / 0 / 0**。三次变异均用 `./gradlew --offline test --rerun-tasks --console=plain --tests '*QuestBookCompatTest'`，分别核对源码差异、JUnit XML 和恢复后的 `cmp` 结果。
+
+| 临时变异 | XML 四元组 | 唯一失败 |
+|---|---|---|
+| 跳过同步注册表写入 | 5 / 1 / 0 / 0 | `registeredBookResolvesByIdAndItsIconIsPackaged` 按名查询得到 `null`。 |
+| 客户端重复调用打开回调 | 5 / 1 / 0 / 0 | `clientRightClickInvokesTheOpenerOnce` 实收 2 次，期望 1 次。 |
+| 把纸换成木棍 | 5 / 1 / 0 / 0 | `shapelessRecipeUsesOneBookAndOnePaperAndProducesOneQuestBook` 在索引 1 实得木棍，期望纸。 |
+
+恢复后运行 `./gradlew --offline clean test --rerun-tasks --console=plain`，447 份 JUnit XML 汇总 **4430 / 0 / 0 / 0**。干净副本的 446 份 XML 为 **4425 / 0 / 0 / 0**。
+
+图形客户端实机点击和贴图渲染待验，定向测试覆盖了图标路径、PNG 解码和无 GUI 时的回调行为。Claude 两次烟测返回 `403 Insufficient account balance`，Antigravity 的 Gemini 返回 `403 PERMISSION_DENIED`，已配置网关的两个 Gemini 模型返回 `404 model_not_found`。烟测仅发送了 OK 请求，指定异源审核待补。

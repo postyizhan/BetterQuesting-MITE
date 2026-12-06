@@ -549,3 +549,32 @@ sh = (int)(rect.h * f * m11)
 - **构建实际解析到 2.9.1 还是 2.9.4**：本批只证明两者 API 面一致且都满足需求，未确定 resolved 版本；`lwjgl_util` 是否在 mod 编译 classpath 上同样未证（已给出不依赖它的写法）。
 - **ManyLib 2.3.1 的 required mixin 覆盖 `GuiScreen` 与 `Minecraft`**（见本文 §ManyLib 2.3.1 专服风险）。它们是否改动绘制或分辨率路径，本批未检查。
 - **本批是纯只读探针**：没有改 `src/`，没跑测试（基线不变，仍为 `docs/handoff.md` §12.5 记录的 `tests=1360, failures=0, errors=0, skipped=0`），也未过硬规则第 6 条的异源审核。
+
+## 阶段 10 第一片任务书物品、配方与命令方块
+
+取证版本为 1.6.4-MITE、FishModLoader 3.4.2、RustedIronCore 1.5.0。下表的命令在设置以下变量后运行。
+
+```sh
+mite_jar="$(find ~/.gradle/caches/fml-loom/minecraftMaven \
+  -path '*/minecraft-merged-empty-intermediate/*' -name '*.jar' \
+  -printf '%T@ %p\n' | sort -nr | head -1 | cut -d' ' -f2-)"
+fml_jar="$(find ~/.gradle/caches/modules-2/files-2.1 -name 'FishModLoader-3.4.2.jar' -print -quit)"
+ric_jar="$(find ~/.gradle/caches/modules-2/files-2.1 -name 'RustedIronCore-1.5.0.jar' -print -quit)"
+```
+
+| 探针 | 结论 | 实际用法或替代路径 | 证据命令 |
+|---|---|---|---|
+| `MinecraftRegistry` 显式物品注册 | 存在。三个参数的 `registerItem(String, String, Item)` 设置贴图、非本地化名称及 FML 命名空间。两个参数的重载用同一个字符串作贴图和名称。`initAutoItemRegister()` 只置位 `autoItemRegister`。 | Fish 也提供 `ItemRegistryEvent.register`。物品构造器写入 `Item.itemsList[256 + id]`，FML 的 `IdUtil.getNextItemID()` 给出构造参数。 | `javap -p -c -v -classpath "$ric_jar" huix.glacier.api.registry.MinecraftRegistry`；`javap -p -c -classpath "$fml_jar" net.xiaoyu233.fml.reload.event.ItemRegistryEvent net.xiaoyu233.fml.reload.utils.IdUtil`；`javap -p -c -classpath "$mite_jar" net.minecraft.Item` |
+| 命名空间 ID 查找 | 存在。上述 `MinecraftRegistry.registerItem` 的字节码没有写同步注册表，`GlacierItems` 的初始扫描以 `Item.getUnlocalizedName()` 作 key。 | 配方事件中用 `RegistryRemapper.getRegistryRemapper(RegistryIds.ITEMS)` 取得同步表，按实际 `itemID` 和 `Identifier("betterquesting:quest_book")` 登记。同一键可由 `RegistryHelper.getItem` 与项目的 `MiteItemLookup.findTaskItem` 解析。 | `javap -p -c -classpath "$ric_jar" huix.glacier.registry.GlacierItems huix.glacier.registry.util.SimpleRegistry huix.glacier.api.registry.sync.RegistryHelperImpl huix.glacier.api.registry.sync.remappers.RegistryRemapper` |
+| 合成注册 | 存在。MITE 的 `CraftingManager.addShapelessRecipe(ItemStack, boolean, Object...)` 为包可见，接收 `ItemStack`、`Item` 或 `Block` 输入。 | RIC 的 `Handlers.Crafting` 发布 `CraftingRecipeRegisterEvent`，其 `registerShapelessRecipe(ItemStack, boolean, Object...)` 在 `CraftingManager` 构造及排序时写入。Fish 的 `RecipeRegistryEvent` 也有同名 API，在 `RecipesMITE.addCraftingRecipes` 注入处消费。数据驱动加载与进世界后热重载未验证。 | `javap -p -c -s -classpath "$mite_jar" net.minecraft.CraftingManager net.minecraft.ShapelessRecipes`；`javap -p -c -v -classpath "$ric_jar" moddedmite.rustedironcore.api.event.events.CraftingRecipeRegisterEvent moddedmite.rustedironcore.mixin.util.CraftingManagerMixin`；`javap -p -c -v -classpath "$fml_jar" net.xiaoyu233.fml.reload.event.RecipeRegistryEvent net.xiaoyu233.fml.reload.transform.registry.ItemBlockRecipeRegistryMixin` |
+| 物品右键 | 存在。实际签名为 `Item.onItemRightClick(EntityPlayer, float, boolean)Z`，由 `EntityPlayer.onPlayerRightClickChecked` 的分支调用，返回 `true` 选择该动作。 | 客户端通过 `Entity.onClient()` 判侧，调用与 B 键共用的打开入口。服务端接受该动作且无需 GUI。 | `javap -p -c -s -classpath "$mite_jar" net.minecraft.Item net.minecraft.Entity net.minecraft.EntityPlayer net.minecraft.Minecraft net.minecraft.NetServerHandler` |
+| `getShareTag` | 存在，签名为 `Item.getShareTag()Z`。它控制 `Packet.writeItemStack` 的 NBT 写入。 | GUI 使用物品右键钩子。 | `javap -p -c -s -classpath "$mite_jar" net.minecraft.Item net.minecraft.Packet` |
+| 命令方块 | 存在。`BlockCommandBlock(int)` 可用，`onBlockActivated(World,int,int,int,EntityPlayer,EnumFace,float,float,float)Z` 可覆写。 | `TileEntityCommandBlock.executeCommandOnPowered(World)I` 检查服务端和 `MinecraftServer.isCommandBlockEnabled()` 后调命令管理器。CB4BQ 的任务管理动作还需单独移植权限与参数处理，这一片只做探针。 | `javap -p -c -s -classpath "$mite_jar" net.minecraft.BlockCommandBlock net.minecraft.TileEntityCommandBlock net.minecraft.server.MinecraftServer` |
+
+RIC 把 `IGameRegistry.onGameRegistry()` 接在 `StatList.initStats` 返回处，把 Item 同步表接在 `Item.<clinit>` 返回处。用 `javap -p -c -v -classpath "$ric_jar" huix.glacier.mixin.stat.StatListMixin moddedmite.rustedironcore.mixin.item.ItemMixin` 可核对。隔离专服的 `-Xlog:class+init` 中，`GlacierItems` 先于 `CraftingManager` 初始化。本片在 RIC 合成事件内登记物品并加入配方。
+
+上游 `drethic.questbook` 的任务书使用独立贴图，右键在客户端打开任务界面。 [ItemQuestBook.java:20](../BetterQuesting-master/src/main/java/drethic/questbook/item/ItemQuestBook.java#L20) · [ItemQuestBook.java:35](../BetterQuesting-master/src/main/java/drethic/questbook/item/ItemQuestBook.java#L35)
+
+上游的无序配方使用书和 `stickWood`。本片按需求使用书和纸。 [CraftQuestBook.java:13](../BetterQuesting-master/src/main/java/drethic/questbook/crafting/CraftQuestBook.java#L13)
+
+CB4BQ 定义了四个命令方块，例如 `BlockDLB` 在服务端右键时调用默认库加载动作。 [CB4BQ.java:21](../BetterQuesting-master/src/main/java/lokko12/CB4BQ/CB4BQ.java#L21) · [BlockDLB.java:21](../BetterQuesting-master/src/main/java/lokko12/CB4BQ/BlockDLB.java#L21)
