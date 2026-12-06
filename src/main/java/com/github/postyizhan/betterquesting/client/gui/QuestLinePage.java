@@ -194,7 +194,7 @@ public final class QuestLinePage {
             String key = overview == null ? OVERVIEW_LABEL : RETURN_TO_CANVAS;
             renderer.draw(overviewToggle.canvas(theme, translate.apply(key)), overviewToggle.bounds());
         }
-        if (switchDialog != null) switchDialog.draw(renderer, mouseX, mouseY);
+        if (switchDialog != null) switchDialog.draw(renderer, mouseX, mouseY, true);
         if (choices != null) choices.draw(renderer, mouseX, mouseY);
     }
 
@@ -216,7 +216,11 @@ public final class QuestLinePage {
             editor.press(x, y, control, shift);
             return true;
         }
-        if (tabs != null && (management == null || !management.pickingIcon()) && tabs.press(x, y)) return true;
+        if (tabs != null && (management == null || !management.pickingIcon()) && tabs.press(x, y)) {
+            detail.blurEditInput();
+            if (management != null) management.blurFields();
+            return true;
+        }
         if (canShowOverview() && overviewControls.press(x, y)) return true;
         if (overview != null) return overview.press(x, y);
         if (management != null && (management.press(x, y, line.id(), !treeEditing() && !detail.modal()) || managing())) {
@@ -303,7 +307,7 @@ public final class QuestLinePage {
         } else if (overview != null) {
             if (input.key() == QuestEditInput.Key.ESCAPE) leaveOverview(null);
         } else if (treeEditing()) {
-            if (input.key() == QuestEditInput.Key.ESCAPE) editor.cancel();
+            editor.keyTyped(input);
         } else {
             detail.keyTyped(input, clipboard);
         }
@@ -449,7 +453,9 @@ public final class QuestLinePage {
         select(null);
         if (edits == null) return;
         editor = new QuestTreeEditor(graphBounds, detailBounds, layout.titleBounds(), theme, target, translate,
-            edits, next, this::treePublished, this::movePublished);
+            edits, next, this::treePublished, this::movePublished, counts -> {
+                if (tabs != null) tabs.previewCounts(counts);
+            });
         edits.lastTree(next.id()).filter(tree -> edits.lastLineCatalog()
             .map(catalog -> tree.revision() >= catalog.revision()).orElse(true))
             .ifPresent(tree -> showConfirmed(next, tree));

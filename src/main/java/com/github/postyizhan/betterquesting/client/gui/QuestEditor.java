@@ -36,11 +36,16 @@ final class QuestEditor {
     private final QuestEditText title;
     private final QuestEditText description;
     private final Map<EntryRow, QuestEditEntry> entryDrafts = new HashMap<>();
+    private final QuestEditHistory<DraftState> history = new QuestEditHistory<>();
+    private final QuestEditHistory<DraftState> entryHistory = new QuestEditHistory<>();
     private final List<Row> rows = new ArrayList<>();
     private final List<Control> controls = new ArrayList<>();
     private EntryForm entry;
     private boolean typesOpen;
     private boolean clipboardUnavailable;
+    private boolean historyNotice;
+    private boolean pendingLimitNotice;
+    private boolean limitNotified;
     private boolean valid;
     private int focused;
     private int scroll;
@@ -79,18 +84,27 @@ final class QuestEditor {
         return editingEntry() ? !typesOpen && valid : valid && entryDrafts.isEmpty();
     }
 
-    String notice(String serverNotice) {
-        if (clipboardUnavailable) return "clipboard_unavailable";
-        if (editingEntry()) return "entry_local";
-        if (!entryDrafts.isEmpty()) return "entry_unsaved";
-        return serverNotice;
+    String noticeKey(String serverNotice) {
+        if (clipboardUnavailable) return LANG + "clipboard_unavailable";
+        if (pendingLimitNotice) {
+            pendingLimitNotice = false;
+            limitNotified = true;
+            historyNotice = true;
+        }
+        if (historyNotice) return QuestEditHistory.LANG + "limit";
+        if (editingEntry()) return LANG + "entry_local";
+        if (!entryDrafts.isEmpty()) return LANG + "entry_unsaved";
+        return serverNotice == null ? QuestEditHistory.LANG + "save_clears" : LANG + serverNotice;
     }
 
     void applyEntry() {
+        finishField();
+        DraftState before = questState(null);
         QuestEditEntry next = entry.snapshot();
         if (next.equals(entry.row.original())) entryDrafts.remove(entry.row);
         else entryDrafts.put(entry.row, next);
         closeEntry();
+        if (!entryDrafts.equals(before.entries())) record(before);
     }
 
     boolean cancelEntry(boolean escape) {
@@ -111,6 +125,8 @@ final class QuestEditor {
     }
 
     private void closeEntry() {
+        entryHistory.clear();
+        historyNotice = false;
         entry = null;
         typesOpen = false;
         clipboardUnavailable = false;
@@ -120,6 +136,7 @@ final class QuestEditor {
     }
 
     private void toggleTypes() {
+        finishField();
         typesOpen = !typesOpen;
         focused = 0;
         scroll = 0;
@@ -127,15 +144,82 @@ final class QuestEditor {
     }
 
     private void chooseType(ResourceKey type) {
-        entry.choose(type);
+        DraftState before = snapshot();
+        if (entry.choose(type)) record(before);
         toggleTypes();
+    }
+
+    void finishField() {
+        var active = activeHistory();
+        if (active.finishField()) updateHistoryNotice(active);
+        resetFocusedInput();
+    }
+
+    void blur() {
+        finishField();
+        focused = -1;
+    }
+
+    private QuestEditHistory<DraftState> activeHistory() {
+        return editingEntry() ? entryHistory : history;
+    }
+
+    boolean canUndo() {
+        return activeHistory().canUndo();
+    }
+
+    boolean canRedo() {
+        return activeHistory().canRedo();
+    }
+
+    private void record(DraftState before) {
+        var active = activeHistory();
+        active.record(before);
+        updateHistoryNotice(active);
+    }
+
+    private void updateHistoryNotice(QuestEditHistory<DraftState> active) {
+        pendingLimitNotice |= active.takeLimitNotice() && !limitNotified;
+        historyNotice = false;
+    }
+
+    void restoreHistory(boolean undo) {
+        if (!(undo ? canUndo() : canRedo())) return;
+        historyNotice = false;
+        clipboardUnavailable = false;
+        finishField();
+        var active = activeHistory();
+        DraftState current = snapshot();
+        DraftState previous = undo ? active.undo(current) : active.redo(current);
+        title.restore(previous.title());
+        description.restore(previous.description());
+        entryDrafts.clear();
+        entryDrafts.putAll(previous.entries());
+        if (editingEntry()) {
+            entry.restore(previous.entry());
+            typesOpen = false;
+        }
+        rebuild();
+        revealFocus();
+    }
+
+    private DraftState questState(EntryState entryState) {
+        return new DraftState(title.value(), description.value(), Map.copyOf(entryDrafts), entryState);
+    }
+
+    private DraftState snapshot() {
+        return questState(editingEntry() ? entry.state() : null);
     }
 
     /** Returns true when Enter should submit the current form. */
     boolean keyTyped(QuestEditInput input, Optional<Clipboard> clipboard) {
         clipboardUnavailable = false;
+        if (input.key() == QuestEditInput.Key.UNDO || input.key() == QuestEditInput.Key.REDO) {
+            restoreHistory(input.key() == QuestEditInput.Key.UNDO);
+            return false;
+        }
         if (input.key() == QuestEditInput.Key.TAB) {
-            resetFocusedInput();
+            finishField();
             int direction = input.shift() ? -1 : 1;
             focused = focused < 0 ? (input.shift() ? controls.size() - 1 : 0)
                 : Math.floorMod(focused + direction, controls.size());
@@ -150,6 +234,7 @@ final class QuestEditor {
             return false;
         }
 
+        activeHistory().beginField(field, this::snapshot);
         String before = field.value();
         switch (input.key()) {
             case UP, DOWN -> {
@@ -177,13 +262,11 @@ final class QuestEditor {
         clipboardUnavailable = false;
         resetFocusedInput();
         int index = (y - viewport.y() + scroll) / LINE_HEIGHT;
-        if (index >= rows.size()) {
-            focused = -1;
-            return true;
-        }
-        Row row = rows.get(index);
-        focused = row.control();
+        int next = index < rows.size() ? rows.get(index).control() : -1;
+        if (next != focused) finishField();
+        focused = next;
         if (focused < 0) return true;
+        Row row = rows.get(index);
         Control control = controls.get(focused);
         if (control.activate() != null) control.activate().run();
         else if (row.line() != null) control.input().moveTo(row.line().offsetAt(target, x - viewport.x() - INPUT_INSET), false);
@@ -295,6 +378,7 @@ final class QuestEditor {
         addEntries(false, detail.objectiveEntries(), detail.objectives());
         addEntries(true, detail.rewardEntries(), detail.rewards().stream().map(QuestDetail.Reward::name).toList());
         if (!entryDrafts.isEmpty()) addAction(text("discard_entries"), () -> {
+            record(snapshot());
             entryDrafts.clear();
             rebuild();
         });
@@ -333,6 +417,7 @@ final class QuestEditor {
                 addText(text(kind.label()));
                 if (kind.isToggle()) {
                     addAction(text(kind.toggleLabel(value.toggle)), () -> {
+                        record(snapshot());
                         value.toggle = !value.toggle;
                         rebuild();
                     });
@@ -391,6 +476,8 @@ final class QuestEditor {
     private record Row(String text, Line line, int control, int color, boolean button) {}
     private record Control(int start, int end, QuestEditText input, Runnable activate) {}
     private record EntryRow(boolean reward, int index, QuestEditEntry original) {}
+    private record DraftState(String title, String description, Map<EntryRow, QuestEditEntry> entries, EntryState entry) {}
+    private record EntryState(QuestEditEntry value, Map<ResourceKey, QuestEditEntry> variants) {}
 
     private static final class EntryValue {
         private final QuestEditEntry.Kind kind;
@@ -422,13 +509,15 @@ final class QuestEditor {
             set(draft);
         }
 
-        void choose(ResourceKey type) {
-            if (type.equals(definition.type())) return;
+        boolean choose(ResourceKey type) {
+            if (type.equals(definition.type())) return false;
             var next = variants.computeIfAbsent(type, key -> QuestEditEntry.newEntry(key, row.reward()));
             if (next != null) {
                 variants.put(definition.type(), snapshot());
                 set(next);
+                return true;
             }
+            return false;
         }
 
         private void set(QuestEditEntry next) {
@@ -439,6 +528,16 @@ final class QuestEditor {
         QuestEditEntry snapshot() {
             return new QuestEditEntry(definition.type(), definition.name(),
                 values.stream().map(value -> new Field(value.kind, value.value())).toList());
+        }
+
+        EntryState state() {
+            return new EntryState(snapshot(), Map.copyOf(variants));
+        }
+
+        void restore(EntryState state) {
+            variants.clear();
+            variants.putAll(state.variants());
+            set(state.value());
         }
     }
 }

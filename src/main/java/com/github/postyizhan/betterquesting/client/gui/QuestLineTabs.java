@@ -25,6 +25,7 @@ final class QuestLineTabs {
     private final Map<String, ResourceKey> iconTextures = new HashMap<>();
     private final int capacity;
     private List<Tab> tabs = List.of();
+    private Map<UUID, Integer> draftCounts = Map.of();
     private BqControls controls = new BqControls(List.of());
     private UUID selected;
     private int first;
@@ -74,6 +75,13 @@ final class QuestLineTabs {
         }
     }
 
+    void previewCounts(Map<UUID, Integer> counts) {
+        if (draftCounts.equals(counts)) return;
+        draftCounts = Map.copyOf(counts);
+        resetPointer();
+        rebuild();
+    }
+
     private int lastFirst() {
         return Math.max(0, tabs.size() - capacity);
     }
@@ -91,7 +99,7 @@ final class QuestLineTabs {
             Tab tab = tabs.get(first + i);
             var rect = cell(start, end - start);
             String name = QuestListCanvasModel.line(translate.apply(tab.name()), 256);
-            String suffix = " (" + tab.nodeCount() + ")";
+            String suffix = " (" + draftCounts.getOrDefault(tab.id(), tab.nodeCount()) + ")";
             int pad = BqButton.labelPadding(rect, theme);
             int limit = rect.width() - pad - iconSpace(iconSize(rect)) - target.textWidth(suffix);
             while (!name.isEmpty() && target.textWidth(name) > limit) {
