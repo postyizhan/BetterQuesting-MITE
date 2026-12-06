@@ -665,6 +665,57 @@ class QuestDetailPanelRasterTest {
     }
 
     @Test
+    void typingTenCharactersAndLeavingTheFieldCommitsExactlyOneUndoStep() throws Exception {
+        var f = Fixture.editing("en_US");
+        f.draw();
+        assertEquals(DISABLED, f.historyButtonPixel("Undo"));
+        assertEquals(DISABLED, f.historyButtonPixel("Redo"));
+        assertTrue(f.text().contains("Saving clears undo/redo."));
+        f.type("0123456789");
+        f.draw();
+        assertEquals(ACTIVE, f.historyButtonPixel("Undo"));
+        assertEquals(DISABLED, f.historyButtonPixel("Redo"));
+        assertTrue(f.text().contains("First quest0123456789"));
+
+        f.key(Keyboard.KEY_TAB);
+        f.shortcut(Keyboard.KEY_Z, null);
+        f.draw();
+        assertEquals(List.of("First quest"), f.raster.textCommands().stream()
+            .filter(command -> command.x() == DETAIL_X + 2 && command.y() == BODY_Y + 10)
+            .map(CanvasTextCommand::text).toList());
+        assertEquals(DISABLED, f.historyButtonPixel("Undo"));
+        assertEquals(ACTIVE, f.historyButtonPixel("Redo"));
+        f.clickLabel("Redo");
+        f.draw();
+        assertTrue(f.text().contains("First quest0123456789"));
+        assertEquals(2, f.editPackets.size());
+    }
+
+    @Test
+    void changingFieldsByClickEndsTheSessionAndNewInputReplacesTheRedoBranch() throws Exception {
+        var f = Fixture.editing("en_US");
+        f.type("A");
+        f.click(DETAIL_X + 28, BODY_Y + 31);
+        f.type("B");
+        f.shortcut(Keyboard.KEY_Z, null);
+        f.draw();
+        assertTrue(f.text().containsAll(List.of("First questA", "Find a diamond.")));
+        assertEquals(ACTIVE, f.historyButtonPixel("Undo"));
+        assertEquals(ACTIVE, f.historyButtonPixel("Redo"));
+        f.type("C");
+        f.shortcut(Keyboard.KEY_Y, null);
+        f.draw();
+        assertTrue(f.text().containsAll(List.of("First questA", "Find a diamond.C")));
+        assertEquals(DISABLED, f.historyButtonPixel("Redo"));
+        f.shortcut(Keyboard.KEY_Z, null);
+        f.shortcut(Keyboard.KEY_Z, null);
+        f.draw();
+        assertTrue(f.text().containsAll(List.of("First quest", "Find a diamond.")));
+        assertFalse(f.text().contains("First questA"));
+        assertEquals(DISABLED, f.historyButtonPixel("Undo"));
+    }
+
+    @Test
     void caretMovementDeleteBackspaceAndEnterReachTheSavePacket() throws Exception {
         var f = Fixture.editing("en_US");
         f.key(Keyboard.KEY_HOME);
@@ -829,6 +880,39 @@ class QuestDetailPanelRasterTest {
     }
 
     @Test
+    void nestedEntryUndoRestoresFieldAndTypeAndApplyingTheEntryIsOneLocalStep() throws Exception {
+        var f = Fixture.editing("en_US");
+        f.openType("Manual confirmation", "Hunt creatures");
+        f.clickText("Quantity");
+        f.replaceField("7");
+        f.draw();
+        assertTrue(f.text().contains("7"));
+        f.shortcut(Keyboard.KEY_Z, null);
+        f.draw();
+        assertTrue(f.text().containsAll(List.of("Hunt creatures [+]", "1")));
+        assertFalse(f.text().contains("7"));
+        f.shortcut(Keyboard.KEY_Z, null);
+        f.draw();
+        assertTrue(f.text().contains("Manual confirmation [+]"));
+        assertFalse(f.text().contains("Target ID"));
+
+        f.shortcut(Keyboard.KEY_Y, null);
+        f.draw();
+        assertTrue(f.text().containsAll(List.of("Hunt creatures [+]", "Zombie")));
+        f.clickClaim();
+        f.draw();
+        assertTrue(f.text().contains("Hunt creatures *"));
+        f.shortcut(Keyboard.KEY_Z, null);
+        f.draw();
+        assertTrue(f.text().contains("Manual confirmation"));
+        assertFalse(f.text().contains("Hunt creatures *"));
+        f.shortcut(Keyboard.KEY_Y, null);
+        f.draw();
+        assertTrue(f.text().contains("Hunt creatures *"));
+        assertEquals(2, f.editPackets.size());
+    }
+
+    @Test
     void entryRowsUseStoredFieldsWithoutDisplayingTargetNbtContents() throws Exception {
         var f = new Fixture("zh_CN", true);
         var hunt = new TaskHunt();
@@ -944,6 +1028,10 @@ class QuestDetailPanelRasterTest {
         assertTrue(f.text().contains("保存失败"));
         assertTrue(f.text().containsAll(List.of("Draft title", "Draft description")));
         assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.shortcut(Keyboard.KEY_Z, null);
+        f.draw();
+        assertTrue(f.text().containsAll(List.of("Draft title", "Find a diamond.")));
+        f.shortcut(Keyboard.KEY_Y, null);
         f.clickClaim();
         assertEquals(4, f.editPackets.size());
         assertEquals(config, QuestEditRequest.decode(f.lastEditRequest()).orElseThrow().edit().entries().get(0).config());
@@ -969,11 +1057,14 @@ class QuestDetailPanelRasterTest {
         f.draw();
         assertEquals("First quest", f.detailText().get(0));
         f.replyEdit(new Result(Status.SAVED, new Snapshot(8, "Saved on server", "Server description")));
+        f.shortcut(Keyboard.KEY_Z, null);
         f.draw();
         assertEquals("Saved on server", f.detailText().get(0));
         assertTrue(f.text().contains("Server description"));
         assertFalse(f.text().contains("Client draft"));
         assertTrue(f.text().contains("Edit"));
+        assertTrue(f.text().contains("Saved. Undo/redo cleared."));
+        assertFalse(f.text().contains("Undo"));
         assertEquals(List.of(QUEST), f.refreshed);
         assertEquals("First quest", f.quests.get(QUEST).getProperty(NativeProps.NAME));
     }
@@ -1141,6 +1232,11 @@ class QuestDetailPanelRasterTest {
         int buttonPixel(String text) {
             var label = label(text);
             return raster.pixel(label.x() - 1, label.y() - 1);
+        }
+
+        int historyButtonPixel(String text) {
+            var label = label(text);
+            return raster.pixel(label.x() - 1, label.y());
         }
 
         int optionIconPixel(String text) {

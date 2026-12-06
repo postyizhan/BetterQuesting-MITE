@@ -43,6 +43,9 @@ final class QuestDetailPanel {
     private final QuestEditAccess edits;
     private final QuestBookmarks.Profile bookmarks;
     private final CanvasRect titleBounds;
+    private final CanvasRect editTitleBounds;
+    private final CanvasRect undoBounds;
+    private final CanvasRect redoBounds;
     private final CanvasRect bookmarkBounds;
     private final CanvasRect bodyBounds;
     private final CanvasRect primaryBounds;
@@ -94,6 +97,12 @@ final class QuestDetailPanel {
         int titleHeight = Math.min(LINE_HEIGHT, Math.max(0, aboveButton - 1));
         int starWidth = bookmarks == null ? 0 : Math.min(BUTTON_HEIGHT, width / 3);
         titleBounds = new CanvasRect(x, bounds.y(), width - starWidth, titleHeight);
+        int historyWidth = Math.min(80, titleBounds.width() / 2);
+        editTitleBounds = new CanvasRect(x, titleBounds.y(), titleBounds.width() - historyWidth, titleHeight);
+        undoBounds = new CanvasRect(editTitleBounds.x() + editTitleBounds.width(), titleBounds.y(),
+            historyWidth / 2, titleHeight);
+        redoBounds = new CanvasRect(undoBounds.x() + undoBounds.width(), titleBounds.y(),
+            historyWidth - undoBounds.width(), titleHeight);
         bookmarkBounds = new CanvasRect(x + width - starWidth, bounds.y(), starWidth, titleHeight);
         bodyBounds = new CanvasRect(x, bounds.y() + titleHeight, width, aboveButton - titleHeight);
         int gap = edits == null ? 0 : Math.min(2, width / 4);
@@ -128,19 +137,21 @@ final class QuestDetailPanel {
         if (selected != null) {
             String title = detail == null ? translate.apply(LANG + "unavailable")
                 : QuestListCanvasModel.line(localized(detail.title()), CanvasTextCommand.MAX_TEXT_LENGTH);
+            CanvasRect header = draft == null ? titleBounds : editTitleBounds;
             renderer.draw(CanvasModel.builder()
-                .addRectangle(titleBounds, theme.titleBackground())
-                .addText(titleBounds.x(), titleBounds.y(), title, theme.titleText()).build(), titleBounds);
+                .addRectangle(header, theme.titleBackground())
+                .addText(header.x(), header.y(), title, theme.titleText()).build(), header);
             if (draft == null) drawBody(mouseX, mouseY, state);
             else draft.draw();
         }
-        String feedback = draft == null || saving ? editNotice : draft.notice(editNotice);
+        String feedback = draft == null || saving ? (editNotice == null ? null : EDIT_LANG + editNotice)
+            : draft.noticeKey(editNotice);
         if (feedback != null && bodyBounds.width() > 0) {
             int height = noticeHeight();
             CanvasRect notice = new CanvasRect(bodyBounds.x(), bodyBounds.y() + bodyBounds.height() - height,
                 bodyBounds.width(), height);
             var background = CanvasModel.builder().addRectangle(notice, theme.titleBackground());
-            var lines = QuestEditText.wrap(translate.apply(EDIT_LANG + feedback), target, notice.width());
+            var lines = QuestEditText.wrap(translate.apply(feedback), target, notice.width());
             for (int i = 0; i < lines.size() && i * LINE_HEIGHT < height; i++) {
                 String line = lines.get(i).text();
                 if (!line.isEmpty()) background.addText(notice.x(), notice.y() + i * LINE_HEIGHT, line, theme.titleText());
@@ -185,8 +196,17 @@ final class QuestDetailPanel {
 
     boolean press(int x, int y) {
         updateButtons(claimState());
-        if (draft != null && !saving && edits.allowed() && draft.press(x, y)) return true;
+        if (draft != null && !saving && edits.allowed()) {
+            if (draft.press(x, y)) return true;
+            if (buttons.stream().noneMatch(button -> !button.enabled() && button.bounds().contains(x, y))) {
+                draft.blur();
+            }
+        }
         return controls.press(x, y);
+    }
+
+    void blurEditInput() {
+        if (draft != null && !saving) draft.blur();
     }
 
     boolean release(int x, int y) {
@@ -206,6 +226,8 @@ final class QuestDetailPanel {
             case "edit" -> beginEdit();
             case "save" -> save();
             case "cancel" -> cancelEdit(false);
+            case "undo" -> draft.restoreHistory(true);
+            case "redo" -> draft.restoreHistory(false);
             case "claim" -> {
                 if (canOpenChoices(state)) openChoices();
                 else if (state.canCheck()) claims.refresh(selected);
@@ -335,6 +357,7 @@ final class QuestDetailPanel {
             return;
         }
         QuestEditor submitted = draft;
+        submitted.finishField();
         saving = true;
         editNotice = "saving";
         edits.save(submitted.revision(), submitted.payload(selected), result -> {
@@ -345,6 +368,7 @@ final class QuestDetailPanel {
                     Snapshot snapshot = result.snapshot();
                     detail = detail.withText(snapshot.title(), snapshot.description());
                     clearEdit();
+                    editNotice = "saved";
                     buildRows();
                 }
                 case REFRESH_FAILED -> {
@@ -405,8 +429,11 @@ final class QuestDetailPanel {
         List<ActionButton> next;
         if (draft != null) {
             String key = EDIT_LANG + (draft.editingEntry() ? "save_draft" : "save");
+            boolean editing = !saving && edits.allowed();
             next = List.of(new ActionButton("save", primaryBounds, key, canSave(), theme.disabledColor()),
-                editButton("cancel", secondaryBounds, !saving));
+                editButton("cancel", secondaryBounds, !saving),
+                historyButton("undo", undoBounds, editing && draft.canUndo()),
+                historyButton("redo", redoBounds, editing && draft.canRedo()));
         } else if (detail != null && edits != null && edits.allowed()) {
             next = List.of(claimButton(state), editButton("edit", secondaryBounds, inspection == null));
         } else {
@@ -426,6 +453,10 @@ final class QuestDetailPanel {
 
     private ActionButton editButton(String id, CanvasRect bounds, boolean enabled) {
         return new ActionButton(id, bounds, EDIT_LANG + id, enabled, theme.disabledColor());
+    }
+
+    private ActionButton historyButton(String id, CanvasRect bounds, boolean enabled) {
+        return new ActionButton(id, bounds, QuestEditHistory.LANG + id, enabled, theme.disabledColor());
     }
 
     void update() {

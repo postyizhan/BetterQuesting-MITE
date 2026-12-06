@@ -105,7 +105,7 @@ final class QuestLineManagement {
             }
             renderer.draw(model.build(), bounds);
         }
-        if (dialog != null) dialog.draw(renderer, x, y);
+        if (dialog != null) dialog.draw(renderer, x, y, !busy);
     }
 
     boolean press(int x, int y, UUID selected, boolean canOpen) {
@@ -156,6 +156,10 @@ final class QuestLineManagement {
     void resetPointer() {
         controls.resetPointer();
         if (dialog != null) dialog.resetPointer();
+    }
+
+    void blurFields() {
+        if (dialog != null && !busy) dialog.blurFields();
     }
 
     void scroll(int x, int y, int delta) {

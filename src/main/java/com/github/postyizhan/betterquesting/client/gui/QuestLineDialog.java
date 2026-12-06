@@ -2,6 +2,7 @@ package com.github.postyizhan.betterquesting.client.gui;
 
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.questing.edit.EditFieldLimits.Limits;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
@@ -25,10 +26,12 @@ final class QuestLineDialog {
     private final Runnable cancel;
     private final IconField icon;
     private final Supplier<String> notice;
+    private final QuestEditHistory<DraftState> history = new QuestEditHistory<>();
     private BqControls controls;
+    private ButtonState buttonState;
     private QuestLineIconPicker picker;
     private int focus;
-    private char highSurrogate;
+    private boolean historyNotice;
 
     QuestLineDialog(CanvasRect area, BQTheme theme, CanvasDrawTarget target, UnaryOperator<String> translate,
                     String message, List<Field> fields, String confirmKey, BooleanSupplier enabled,
@@ -55,7 +58,7 @@ final class QuestLineDialog {
         int height = Math.min(area.height(), 2 * theme.padding() + ACTION_HEIGHT + bodyHeight);
         bounds = new CanvasRect(area.x() + (area.width() - width) / 2, area.y() + (area.height() - height) / 2,
             width, height);
-        controls = buttons();
+        updateButtons(true);
     }
 
     boolean changed() {
@@ -70,7 +73,7 @@ final class QuestLineDialog {
         return icon != null;
     }
 
-    void draw(CanvasRenderAdapter renderer, int x, int y) {
+    void draw(CanvasRenderAdapter renderer, int x, int y, boolean editing) {
         if (bounds.width() == 0 || bounds.height() == 0) return;
         if (picker != null) {
             picker.draw(renderer, x, y);
@@ -79,10 +82,10 @@ final class QuestLineDialog {
         var model = CanvasModel.builder().addRectangle(bounds, theme.titleBackground());
         int inset = inset();
         int left = bounds.x() + inset;
-        int top = bounds.y() + (icon == null ? inset : formPadding());
+        int top = headerY();
         int width = bounds.width() - 2 * inset;
-        var lines = QuestEditText.wrap(translate.apply(message), target, width);
-        for (int i = 0; i < Math.min(icon == null ? 2 : 1, lines.size()); i++) {
+        var lines = QuestEditText.wrap(translate.apply(message), target, width - historyWidth());
+        for (int i = 0; i < Math.min(fields.isEmpty() && icon == null ? 2 : 1, lines.size()); i++) {
             model.addText(left, top + i * ROW, lines.get(i).text(), theme.titleText());
         }
         for (int i = 0; i < fields.size(); i++) {
@@ -100,17 +103,21 @@ final class QuestLineDialog {
             if (icon.value().isEmpty()) {
                 model.addText(preview.x(), preview.y(), translate.apply(QuestLineManagement.LANG + "no_icon"), theme.titleText());
             }
-            String key = notice.get();
-            if (key != null && formRow() > 0) {
-                // Keep local validation and save results visible within the modal.
-                model.addText(left, formY(fields.size() + 2), QuestListCanvasModel.line(translate.apply(key)), theme.titleText());
+        }
+        if (hasHistory()) {
+            if (editing && history.takeLimitNotice()) historyNotice = true;
+            String key = editing && historyNotice ? QuestEditHistory.LANG + "limit" : notice.get();
+            if (key == null) key = QuestEditHistory.LANG + "save_clears";
+            int yNotice = icon == null ? top + ROW : formY(fields.size() + 2);
+            if (yNotice + QuestListCanvasModel.LINE_HEIGHT <= actionTop()) {
+                model.addText(left, yNotice, QuestListCanvasModel.line(translate.apply(key)), theme.titleText());
             }
         }
         renderer.draw(model.build(), bounds);
         if (icon != null && !icon.value().isEmpty()) {
             QuestLineIcons.drawPreview(target, theme, iconPreview(), icon.texture(icon.value()));
         }
-        updateButtons();
+        updateButtons(editing);
         controls.move(x, y);
         for (BqButton button : controls.inPaintOrder()) {
             renderer.draw(button.canvas(theme, translate.apply(button.labelKey())), button.bounds());
@@ -122,18 +129,23 @@ final class QuestLineDialog {
             picker.press(x, y);
             return;
         }
-        updateButtons();
-        if (controls.press(x, y)) return;
+        updateButtons(true);
+        if (controls.press(x, y)) {
+            blurFields();
+            return;
+        }
         for (int i = 0; i < fields.size(); i++) {
             CanvasRect box = fieldBounds(i);
             if (box.contains(x, y)) {
+                if (focus != i) finishField();
                 focus = i;
-                highSurrogate = 0;
                 var text = fields.get(i).text();
+                text.resetInput();
                 text.moveTo(text.visibleLine(target, box).offsetAt(target, x - box.x() - 1), false);
                 return;
             }
         }
+        if (controls.inPaintOrder().stream().noneMatch(button -> button.bounds().contains(x, y))) blurFields();
     }
 
     void release(int x, int y) {
@@ -145,6 +157,8 @@ final class QuestLineDialog {
             switch (action) {
                 case "cancel" -> cancel.run();
                 case "icon" -> openIconPicker();
+                case "undo" -> restoreHistory(true);
+                case "redo" -> restoreHistory(false);
                 case "confirm" -> {
                     if (enabled.getAsBoolean()) confirm.run();
                 }
@@ -154,9 +168,12 @@ final class QuestLineDialog {
     }
 
     private void openIconPicker() {
-        highSurrogate = 0;
         picker = new QuestLineIconPicker(bounds, theme, target, translate, icon, selected -> {
-            icon.value = selected;
+            if (!icon.value().equals(selected)) {
+                history.record(snapshot());
+                historyNotice = false;
+                icon.value = selected;
+            }
             picker = null;
         }, () -> picker = null);
     }
@@ -175,44 +192,65 @@ final class QuestLineDialog {
             picker.keyTyped(input);
             return;
         }
-        if (input.key() != QuestEditInput.Key.TYPE) highSurrogate = 0;
         switch (input.key()) {
             case ESCAPE -> cancel.run();
             case ENTER -> {
-                if (enabled.getAsBoolean()) confirm.run();
+                if (enabled.getAsBoolean()) {
+                    finishField();
+                    confirm.run();
+                }
             }
             case TAB -> {
-                if (!fields.isEmpty()) focus = Math.floorMod(focus + (input.shift() ? -1 : 1), fields.size());
+                finishField();
+                if (!fields.isEmpty()) focus = focus < 0 ? (input.shift() ? fields.size() - 1 : 0)
+                    : Math.floorMod(focus + (input.shift() ? -1 : 1), fields.size());
             }
+            case UNDO -> restoreHistory(true);
+            case REDO -> restoreHistory(false);
             default -> {
-                if (!fields.isEmpty()) edit(fields.get(focus).text(), input, clipboard);
+                if (focus >= 0 && !fields.isEmpty()) edit(fields.get(focus).text(), input, clipboard);
             }
         }
     }
 
     private void edit(QuestEditText field, QuestEditInput input, Optional<QuestEditInput.Clipboard> clipboard) {
+        history.beginField(field, this::snapshot);
         switch (input.key()) {
-            case TYPE -> {
-                char c = input.character();
-                if (Character.isHighSurrogate(c)) {
-                    highSurrogate = c;
-                    return;
-                }
-                if (highSurrogate != 0 && Character.isLowSurrogate(c)) field.insert(new String(new char[] {highSurrogate, c}));
-                else field.insert(String.valueOf(c));
-                highSurrogate = 0;
+            case SELECT_ALL -> {
+                field.resetInput();
+                field.selectAll();
             }
-            case LEFT -> field.move(-1, input.shift());
-            case RIGHT -> field.move(1, input.shift());
-            case HOME -> field.moveTo(0, input.shift());
-            case END -> field.moveTo(field.value().length(), input.shift());
-            case BACKSPACE -> field.erase(-1);
-            case DELETE -> field.erase(1);
-            case SELECT_ALL -> field.selectAll();
-            case COPY -> clipboard.ifPresent(value -> value.write(field.selectedText()));
-            case PASTE -> clipboard.flatMap(QuestEditInput.Clipboard::read).ifPresent(field::insert);
-            default -> { }
+            case COPY -> {
+                field.resetInput();
+                clipboard.ifPresent(value -> value.write(field.selectedText()));
+            }
+            default -> field.keyTyped(input, clipboard);
         }
+    }
+
+    void blurFields() {
+        finishField();
+        focus = -1;
+    }
+
+    private void finishField() {
+        if (history.finishField()) historyNotice = false;
+        if (focus >= 0 && !fields.isEmpty()) fields.get(focus).text().resetInput();
+    }
+
+    private DraftState snapshot() {
+        return new DraftState(fields.stream().map(Field::value).toList(), icon == null ? "" : icon.value());
+    }
+
+    private void restoreHistory(boolean undo) {
+        if (!(undo ? history.canUndo() : history.canRedo())) return;
+        historyNotice = false;
+        finishField();
+        DraftState current = snapshot();
+        DraftState previous = undo ? history.undo(current) : history.redo(current);
+        for (int i = 0; i < fields.size(); i++) fields.get(i).text().restore(previous.fields().get(i));
+        if (icon != null) icon.value = previous.icon();
+        controls.resetPointer();
     }
 
     private int inset() {
@@ -227,7 +265,7 @@ final class QuestLineDialog {
             return new CanvasRect(bounds.x() + pad + labelWidth, formY(index + 1), width - labelWidth,
                 Math.min(ROW, formRow()));
         }
-        int actionTop = bounds.y() + bounds.height() - Math.min(ACTION_HEIGHT, bounds.height());
+        int actionTop = actionTop();
         int y = Math.min(actionTop, bounds.y() + pad + (3 + 2 * index) * ROW);
         return new CanvasRect(bounds.x() + pad, y, bounds.width() - 2 * pad, Math.min(ROW, actionTop - y));
     }
@@ -245,6 +283,22 @@ final class QuestLineDialog {
         return bounds.y() + formPadding() + row * formRow();
     }
 
+    private int headerY() {
+        return bounds.y() + (icon == null ? inset() : formPadding());
+    }
+
+    private int actionTop() {
+        return bounds.y() + Math.max(0, bounds.height() - ACTION_HEIGHT);
+    }
+
+    private boolean hasHistory() {
+        return !fields.isEmpty() || icon != null;
+    }
+
+    private int historyWidth() {
+        return hasHistory() ? Math.min(80, (bounds.width() - 2 * inset()) / 2) : 0;
+    }
+
     private CanvasRect iconPreview() {
         int pad = inset();
         int width = bounds.width() - 2 * pad;
@@ -253,23 +307,44 @@ final class QuestLineDialog {
         return new CanvasRect(bounds.x() + pad + width / 2 + gap, formY(fields.size() + 1), size, size);
     }
 
-    private void updateButtons() {
-        if (controls.inPaintOrder().get(0).enabled() != enabled.getAsBoolean()) controls = buttons();
+    private void updateButtons(boolean editing) {
+        ButtonState next = new ButtonState(enabled.getAsBoolean(), editing && history.canUndo(),
+            editing && history.canRedo());
+        if (!next.equals(buttonState)) {
+            buttonState = next;
+            controls = buttons(next);
+        }
     }
 
-    private BqControls buttons() {
+    private BqControls buttons(ButtonState state) {
         int half = bounds.width() / 2;
         int height = Math.min(ACTION_HEIGHT, bounds.height());
         int y = bounds.y() + bounds.height() - height;
-        var save = new BqButton("confirm", new CanvasRect(bounds.x(), y, half, height), confirmKey, enabled.getAsBoolean());
+        var save = new BqButton("confirm", new CanvasRect(bounds.x(), y, half, height), confirmKey, state.confirm());
         var back = new BqButton("cancel", new CanvasRect(bounds.x() + half, y, bounds.width() - half, height),
             "betterquesting.gui.quest_edit.cancel", true);
-        if (icon == null) return new BqControls(List.of(save, back));
+        if (!hasHistory()) return new BqControls(List.of(save, back));
+        var buttons = new ArrayList<>(List.of(save, back));
         int pad = inset();
-        CanvasRect choose = new CanvasRect(bounds.x() + pad, formY(fields.size() + 1),
-            (bounds.width() - 2 * pad) / 2, Math.min(ROW, formRow()));
-        return new BqControls(List.of(save, back, new BqButton("icon", choose, QuestLineManagement.LANG + "choose_icon", true)));
+        if (icon != null) {
+            CanvasRect choose = new CanvasRect(bounds.x() + pad, formY(fields.size() + 1),
+                (bounds.width() - 2 * pad) / 2, Math.min(ROW, formRow()));
+            buttons.add(new BqButton("icon", choose, QuestLineManagement.LANG + "choose_icon", true));
+        }
+        int width = historyWidth();
+        int left = bounds.x() + bounds.width() - pad - width;
+        int top = headerY();
+        int row = Math.min(ROW, Math.max(0, y - top));
+        buttons.add(new BqButton("undo", new CanvasRect(left, top, width / 2, row),
+            QuestEditHistory.LANG + "undo", state.undo()));
+        buttons.add(new BqButton("redo", new CanvasRect(left + width / 2, top, width - width / 2, row),
+            QuestEditHistory.LANG + "redo", state.redo()));
+        return new BqControls(buttons);
     }
+
+    private record ButtonState(boolean confirm, boolean undo, boolean redo) {}
+
+    private record DraftState(List<String> fields, String icon) {}
 
     static final class IconField {
         private final List<ResourceKey> choices;

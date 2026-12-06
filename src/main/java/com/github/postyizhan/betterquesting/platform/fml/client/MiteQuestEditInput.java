@@ -28,16 +28,18 @@ final class MiteQuestEditInput {
             case Keyboard.KEY_TAB -> Key.TAB;
             case Keyboard.KEY_RETURN, Keyboard.KEY_NUMPADENTER -> Key.ENTER;
             case Keyboard.KEY_ESCAPE -> Key.ESCAPE;
-            default -> control ? shortcut(code) : Key.TYPE;
+            default -> control ? shortcut(code, shift) : Key.TYPE;
         };
         return key == null ? null : new QuestEditInput(key, character, shift);
     }
 
-    private static Key shortcut(int code) {
+    private static Key shortcut(int code, boolean shift) {
         return switch (code) {
             case Keyboard.KEY_A -> Key.SELECT_ALL;
             case Keyboard.KEY_C -> Key.COPY;
             case Keyboard.KEY_V -> Key.PASTE;
+            case Keyboard.KEY_Z -> shift ? Key.REDO : Key.UNDO;
+            case Keyboard.KEY_Y -> Key.REDO;
             default -> null;
         };
     }

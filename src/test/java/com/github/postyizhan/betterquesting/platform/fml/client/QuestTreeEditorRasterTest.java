@@ -43,6 +43,7 @@ import java.util.Set;
 import java.util.UUID;
 import moddedmite.rustedironcore.network.Packet;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.input.Keyboard;
 
 class QuestTreeEditorRasterTest {
     private static final int WIDTH = 384;
@@ -53,6 +54,8 @@ class QuestTreeEditorRasterTest {
     private static final int COMPLETE = 0xFF779AC5;
     private static final int EDGE = 0xFF3C3C3C;
     private static final int OUTLINE = 0xFFE6B865;
+    private static final int TOOL_ENABLED = 0xFF404040;
+    private static final int TOOL_DISABLED = 0xFF686868;
     private static final UUID TOKEN = new UUID(31, 1);
     private static final UUID LINE = new UUID(31, 2);
     private static final UUID A = new UUID(0, 1);
@@ -253,6 +256,40 @@ class QuestTreeEditorRasterTest {
     }
 
     @Test
+    void undoDeleteRestoresOriginalNodesAndEdgesAndRedoRemovesThemAgain() throws Exception {
+        var f = new Fixture(List.of(A, B, C), Map.of(A, node("A"), B, new Node("B", Map.of(A, NORMAL)),
+            C, new Node("C", Map.of(B, HIDDEN)), D, new Node("Off-line", Map.of(B, HIDDEN))));
+        f.open();
+        f.click(72, 69);
+        assertEquals(TOOL_DISABLED, f.buttonPixel("Undo"));
+        assertEquals(TOOL_DISABLED, f.buttonPixel("Redo"));
+        int[] before = f.graphPixels();
+        assertEquals(EDGE, f.raster.pixel(95, 69));
+
+        f.click(320, 182);
+        f.clickText("Delete quest");
+        assertEquals(TOOL_ENABLED, f.buttonPixel("Undo"));
+        int[] deleted = f.graphPixels();
+        assertEquals(BACKGROUND, f.raster.pixel(72, 68));
+        assertEquals(BACKGROUND, f.raster.pixel(95, 69));
+
+        f.shortcut(Keyboard.KEY_Z, false);
+        assertEquals(TOOL_DISABLED, f.buttonPixel("Undo"));
+        assertEquals(TOOL_ENABLED, f.buttonPixel("Redo"));
+        assertArrayEquals(before, f.graphPixels());
+        f.click(320, 182);
+        f.draw();
+        assertTrue(f.text().contains("2 other quest(s) will lose a prerequisite."));
+        f.click(310, 200);
+
+        f.clickText("Redo");
+        f.draw();
+        assertArrayEquals(deleted, f.graphPixels());
+        assertEquals(2, f.sent.size());
+        assertEquals(f.snapshot, f.edits.lastTree(LINE).orElseThrow());
+    }
+
+    @Test
     void copyingPlacesADetachedNodeAndRequestsTheSameServerDefinitionWithoutPrerequisites() throws Exception {
         Fixture f = new Fixture(List.of(A, B), Map.of(A, node("A"), B, new Node("Template", Map.of(A, HIDDEN))));
         f.open();
@@ -264,6 +301,12 @@ class QuestTreeEditorRasterTest {
         assertEquals(OUTLINE, f.raster.pixel(25, 83));
         assertTrue(f.text().contains("Template"));
         assertEquals(2, f.sent.size());
+        f.shortcut(Keyboard.KEY_Z, false);
+        f.draw();
+        assertEquals(2, f.nodeCount());
+        f.shortcut(Keyboard.KEY_Y, false);
+        f.draw();
+        assertEquals(3, f.nodeCount());
         f.save();
         var entry = f.edit().edit().entries().get(0);
         assertEquals(Action.CREATE, f.edit().edit().action());
@@ -295,6 +338,12 @@ class QuestTreeEditorRasterTest {
         f.draw();
         assertArrayEquals(connected, f.graphPixels());
         assertTrue(f.text().contains("This link already exists."));
+        f.shortcut(Keyboard.KEY_Z, false);
+        f.draw();
+        assertEquals(BACKGROUND, f.raster.pixel(64, 80));
+        f.shortcut(Keyboard.KEY_Z, true);
+        f.draw();
+        assertArrayEquals(connected, f.graphPixels());
         assertEquals(2, f.sent.size());
         f.save();
         var edit = f.edit().edit();
@@ -352,6 +401,12 @@ class QuestTreeEditorRasterTest {
         f.draw();
         assertEquals(NODE, f.raster.pixel(32, 68));
         assertEquals(COMPLETE, f.raster.pixel(32, 88));
+        f.shortcut(Keyboard.KEY_Z, false);
+        f.draw();
+        assertEquals(COMPLETE, f.raster.pixel(32, 68));
+        f.shortcut(Keyboard.KEY_Y, false);
+        f.draw();
+        assertEquals(COMPLETE, f.raster.pixel(32, 88));
         f.save();
 
         assertEquals(Action.SORT, f.edit().edit().action());
@@ -362,6 +417,62 @@ class QuestTreeEditorRasterTest {
         f.draw();
         assertEquals(NODE, f.raster.pixel(32, 68));
         assertEquals(COMPLETE, f.raster.pixel(32, 88));
+    }
+
+    @Test
+    void savingClearsBothStacksAndKeyboardAndButtonsCannotRestoreDrafts() throws Exception {
+        var f = new Fixture(List.of(), Map.of());
+        f.open();
+        f.click(207, 182);
+        f.click(207, 182);
+        f.shortcut(Keyboard.KEY_Z, false);
+        assertEquals(TOOL_ENABLED, f.buttonPixel("Undo"));
+        assertEquals(TOOL_ENABLED, f.buttonPixel("Redo"));
+        assertTrue(f.text().contains("Saving clears undo/redo."));
+        f.save();
+        UUID saved = f.edit().edit().entries().get(0).questId();
+        assertEquals(TOOL_DISABLED, f.buttonPixel("Undo"));
+        assertEquals(TOOL_DISABLED, f.buttonPixel("Redo"));
+        f.shortcut(Keyboard.KEY_Z, false);
+        f.shortcut(Keyboard.KEY_Y, false);
+        f.respond(Result.treeSaved(8));
+
+        f.draw();
+        assertTrue(f.text().contains("Quest tree saved. Undo/redo cleared."));
+        int[] afterSave = f.graphPixels();
+        f.shortcut(Keyboard.KEY_Z, false);
+        f.draw();
+        assertEquals(1, f.nodeCount(), "Ctrl+Z keeps the acknowledged quest");
+        assertEquals(TOOL_DISABLED, f.buttonPixel("Undo"));
+        assertEquals(TOOL_DISABLED, f.buttonPixel("Redo"));
+        f.shortcut(Keyboard.KEY_Y, false);
+        f.clickText("Undo");
+        f.clickText("Redo");
+        f.draw();
+        assertArrayEquals(afterSave, f.graphPixels());
+        assertEquals(1, f.nodeCount());
+        assertEquals(List.of(saved), f.edits.lastTree(LINE).orElseThrow().order());
+        assertEquals(3, f.sent.size());
+    }
+
+    @Test
+    void historyDropsTheOldestStepAndOnlyShowsTheLimitNoticeOnce() throws Exception {
+        var f = new Fixture(List.of(), Map.of());
+        f.open();
+        for (int i = 0; i < 50; i++) f.click(207, 182);
+        f.draw();
+        assertFalse(f.text().contains("Undo limit reached."));
+        f.click(207, 182);
+        f.draw();
+        assertTrue(f.text().contains("Undo limit reached. Oldest edit dropped."));
+        f.click(207, 182);
+        f.draw();
+        assertFalse(f.text().contains("Undo limit reached."));
+        for (int i = 0; i < 51; i++) f.shortcut(Keyboard.KEY_Z, false);
+        assertEquals(TOOL_DISABLED, f.buttonPixel("Undo"));
+        assertEquals(TOOL_ENABLED, f.buttonPixel("Redo"));
+        assertEquals(2, f.nodeCount());
+        assertEquals(2, f.sent.size());
     }
 
     @Test
@@ -478,6 +589,10 @@ class QuestTreeEditorRasterTest {
         assertFalse(f.text().contains("Delete 2 selected quests?"));
 
         f.click(320, 182);
+        f.clickText("Confirm");
+        f.draw();
+        assertEquals(1, f.nodeCount());
+        assertEquals(2, f.sent.size());
         f.save();
         f.draw();
         assertEquals(1, f.nodeCount());
@@ -499,6 +614,7 @@ class QuestTreeEditorRasterTest {
         f.draw();
         int[] before = f.graphPixels();
         f.click(320, 182);
+        f.clickText("Confirm");
         f.save();
         f.draw();
         assertEquals(1, f.nodeCount());
@@ -543,6 +659,13 @@ class QuestTreeEditorRasterTest {
         assertTrue(f.text().contains("Add a prerequisite to 2 quests?"));
         assertEquals(BACKGROUND, f.raster.pixel(55, 69));
         assertEquals(2, f.sent.size());
+        f.clickText("Confirm");
+        assertEquals(2, f.sent.size());
+        f.shortcut(Keyboard.KEY_Z, false);
+        f.draw();
+        assertEquals(BACKGROUND, f.raster.pixel(55, 69));
+        f.shortcut(Keyboard.KEY_Y, false);
+        assertEquals(2, f.sent.size());
         f.save();
         assertEquals(Action.EDIT, f.edit().edit().action());
         assertEquals(List.of(B, C), f.edit().edit().entries().stream().map(entry -> entry.questId()).toList());
@@ -560,6 +683,7 @@ class QuestTreeEditorRasterTest {
         f.draw();
         assertTrue(f.text().contains("Clear a prerequisite from 2 quests?"));
         assertEquals(3, f.sent.size());
+        f.clickText("Confirm");
         f.save();
         assertEquals(8, f.edit().revision());
         assertEquals(4, f.sent.size());
@@ -579,6 +703,7 @@ class QuestTreeEditorRasterTest {
         f.controlClick(32, 88);
         f.clickText("Clear prereq");
         f.clickText("External parent");
+        f.clickText("Confirm");
         f.save();
         assertEquals(List.of(B, C), f.edit().edit().entries().stream().map(entry -> entry.questId()).toList());
         f.respond(Result.treeSaved(8));
@@ -609,9 +734,12 @@ class QuestTreeEditorRasterTest {
         f.draw();
         assertTrue(f.text().contains("Move 2 quests to Destination"));
 
-        f.save();
+        f.clickText("Confirm");
         f.draw();
         assertEquals(BACKGROUND, f.raster.pixel(112, 95));
+        assertTrue(f.text().contains("Destination (3)"));
+        assertEquals(3, f.sent.size());
+        f.save();
         assertEquals(4, f.sent.size());
         var move = f.edit().edit();
         assertEquals(Action.MOVE, move.action());
@@ -644,6 +772,7 @@ class QuestTreeEditorRasterTest {
         int[] before = f.graphPixels();
         var tab = f.label("Destination (1)");
         f.drag(32, 95, tab.x(), tab.y());
+        f.clickText("Confirm");
         f.save();
         f.draw();
         assertEquals(BACKGROUND, f.raster.pixel(112, 95));
@@ -666,6 +795,7 @@ class QuestTreeEditorRasterTest {
         int[] before = f.graphPixels();
         var tab = f.label("Destination (1)");
         f.drag(32, 95, tab.x(), tab.y());
+        f.clickText("Confirm");
         f.save();
         f.respond(new Result(Status.FAILED));
         assertEquals(QuestEditRequest.TREE_INSPECT_OPERATION_TYPE, f.lastRequest().operationType());
@@ -694,6 +824,60 @@ class QuestTreeEditorRasterTest {
         assertTrue(f.text().contains("Selected 2"));
         assertTrue(f.text().contains("Origin (3)"));
         assertEquals(2, f.sent.size());
+    }
+
+    @Test
+    void batchMoveUndoRestoresSourceAndDestinationDraftMembershipAndGraph() throws Exception {
+        var catalog = chapters();
+        var f = movementBatch(catalog, true);
+        f.edits.rememberLineCatalog(catalog);
+        var tab = f.label("Destination (1)");
+        int[] before = f.graphPixels();
+        f.drag(32, 95, tab.x(), tab.y());
+        f.clickText("Confirm");
+        f.draw();
+        assertTrue(f.text().contains("Origin (1)"));
+        assertTrue(f.text().contains("Destination (3)"));
+        assertEquals(BACKGROUND, f.raster.pixel(112, 95));
+        assertEquals(2, f.sent.size());
+        assertEquals(catalog, f.edits.lastLineCatalog().orElseThrow());
+        assertEquals(List.of(A, B, C), f.source.load(LINE).orElseThrow().order());
+
+        f.shortcut(Keyboard.KEY_Z, false);
+        f.draw();
+        assertArrayEquals(before, f.graphPixels());
+        assertTrue(f.text().contains("Origin (3)"));
+        assertTrue(f.text().contains("Destination (1)"));
+        assertEquals(2, f.sent.size());
+        f.shortcut(Keyboard.KEY_Z, true);
+        f.draw();
+        assertTrue(f.text().contains("Origin (1)"));
+        assertTrue(f.text().contains("Destination (3)"));
+        assertEquals(BACKGROUND, f.raster.pixel(112, 95));
+        f.save();
+        assertEquals(List.of(A, B), f.edit().edit().questIds());
+        f.respond(Result.treeSaved(8));
+        assertEquals(List.of(D, A, B), f.source.load(DESTINATION).orElseThrow().order());
+    }
+
+    @Test
+    void aStaleChapterLookupLeavesExistingLocalEditsUndoable() throws Exception {
+        var catalog = chapters();
+        var f = movementBatch(catalog, true);
+        f.click(207, 182);
+        f.drag(22, 90, 91, 108);
+        var tab = f.label("Destination (1)");
+        f.drag(32, 95, tab.x(), tab.y());
+        assertEquals(QuestLineEditRequest.INSPECT_OPERATION_TYPE, f.lastRequest().operationType());
+        f.respond(Result.lineReady(new QuestLineCatalog(8, catalog.chapters())));
+        f.draw();
+        assertTrue(f.text().contains("The quest database changed on the server."));
+        assertEquals(NODE, f.raster.pixel(32, 115));
+        assertEquals(3, f.sent.size());
+        f.shortcut(Keyboard.KEY_Z, false);
+        f.draw();
+        assertEquals(BACKGROUND, f.raster.pixel(32, 115));
+        assertEquals(3, f.sent.size());
     }
 
     private static Fixture deletionBatch() throws Exception {
@@ -791,6 +975,15 @@ class QuestTreeEditorRasterTest {
         void controlClick(int x, int y) {
             screen.pressQuestLine(x, y, true, false);
             screen.mouseMovedOrUp(x, y, 0);
+        }
+
+        void shortcut(int code, boolean shift) {
+            screen.editKeyTyped('\0', code, true, shift, input -> Optional.empty());
+        }
+
+        int buttonPixel(String text) {
+            var label = label(text);
+            return raster.pixel(label.x() - 1, label.y());
         }
 
         void clickText(String text) {

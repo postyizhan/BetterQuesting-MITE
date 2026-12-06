@@ -6,8 +6,10 @@ import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload.Action;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload.Entry;
 import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog.Chapter;
 import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot;
 import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot.Node;
+import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
 import com.github.postyizhan.betterquesting.questing.edit.QuestMoveRequirements;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -28,8 +30,11 @@ final class QuestTreeDraft {
     static final String UNTITLED = "betterquesting.gui.quest_tree.untitled";
     private final UUID lineId;
     private final State confirmed;
-    private final Map<UUID, Entry> creates = new HashMap<>();
     private State draft;
+    private State stagedState;
+    private List<Step> staged = List.of();
+    private QuestLineCatalog catalog;
+    private Map<UUID, List<UUID>> confirmedMembership;
     private long revision;
 
     QuestTreeDraft(QuestTreeSnapshot tree) {
@@ -48,12 +53,24 @@ final class QuestTreeDraft {
     }
 
     boolean changed() {
-        return !draft.order.equals(confirmed.order) || !draft.quests.equals(confirmed.quests);
+        return draft.rankedCount != confirmed.rankedCount || !draft.order.equals(confirmed.order)
+            || !draft.quests.equals(confirmed.quests);
+    }
+
+    // Mutations copy the draft before writing, so history can share the states and their immutable nodes.
+    Checkpoint checkpoint() {
+        return new Checkpoint(draft, stagedState, staged);
+    }
+
+    void restore(Checkpoint checkpoint) {
+        draft = checkpoint.draft();
+        stagedState = checkpoint.stagedState();
+        staged = checkpoint.staged();
     }
 
     Map<UUID, Set<UUID>> requirements() {
         Map<UUID, Set<UUID>> requirements = new LinkedHashMap<>();
-        for (UUID id : draft.order) requirements.put(id, draft.quests.get(id).parents().keySet());
+        for (UUID id : draft.order) requirements.put(id, node(id).parents().keySet());
         return requirements;
     }
 
@@ -62,8 +79,12 @@ final class QuestTreeDraft {
     }
 
     String title(UUID id) {
-        Node node = draft.quests.get(id);
+        Node node = node(id);
         return node == null ? id.toString() : node.title();
+    }
+
+    Node node(UUID id) {
+        return draft.quests.get(id);
     }
 
     UUID create(UUID source) {
@@ -72,9 +93,10 @@ final class QuestTreeDraft {
             id = UUID.randomUUID();
         } while (draft.quests.containsKey(id) || confirmed.quests.containsKey(id));
         Node node = source == null ? new Node(UNTITLED, Map.of()) : new Node(title(source), Map.of());
-        Entry original = creates.get(source);
+        Entry original = draft.creates.get(source);
         UUID template = original == null ? source : original.templateId();
-        creates.put(id, template == null ? QuestEditPayload.newQuest(id, node.title()) : Entry.copy(id, template));
+        draft = new State(draft);
+        draft.creates.put(id, template == null ? QuestEditPayload.newQuest(id, node.title()) : Entry.copy(id, template));
         draft.add(id, node);
         return id;
     }
@@ -86,8 +108,8 @@ final class QuestTreeDraft {
     }
 
     void delete(UUID id) {
+        draft = new State(draft);
         draft.remove(Set.of(id));
-        creates.remove(id);
     }
 
     DeleteImpact deleteImpact(Set<UUID> ids) {
@@ -126,6 +148,7 @@ final class QuestTreeDraft {
         if (reaches(parent, Set.of(child))) return LinkResult.CYCLE;
         Map<UUID, RequirementType> next = new HashMap<>(target.parents());
         next.put(parent, RequirementType.NORMAL);
+        draft = new State(draft);
         draft.quests.put(child, new Node(target.title(), next));
         return LinkResult.ADDED;
     }
@@ -171,50 +194,60 @@ final class QuestTreeDraft {
             state -> state.quests.putAll(changed));
     }
 
-    Move batchMove(UUID destination, Set<UUID> selected, QuestLineCatalog catalog) {
+    Move batchMove(UUID destination, Set<UUID> selected, Map<UUID, List<UUID>> membership) {
         List<UUID> ordered = draft.order.stream().filter(selected::contains).toList();
         Set<UUID> moving = Set.copyOf(ordered);
-        QuestLineCatalog next = catalog.afterQuestMove(lineId, destination, ordered);
-        Map<UUID, List<UUID>> chapters = new HashMap<>();
-        next.chapters().forEach(chapter -> chapters.put(chapter.id(), chapter.members()));
+        QuestEditPayload payload = QuestEditPayload.move(lineId, destination, ordered);
+        Map<UUID, List<UUID>> chapters = new HashMap<>(membership);
+        applyMembership(chapters, payload);
         Map<UUID, Set<UUID>> requirements = new HashMap<>();
         draft.quests.forEach((id, node) -> requirements.put(id, node.parents().keySet()));
         Map<UUID, Set<UUID>> cuts = QuestMoveRequirements.disconnected(moving, chapters, requirements);
-        Step step = new Step(QuestEditPayload.move(lineId, destination, ordered), state -> {
+        Step step = new Step(payload, state -> {
             state.removeFromLine(moving);
             cuts.forEach((id, parents) -> state.quests.put(id, withoutParents(state.quests.get(id), parents)));
         });
         int cutCount = cuts.values().stream().mapToInt(Set::size).sum();
-        return new Move(step, next, cutCount);
+        return new Move(step, cutCount);
     }
 
-    void preview(Step step) {
+    void stageBatch(Step step) {
+        // Freeze the preceding edits before this batch, whose payload was built against that draft.
+        List<Step> next = new ArrayList<>(plan());
+        next.add(step);
+        staged = List.copyOf(next);
+        draft = new State(draft);
         step.apply().accept(draft);
+        draft.creates.clear();
+        stagedState = draft;
     }
 
     void reorder(UUID source, UUID target) {
         int index = draft.order.indexOf(target);
+        draft = new State(draft);
         draft.order.remove(source);
         draft.order.add(index, source);
         draft.rankedCount = draft.order.size();
     }
 
     List<Step> plan() {
-        List<Step> steps = new ArrayList<>();
-        State next = new State(confirmed.order, confirmed.rankedCount, confirmed.quests);
-        List<UUID> additions = draft.order.stream().filter(creates::containsKey).toList();
+        State base = planBase();
+        if (draft == base) return staged;
+        List<Step> steps = new ArrayList<>(staged);
+        State next = new State(base);
+        List<UUID> additions = draft.order.stream().filter(draft.creates::containsKey).toList();
         // Keep source definitions available for copies and remove deleted prerequisites before editing lists.
         for (int i = 0; i < additions.size(); i += 64) {
             Map<UUID, Node> nodes = new LinkedHashMap<>();
             List<Entry> entries = new ArrayList<>();
             for (UUID id : additions.subList(i, Math.min(i + 64, additions.size()))) {
                 nodes.put(id, new Node(draft.quests.get(id).title(), Map.of()));
-                entries.add(creates.get(id));
+                entries.add(draft.creates.get(id));
             }
             stage(steps, next, new QuestEditPayload(Action.CREATE, entries, List.of(), false, lineId),
                 state -> nodes.forEach(state::add));
         }
-        List<UUID> deletions = confirmed.order.stream().filter(id -> !draft.quests.containsKey(id)).toList();
+        List<UUID> deletions = deletionsSince(base);
         for (int i = 0; i < deletions.size(); i += 256) {
             List<UUID> ids = deletions.subList(i, Math.min(i + 256, deletions.size()));
             Set<UUID> removed = Set.copyOf(ids);
@@ -228,7 +261,7 @@ final class QuestTreeDraft {
                     state -> state.quests.put(id, node));
             }
         }
-        if (canSort() && !draft.order.equals(next.order)) {
+        if (canSort() && (draft.rankedCount != next.rankedCount || !draft.order.equals(next.order))) {
             List<UUID> finalOrder = order();
             stage(steps, next, new QuestEditPayload(Action.SORT, List.of(), finalOrder, false, lineId),
                 state -> state.sort(finalOrder));
@@ -236,9 +269,97 @@ final class QuestTreeDraft {
         return steps;
     }
 
+    private State planBase() {
+        return stagedState == null ? confirmed : stagedState;
+    }
+
+    private List<UUID> deletionsSince(State base) {
+        return base.order.stream().filter(id -> !draft.quests.containsKey(id)).toList();
+    }
+
+    void useCatalog(QuestLineCatalog next) {
+        catalog = next;
+        confirmedMembership = new LinkedHashMap<>();
+        next.chapters().forEach(chapter -> confirmedMembership.put(chapter.id(), chapter.members()));
+    }
+
+    Map<UUID, List<UUID>> membership() {
+        Map<UUID, List<UUID>> members = new HashMap<>(confirmedMembership);
+        staged.forEach(step -> applyMembership(members, step.payload()));
+        removeMembers(members, Set.copyOf(deletionsSince(planBase())));
+        orderMembers(members, draft);
+        return members;
+    }
+
+    Map<UUID, Integer> chapterPreview() {
+        if (catalog == null || staged.stream().noneMatch(step -> step.payload().action() == Action.MOVE)) {
+            return Map.of();
+        }
+        Map<UUID, Integer> counts = new HashMap<>();
+        membership().forEach((id, members) -> counts.put(id, members.size()));
+        return counts;
+    }
+
+    private static void applyMembership(Map<UUID, List<UUID>> members, QuestEditPayload payload) {
+        switch (payload.action()) {
+            case CREATE -> {
+                if (payload.lineId() != null) {
+                    var order = new ArrayList<>(members.get(payload.lineId()));
+                    payload.entries().forEach(entry -> order.add(entry.questId()));
+                    members.put(payload.lineId(), List.copyOf(order));
+                }
+            }
+            case DELETE -> removeMembers(members, Set.copyOf(payload.questIds()));
+            case MOVE -> {
+                var moving = Set.copyOf(payload.questIds());
+                members.computeIfPresent(payload.sourceLineId(), (id, order) ->
+                    order.stream().filter(quest -> !moving.contains(quest)).toList());
+                var order = new ArrayList<>(members.get(payload.lineId()));
+                var existing = Set.copyOf(order);
+                payload.questIds().stream().filter(id -> !existing.contains(id)).forEach(order::add);
+                members.put(payload.lineId(), List.copyOf(order));
+            }
+            default -> { } // Sorting reorders the source chapter without changing membership.
+        }
+    }
+
+    private static void removeMembers(Map<UUID, List<UUID>> members, Set<UUID> removed) {
+        if (!removed.isEmpty()) members.replaceAll((id, order) -> Collections.disjoint(removed, order)
+            ? order : order.stream().filter(quest -> !removed.contains(quest)).toList());
+    }
+
+    private void orderMembers(Map<UUID, List<UUID>> members, State state) {
+        members.computeIfPresent(lineId, (id, order) -> {
+            // The tree omits dangling chapter entries. Keep them in the membership used for moves.
+            var next = new ArrayList<UUID>(Math.max(state.order.size(), order.size()));
+            var visible = state.order.iterator();
+            for (UUID quest : order) {
+                if (!state.quests.containsKey(quest)) next.add(quest);
+                else if (visible.hasNext()) next.add(visible.next());
+            }
+            visible.forEachRemaining(next::add);
+            return List.copyOf(next);
+        });
+    }
+
     void acknowledge(Step step, long newRevision) {
         step.apply().accept(confirmed);
+        if (catalog != null) {
+            applyMembership(confirmedMembership, step.payload());
+            if (step.payload().action() == Action.CREATE || step.payload().action() == Action.SORT) {
+                orderMembers(confirmedMembership, confirmed);
+            }
+        }
         revision = newRevision;
+    }
+
+    QuestLineCatalog confirmedCatalog() {
+        if (catalog == null) return null;
+        var sizes = confirmedMembership.values().stream().mapToInt(List::size).summaryStatistics();
+        if (sizes.getMax() > LoginChapterSnapshot.MAX_NODES_PER_CHAPTER
+            || sizes.getSum() > LoginChapterSnapshot.MAX_TOTAL_NODES) return null;
+        return new QuestLineCatalog(revision, catalog.chapters().stream().map(chapter ->
+            new Chapter(chapter.id(), chapter.name(), confirmedMembership.get(chapter.id()), chapter.iconId())).toList());
     }
 
     QuestTreeSnapshot confirmed() {
@@ -246,8 +367,9 @@ final class QuestTreeDraft {
     }
 
     void restoreConfirmed() {
-        draft = new State(confirmed.order, confirmed.rankedCount, confirmed.quests);
-        creates.clear();
+        draft = new State(confirmed);
+        stagedState = null;
+        staged = List.of();
     }
 
     private static void stage(List<Step> steps, State state, QuestEditPayload payload, Consumer<State> apply) {
@@ -259,17 +381,25 @@ final class QuestTreeDraft {
 
     record DeleteImpact(int insideQuests, int insideLinks, int outsideQuests, int outsideLinks) {}
 
-    record Move(Step step, QuestLineCatalog catalog, int cutCount) {}
+    record Move(Step step, int cutCount) {}
+
+    record Checkpoint(State draft, State stagedState, List<Step> staged) {}
 
     private final class State {
         private final List<UUID> order;
         private final Map<UUID, Node> quests;
+        private final Map<UUID, Entry> creates = new HashMap<>();
         private int rankedCount;
 
         State(Collection<UUID> order, int rankedCount, Map<UUID, Node> quests) {
             this.order = new ArrayList<>(order);
             this.rankedCount = rankedCount;
             this.quests = new HashMap<>(quests);
+        }
+
+        State(State state) {
+            this(state.order, state.rankedCount, state.quests);
+            creates.putAll(state.creates);
         }
 
         void add(UUID id, Node node) {
@@ -283,6 +413,7 @@ final class QuestTreeDraft {
         void remove(Set<UUID> ids) {
             removeFromLine(ids);
             ids.forEach(quests::remove);
+            ids.forEach(creates::remove);
             quests.replaceAll((id, node) -> Collections.disjoint(node.parents().keySet(), ids)
                 ? node : withoutParents(node, ids));
         }

@@ -266,6 +266,39 @@ class QuestLineManagementRasterTest {
     }
 
     @Test
+    void chapterDraftUndoRestoresTheIconAndEachFieldBeforeSaving() throws Exception {
+        var f = wizard();
+        assertEquals(DISABLED_BUTTON, f.historyButtonPixel("Undo"));
+        assertTrue(f.has("Saving clears undo/redo."));
+        f.type("Gamma");
+        f.key(Keyboard.KEY_TAB);
+        f.type("Draft description");
+        f.clickLabel("Choose icon");
+        f.clickLabel("No icon");
+        f.clickLabel("Use icon");
+        assertTrue(f.has("No icon"));
+
+        f.shortcut(Keyboard.KEY_Z);
+        assertFalse(f.has("No icon"));
+        assertTrue(f.raster.attemptedItemIcons().contains(BANNER));
+        assertEquals(ENABLED_BUTTON, f.historyButtonPixel("Redo"));
+        f.shortcut(Keyboard.KEY_Z);
+        assertTrue(f.has("Gamma"));
+        assertFalse(f.has("Draft description"));
+        f.shortcut(Keyboard.KEY_Y);
+        f.clickLabel("Redo");
+        assertTrue(f.has("Draft description"));
+        assertTrue(f.has("No icon"));
+        assertTrue(f.writes.isEmpty());
+
+        f.clickLabel("Save");
+        f.shortcut(Keyboard.KEY_Z);
+        assertEquals("Gamma", f.title());
+        assertFalse(f.has("Undo"));
+        assertEquals(List.of(QuestLineEditRequest.create(0, "Gamma", "", 2, "Draft description")), f.writes);
+    }
+
+    @Test
     void failedCreationRetainsTheNameDescriptionPositionAndIconForRetry() throws Exception {
         var fixture = wizard();
         fixture.fillWizard("Gamma", "Explore the mines", "2");
@@ -582,6 +615,11 @@ class QuestLineManagementRasterTest {
             return raster.pixel(save.x() + 8, save.y() + 1);
         }
 
+        int historyButtonPixel(String text) {
+            var button = label(text);
+            return raster.pixel(button.x() - 1, button.y());
+        }
+
         List<ResourceKey> gridTextures() {
             return raster.attemptedItemIcons().stream().filter(key -> key.getPath().startsWith(QuestLineIcons.DIRECTORY)).toList();
         }
@@ -626,6 +664,11 @@ class QuestLineManagementRasterTest {
 
         void selectAll() {
             screen.editKeyTyped('a', Keyboard.KEY_A, true, false, ignored -> Optional.empty());
+        }
+
+        void shortcut(int code) {
+            screen.editKeyTyped('\0', code, true, false, ignored -> Optional.empty());
+            draw();
         }
 
         void type(String text) {

@@ -22,6 +22,14 @@ final class QuestEditText {
 
     String value() { return value; }
 
+    void restore(String text) {
+        if (!value.equals(text)) {
+            value = text;
+            moveTo(text.length(), false);
+        }
+        resetInput();
+    }
+
     int caret() { return caret; }
 
     boolean multiline() { return limits.allowLineBreaks(); }
