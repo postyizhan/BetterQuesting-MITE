@@ -167,14 +167,16 @@ public final class QuestListScreenOpener {
         boolean integratedHost = connected && client.isIntegratedServerRunning();
         UUID viewer = viewerId(client);
         SnapshotSource remoteQuests = ClientQuestState.INSTANCE::current;
+        QuestEditClientWiring edits = QuestEditClientWiring.current(handler);
         QuestLineSource snapshot = new SnapshotQuestLineSource(remoteQuests::current, ClientChapterState.INSTANCE::current,
             () -> QuestSyncClientWiring.currentCompletion(handler, viewer),
-            id -> QuestSyncClientWiring.currentDetail(handler, id));
+            id -> QuestSyncClientWiring.currentDetail(handler, id),
+            edits == null ? Optional::empty : edits::lastLineCatalog,
+            edits == null ? Optional::empty : edits::latestTree);
         QuestLineSource database = new DatabaseQuestLineSource(QuestDatabase.INSTANCE, QuestLineDatabase.INSTANCE, viewer);
         QuestLineSource line = connected ? QuestLineSource.forConnection(integratedHost, snapshot, database) : Optional::empty;
         SnapshotSource quests = !connected ? Optional::empty
             : integratedHost ? QuestListScreenOpener::captureHostList : remoteQuests;
-        QuestEditClientWiring edits = QuestEditClientWiring.current(handler);
         if (edits != null) edits.requestAccess();
         return new QuestBook(
             () -> scaledBounds(client), themes, themeId, new MiteCanvasDrawTarget(), I18n::getString, line, quests,

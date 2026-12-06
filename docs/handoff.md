@@ -14,6 +14,8 @@
 
 ## 当前真实基线
 
+阶段 9 任务线管理与章节切换从干净副本的 **4414 / 0 / 0 / 0** 增至 **4425 / 0 / 0 / 0**，由离线全量重跑的 446 份 JUnit XML 汇总。章节协议、草稿保护及取证见 §12.159。
+
 阶段 9 任务树结构编辑从干净副本的 **4396 / 0 / 0 / 0** 增至 **4414 / 0 / 0 / 0**。离线全量重跑汇总 445 份 JUnit XML。画布、请求顺序、回滚与变异记录见 §12.158。
 
 阶段 7 战利品组奖励与队伍共享发放从 `98326c0` 的 **4385 / 0 / 0 / 0** 增至 **4396 / 0 / 0 / 0**。离线全量重跑汇总 443 份 JUnit XML。发放规则、两次变异及专服联机日志见 §12.157。
@@ -4492,3 +4494,48 @@ Linux aarch64 的隔离专服以临时夹具准备任务、队伍和满背包。
 最终执行 `./gradlew --offline clean test --rerun-tasks --console=plain`。445 份 JUnit XML 汇总 **4414 / 0 / 0 / 0**，其中 11 项结构编辑栅格用例和 3 项草稿逻辑用例全部通过。复制测试只注册所需的狩猎目标和物品奖励工厂，避免影响未知工厂迁移用例。
 
 真实图形客户端联机拖拽与 GUI 缩放验收待补。远端重连后的只读图仍采用登录快照的默认顺序，进入编辑器会读取已保存的线路顺序。指定异源审核待补。Claude 烟测返回 `403 Insufficient account balance`，Antigravity 返回 `403 PERMISSION_DENIED`，已配置的两个 Gemini 网关模型返回 `404 model_not_found`。这些请求只发送了 `OK` 探针。
+
+### 12.159 阶段 9 第 2 片任务线管理与章节切换
+
+章节操作使用 `betterquesting:quest_edit` 的会话令牌、operation ID 和长度限制。独立的 `QuestLineEditRequest` 用 `quest/line_edit` 标识任务线写入，章节参数与既有 `QuestEditPayload` 的任务节点数据分别编解码。`quest/line_inspect` 读取带版本的有序章节表。协商的可选能力 `QUEST_LINE_EDIT` 控制新界面入口，登录章节快照继续承载浏览数据与章节顺序。
+
+| 动作 | 请求 | 成功 |
+|---|---|---|
+| `CREATE = 0` | 名称、图标标识、从 0 开始的插入位置。界面新建默认排在末尾 | `LINE_SAVED = 11`，新版本与服务端生成的章节 UUID |
+| `RENAME = 1` | 章节 UUID 与新名称 | `LINE_SAVED = 11`，新版本 |
+| `DELETE = 2` | 章节 UUID。存档中有任意成员记录即拒绝，含悬空任务引用 | `LINE_SAVED = 11`，新版本 |
+| `MOVE = 3` | 章节 UUID 与排序后的最终位置，从 0 开始 | `LINE_SAVED = 11`，新版本 |
+| `line_inspect` | 空请求体 | `LINE_READY = 10`，版本、有序章节 UUID、名称及成员 |
+
+| 拒绝回包 | 原因 |
+|---|---|
+| `DENIED = 1` | 服务端权限判定拒绝 |
+| `LINE_REJECTED = 12` | `LINE_NOT_EMPTY`、`UNKNOWN_LINE`、`INVALID_LINE_NAME`、`INVALID_LINE_ICON`、`INVALID_LINE_ORDER`、`TOO_MANY_LINES` |
+| `LINE_REJECTED = 12` | `STALE_REVISION`、`SAVE_FAILED`、`DATABASE_UNAVAILABLE`、`CATALOG_UNAVAILABLE`、`MALFORMED_REQUEST`、`NOT_LOGGED_IN`、`OPERATION_UNAVAILABLE` |
+
+章节与任务节点共用编辑版本、服务端权限与 `QuestDatabase.json` 原子替换。写入异常恢复原名称、成员和顺序，并保留原版本。创建接收最多 128 个 UTF-16 码元的名称以及最多 256 个码元的命名空间图标标识。`betterquesting:line_icon_id` 独立保存该标识并保留已有物品栈图标数据。新建、重命名与排序通过提交回执后的查询刷新当前连接。重新登录走原章节快照，从同一个持久状态读取名称与章节顺序。
+
+任务书页签显示每章名称和存档成员数，含空章。溢出时可用前后箭头或滚轮浏览，拖动时可跨页。进入任务线管理可新建、重命名、删除空章和拖动排序。切换时重取所选章节的画布。任务树、任务属性和章节表单各自检查草稿，取消切换保留当前章与草稿，确认后切线。已发出的保存等待回执，防止切线期间替换保存中的状态。
+
+**变异验证。** 定向对照组为 **170 / 0 / 0 / 0**，包含任务编辑、任务树、任务线和详情栅格。两次运行 `./gradlew --offline test --rerun-tasks --console=plain --tests '*QuestEdit*' --tests '*QuestTree*' --tests '*QuestLine*' --tests '*QuestDetailPanelRasterTest'`。分别检查了变异源码和 JUnit XML，恢复后的源码与各自备份通过 `cmp` 及 SHA-256 比对。
+
+| 临时变异 | XML 四元组 | 唯一失败或失败组 |
+|---|---|---|
+| 允许删除有存档成员的章节 | 170 / 1 / 0 / 0 | `onlyAnEmptyLineCanBeDeletedEvenWhenANonemptyLineHasDanglingMembership` 期望 `LINE_REJECTED/LINE_NOT_EMPTY`，实得 `LINE_SAVED`。 |
+| 跳过切线确认 | 170 / 2 / 0 / 0 | `switchingWithAnUnsavedTreePromptsAndCancelPreservesTheDraft` 与 `switchingWithATaskFormOrChapterRenameDraftRetainsTheEditedTextUntilConfirmed` 均找不到丢弃提示。 |
+
+恢复后执行 `./gradlew --offline test --rerun-tasks --console=plain`。446 份 JUnit XML 汇总 **4425 / 0 / 0 / 0**。新增 11 项用例覆盖章节权限、写失败回滚、会话回执、重连、排序、滚动页签与草稿保护。握手用例核对了旧客户端和旧服务端的双向能力协商。
+
+**运行时证据。** SSH 转发恢复后，在 Darwin arm64 上按 SHA-256 核对同步的源码，通过 `~/.hermes/scripts/bq-mac.sh server` 启动隔离专服。Linux aarch64 的隔离专服也通过了相同的验证。两端均使用 MITE R196、FishModLoader 3.4.2、RustedIronCore 1.5.0 和 ManyLib 2.3.1。管理员通过 `QuestEditors.txt` 配置。无头 TCP 客户端执行原生登录与生产 `quest_edit` 收发，重复发送同一创建请求只提交一次，未授权连接收到 `DENIED`。以下为 Mac 服务端日志与 TCP 回包。
+
+```text
+[13:04:54] [Server thread/INFO] (STDOUT) Done (10.381s)! For help, type "help" or "?"
+[13:05:34] [Server thread/INFO] (betterquesting) BetterQuesting saved quest line edit action=CREATE line=eebbb466-5252-43de-8724-c6c28d80a93b revision=1
+[13:05:36] [Server thread/INFO] (betterquesting) BetterQuesting saved quest line edit action=RENAME line=eebbb466-5252-43de-8724-c6c28d80a93b revision=3
+[13:05:36] [Server thread/INFO] (betterquesting) BetterQuesting saved quest line edit action=MOVE line=adaed354-4b6e-4cbd-b6c6-7b404bd51aac revision=4
+[13:05:37] [Server thread/INFO] (betterquesting) BetterQuesting saved quest line edit action=DELETE line=adaed354-4b6e-4cbd-b6c6-7b404bd51aac revision=5
+[line-tcp] line-delete-populated -> LINE_REJECTED/LINE_NOT_EMPTY
+[line-tcp] fresh login chapter=Renamed Alpha count=1 order=[eebbb466-5252-43de-8724-c6c28d80a93b]
+```
+
+图形客户端实机验收待补，交互已有无头栅格覆盖。Claude 两次烟测均返回 `403 Insufficient account balance`，Antigravity 的 Gemini 返回 `403 PERMISSION_DENIED`，已配置网关的 Gemini Carbon 与 Hydrogen Sonar 都返回 `model_not_found`。这些请求只发送了 OK 探针，指定异源审核待补。

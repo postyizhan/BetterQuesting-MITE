@@ -7,6 +7,7 @@ import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.NbtUuid.UuidValueType;
 import com.github.postyizhan.betterquesting.api.util.UuidConverter;
 import java.util.ArrayList;
+import java.util.AbstractMap.SimpleImmutableEntry;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -87,9 +88,10 @@ public class QuestLineDatabase extends UuidDatabase<IQuestLine> implements IQues
     }
 
     @Override
-    public void setOrderedEntries(Collection<Map.Entry<UUID, IQuestLine>> entries) {
+    public synchronized void setOrderedEntries(Collection<Map.Entry<UUID, IQuestLine>> entries) {
+        var detached = entries.stream().map(SimpleImmutableEntry::new).toList();
         clear();
-        for (Map.Entry<UUID, IQuestLine> entry : entries) {
+        for (Map.Entry<UUID, IQuestLine> entry : detached) {
             put(entry.getKey(), entry.getValue());
             lineOrder.add(entry.getKey());
         }

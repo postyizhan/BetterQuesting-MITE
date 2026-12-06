@@ -1,5 +1,8 @@
 package com.github.postyizhan.betterquesting.client.gui;
 
+import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog.Chapter;
+import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
 import java.util.HashMap;
@@ -17,6 +20,8 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
     private final Supplier<Optional<LoginChapterSnapshot>> chapters;
     private final Supplier<Set<UUID>> completed;
     private final Function<UUID, Optional<QuestDetail>> details;
+    private final Supplier<Optional<QuestLineCatalog>> catalog;
+    private final Supplier<Optional<QuestTreeSnapshot>> tree;
 
     public SnapshotQuestLineSource(
         Supplier<Optional<LoginQuestSnapshot>> quests, Supplier<Optional<LoginChapterSnapshot>> chapters,
@@ -29,10 +34,20 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
         Supplier<Optional<LoginQuestSnapshot>> quests, Supplier<Optional<LoginChapterSnapshot>> chapters,
         Supplier<Set<UUID>> completed, Function<UUID, Optional<QuestDetail>> details
     ) {
+        this(quests, chapters, completed, details, Optional::empty, Optional::empty);
+    }
+
+    public SnapshotQuestLineSource(
+        Supplier<Optional<LoginQuestSnapshot>> quests, Supplier<Optional<LoginChapterSnapshot>> chapters,
+        Supplier<Set<UUID>> completed, Function<UUID, Optional<QuestDetail>> details,
+        Supplier<Optional<QuestLineCatalog>> catalog, Supplier<Optional<QuestTreeSnapshot>> tree
+    ) {
         this.quests = quests;
         this.chapters = chapters;
         this.completed = completed;
         this.details = details;
+        this.catalog = catalog;
+        this.tree = tree;
     }
 
     @Override
@@ -42,27 +57,54 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
 
     @Override
     public Optional<Line> load() {
-        List<LoginQuestSnapshot.Quest> definitions = quests.get().map(LoginQuestSnapshot::quests).orElse(List.of());
-        Map<UUID, List<UUID>> graph = new HashMap<>();
-        for (LoginQuestSnapshot.Quest quest : definitions) {
-            graph.put(quest.questId(), quest.requirements().stream().map(LoginQuestSnapshot.Requirement::questId).toList());
-        }
-        List<LoginChapterSnapshot.Chapter> lines = chapters.get().map(LoginChapterSnapshot::chapters).orElse(List.of());
-        for (LoginChapterSnapshot.Chapter chapter : lines) {
-            Map<UUID, List<UUID>> members = new HashMap<>();
-            for (LoginChapterSnapshot.Node node : chapter.nodes()) {
-                List<UUID> requirements = graph.get(node.questId());
-                if (requirements != null) {
-                    members.put(node.questId(), requirements);
-                }
-            }
-            if (!members.isEmpty()) {
-                return Optional.of(new Line(chapter.name(), members, completed.get(), chapter.chapterId()));
-            }
+        Map<UUID, List<UUID>> graph = graph();
+        List<Chapter> lines = chapters();
+        for (Chapter chapter : lines) {
+            if (chapter.members().stream().anyMatch(graph::containsKey)) return Optional.of(loadChapter(chapter, graph));
         }
         if (graph.isEmpty()) {
-            return lines.stream().findFirst().map(line -> new Line(line.name(), Map.of(), Set.of(), line.chapterId()));
+            return lines.stream().findFirst().map(chapter -> loadChapter(chapter, graph));
         }
         return Optional.of(new Line(ALL_QUESTS_TITLE, graph, completed.get()));
+    }
+
+    @Override
+    public Optional<Line> load(UUID id) {
+        if (id == null) return Optional.of(new Line(ALL_QUESTS_TITLE, graph(), completed.get()));
+        return chapters().stream().filter(chapter -> id.equals(chapter.id())).findFirst()
+            .map(chapter -> loadChapter(chapter, graph()));
+    }
+
+    @Override
+    public Optional<List<Tab>> tabs() {
+        return Optional.of(chapters().stream().map(chapter -> new Tab(chapter.id(), chapter.name(), chapter.members().size()))
+            .toList());
+    }
+
+    private Line loadChapter(Chapter chapter, Map<UUID, List<UUID>> graph) {
+        List<UUID> order = chapter.members().stream().filter(graph::containsKey).toList();
+        Map<UUID, List<UUID>> members = new HashMap<>();
+        order.forEach(id -> members.put(id, graph.get(id)));
+        return new Line(chapter.name(), members, completed.get(), chapter.id(), order);
+    }
+
+    private List<Chapter> chapters() {
+        return catalog.get().map(QuestLineCatalog::chapters).orElseGet(() ->
+            chapters.get().stream().flatMap(snapshot -> snapshot.chapters().stream())
+                .map(chapter -> new Chapter(chapter.chapterId(), chapter.name(),
+                    chapter.nodes().stream().map(LoginChapterSnapshot.Node::questId).toList()))
+                .toList());
+    }
+
+    private Map<UUID, List<UUID>> graph() {
+        Map<UUID, List<UUID>> graph = new HashMap<>();
+        Optional<QuestTreeSnapshot> confirmed = tree.get();
+        if (confirmed.isPresent()) {
+            confirmed.get().quests().forEach((id, node) -> graph.put(id, List.copyOf(node.parents().keySet())));
+        } else {
+            quests.get().ifPresent(snapshot -> snapshot.quests().forEach(quest -> graph.put(quest.questId(),
+                quest.requirements().stream().map(LoginQuestSnapshot.Requirement::questId).toList())));
+        }
+        return graph;
     }
 }

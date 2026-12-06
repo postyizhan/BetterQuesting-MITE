@@ -6,6 +6,8 @@ import com.github.postyizhan.betterquesting.api.questing.IQuest.RequirementType;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Snapshot;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineEditRequest;
 import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
@@ -98,6 +100,16 @@ public final class QuestDatabaseLifecycle {
     EditResult editQuests(long expectedRevision, QuestEditPayload edit) throws IOException, Rejected {
         if (!availableForEdit) throw new Rejected(Reason.DATABASE_UNAVAILABLE);
         return persistence.edit(expectedRevision, edit, build);
+    }
+
+    EditResult editLines(QuestLineEditRequest edit) throws IOException, Rejected {
+        if (!availableForEdit) throw new Rejected(Reason.DATABASE_UNAVAILABLE);
+        return persistence.edit(edit, build);
+    }
+
+    QuestLineCatalog editLineCatalog() throws Rejected {
+        if (!availableForEdit) throw new Rejected(Reason.DATABASE_UNAVAILABLE);
+        return persistence.lineCatalog();
     }
 
     long editRevision() {

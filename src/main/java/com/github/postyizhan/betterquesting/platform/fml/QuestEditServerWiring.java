@@ -11,6 +11,7 @@ import com.github.postyizhan.betterquesting.network.quest.QuestEditReply;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Result;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Status;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditRequest;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineEditRequest;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Rejected;
 import java.nio.ByteBuffer;
@@ -93,6 +94,10 @@ final class QuestEditServerWiring {
         }
         if (QuestEditRequest.TREE_INSPECT_OPERATION_TYPE.equals(request.operationType())) {
             return new Response(null, inspectTree(request, editor, loggedIn, database));
+        }
+        if (QuestLineEditRequest.INSPECT_OPERATION_TYPE.equals(request.operationType())
+            || QuestLineEditRequest.EDIT_OPERATION_TYPE.equals(request.operationType())) {
+            return new Response(null, editLines(request, editor, loggedIn, session, database));
         }
         long now = clock.getAsLong();
         String player = session == null ? "<unbound>" : session.playerIdentity().normalizedUsername();
@@ -181,6 +186,50 @@ final class QuestEditServerWiring {
             BetterQuestingMod.LOGGER.warn("Could not read the quest tree for the editor", failure);
             return new Result(Status.FAILED);
         }
+    }
+
+    private Result editLines(MutationRequest request, boolean editor, boolean loggedIn,
+        OperationDeduplicator.Session session, QuestDatabaseLifecycle database) {
+        if (!editor) return new Result(Status.DENIED);
+        if (!loggedIn) return Result.lineRejected(Reason.NOT_LOGGED_IN);
+        if (database == null) return Result.lineRejected(Reason.DATABASE_UNAVAILABLE);
+        if (QuestLineEditRequest.INSPECT_OPERATION_TYPE.equals(request.operationType())) {
+            if (request.payload().length != 0) return Result.lineRejected(Reason.MALFORMED_REQUEST);
+            try {
+                return Result.lineReady(database.editLineCatalog());
+            } catch (Rejected rejected) {
+                return Result.lineRejected(rejected.reason());
+            } catch (RuntimeException failure) {
+                return lineFailure(session, Reason.CATALOG_UNAVAILABLE, failure);
+            }
+        }
+
+        var edit = QuestLineEditRequest.decode(request).orElse(null);
+        if (edit == null) return Result.lineRejected(Reason.MALFORMED_REQUEST);
+        try {
+            var result = session.execute(request.operationId(), QuestLineEditRequest.EDIT_OPERATION_TYPE,
+                clock.getAsLong(), Applied.MAX_BYTES, () -> {
+                    var saved = database.editLines(edit);
+                    UUID created = saved.createdIds().isEmpty() ? null : saved.createdIds().get(0);
+                    BetterQuestingMod.LOGGER.info("BetterQuesting saved quest line edit action={} line={} revision={}",
+                        edit.action(), created == null ? edit.lineId() : created, saved.revision());
+                    return new Applied(saved.revision(), created, null);
+                }, ignored -> Applied.MAX_BYTES);
+            if (result.outcome() == OperationDeduplicator.Outcome.REJECTED) {
+                return Result.lineRejected(Reason.OPERATION_UNAVAILABLE);
+            }
+            Applied applied = result.value().orElseThrow();
+            return Result.lineSaved(applied.revision(), applied.createdId());
+        } catch (Rejected rejected) {
+            return Result.lineRejected(rejected.reason());
+        } catch (Exception failure) {
+            return lineFailure(session, Reason.SAVE_FAILED, failure);
+        }
+    }
+
+    private Result lineFailure(OperationDeduplicator.Session session, Reason reason, Throwable failure) {
+        reject(true, Status.FAILED, session.playerIdentity().normalizedUsername(), clock.getAsLong(), reason.message(), failure);
+        return Result.lineRejected(reason);
     }
 
     private Response reject(boolean gui, Status status, String player, long now, String reason, Throwable failure) {

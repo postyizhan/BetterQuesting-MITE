@@ -74,7 +74,12 @@ public record QuestListPanelLayout(
 
     /** Keeps the graph and the quest detail in separate hit and clip regions. */
     public QuestLinePanes questLinePanes() {
-        CanvasRect content = contentBounds;
+        return questLinePanes(0);
+    }
+
+    QuestLinePanes questLinePanes(int header) {
+        CanvasRect content = new CanvasRect(contentBounds.x(), contentBounds.y() + header, contentBounds.width(),
+            contentBounds.height() - header);
         boolean side = content.width() >= BQTheme.DETAIL_SIDE_MIN_WIDTH;
         int span = side ? content.width() : content.height();
         int gap = Math.min(theme.padding(), span / 8);

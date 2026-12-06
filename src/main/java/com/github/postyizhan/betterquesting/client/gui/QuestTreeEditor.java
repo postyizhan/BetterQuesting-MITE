@@ -73,6 +73,14 @@ final class QuestTreeEditor {
         return active;
     }
 
+    boolean saving() {
+        return saving != null;
+    }
+
+    boolean hasDraft() {
+        return draft != null && draft.changed();
+    }
+
     void update() {
         updateAccess();
     }
@@ -290,6 +298,10 @@ final class QuestTreeEditor {
             updateActions();
             return;
         }
+        discard();
+    }
+
+    void discard() {
         active = false;
         inspection = null;
         draft = null;

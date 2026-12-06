@@ -15,12 +15,27 @@ public interface QuestLineSource {
 
     Optional<Line> load();
 
+    default Optional<Line> load(UUID id) {
+        return load().filter(line -> Objects.equals(id, line.id()));
+    }
+
+    default Optional<List<Tab>> tabs() {
+        return Optional.empty();
+    }
+
     default Optional<QuestDetail> detail(UUID id) {
         return Optional.empty();
     }
 
     static QuestLineSource forConnection(boolean integratedHost, QuestLineSource snapshot, QuestLineSource database) {
         return integratedHost ? database : snapshot;
+    }
+
+    record Tab(UUID id, String name, int nodeCount) {
+        public Tab {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(name, "name");
+        }
     }
 
     record Line(String name, Map<UUID, List<UUID>> requirements, Set<UUID> completed, UUID id, List<UUID> order) {

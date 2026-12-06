@@ -71,6 +71,11 @@ final class QuestEditor {
 
     boolean editingEntry() { return entry != null; }
 
+    boolean changed() {
+        return editingEntry() || !entryDrafts.isEmpty()
+            || changed(title, base.title()) != null || changed(description, base.description()) != null;
+    }
+
     boolean canSave() {
         return editingEntry() ? !typesOpen && valid : valid && entryDrafts.isEmpty();
     }

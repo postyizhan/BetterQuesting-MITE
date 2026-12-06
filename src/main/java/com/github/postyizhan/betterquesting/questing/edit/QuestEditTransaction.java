@@ -1,8 +1,12 @@
 package com.github.postyizhan.betterquesting.questing.edit;
 
+import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuest;
 import com.github.postyizhan.betterquesting.api.questing.IQuestLine;
+import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineEditRequest;
+import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.questing.QuestLine;
@@ -36,12 +40,22 @@ public final class QuestEditTransaction {
     /** The save callback uses the existing world writer while the publication locks are held. */
     public static List<UUID> apply(QuestDatabase liveQuests, QuestLineDatabase liveLines,
         QuestEditPayload edit, Save save) throws Rejected, IOException {
+        return apply(liveQuests, liveLines, working -> working.dispatch(edit), save);
+    }
+
+    public static List<UUID> apply(QuestDatabase liveQuests, QuestLineDatabase liveLines,
+        QuestLineEditRequest edit, Save save) throws Rejected, IOException {
+        return apply(liveQuests, liveLines, working -> working.dispatchLine(edit), save);
+    }
+
+    private static List<UUID> apply(QuestDatabase liveQuests, QuestLineDatabase liveLines,
+        Stage stage, Save save) throws Rejected, IOException {
         QuestEditTransaction working;
         List<UUID> createdIds;
         synchronized (liveQuests) {
             synchronized (liveLines) {
                 working = new QuestEditTransaction(liveQuests, liveLines);
-                working.dispatch(edit);
+                stage.prepare(working);
                 createdIds = List.copyOf(working.createdIds);
                 QuestEditTransaction previous = new QuestEditTransaction(liveQuests, liveLines);
                 try {
@@ -65,6 +79,51 @@ public final class QuestEditTransaction {
             case SORT -> sort(edit.lineId(), edit.questIds());
             case COMPLETE -> throw new Rejected(Reason.UNSUPPORTED_ACTION);
         }
+    }
+
+    private void dispatchLine(QuestLineEditRequest edit) throws Rejected {
+        switch (edit.action()) {
+            case CREATE -> createLine(edit);
+            case RENAME -> {
+                QuestLine line = copyLine(edit.lineId());
+                if (!EditFieldLimits.validLineName(edit.name())) throw new Rejected(Reason.INVALID_LINE_NAME);
+                line.setProperty(NativeProps.NAME, edit.name());
+            }
+            case DELETE -> {
+                IQuestLine line = lines.get(edit.lineId());
+                if (line == null) throw new Rejected(Reason.UNKNOWN_LINE);
+                if (!line.isEmpty()) throw new Rejected(Reason.LINE_NOT_EMPTY);
+                var order = lines.getOrderedEntries();
+                order.removeIf(entry -> entry.getKey().equals(edit.lineId()));
+                lines.setOrderedEntries(order);
+            }
+            case MOVE -> {
+                if (lines.get(edit.lineId()) == null) throw new Rejected(Reason.UNKNOWN_LINE);
+                var order = lines.getOrderedEntries();
+                if (edit.index() < 0 || edit.index() >= order.size()) throw new Rejected(Reason.INVALID_LINE_ORDER);
+                var moving = order.stream().filter(entry -> entry.getKey().equals(edit.lineId())).findFirst().orElseThrow();
+                order.remove(moving);
+                order.add(edit.index(), moving);
+                lines.setOrderedEntries(order);
+            }
+        }
+    }
+
+    private void createLine(QuestLineEditRequest edit) throws Rejected {
+        if (!EditFieldLimits.validLineName(edit.name())) throw new Rejected(Reason.INVALID_LINE_NAME);
+        if (!EditFieldLimits.validLineIcon(edit.iconId())) throw new Rejected(Reason.INVALID_LINE_ICON);
+        var order = lines.getOrderedEntries();
+        if (order.size() >= LoginChapterSnapshot.MAX_CHAPTERS) throw new Rejected(Reason.TOO_MANY_LINES);
+        if (edit.index() < 0 || edit.index() > order.size()) throw new Rejected(Reason.INVALID_LINE_ORDER);
+        UUID id = lines.generateKey();
+        QuestLine line = new QuestLine();
+        line.setProperty(NativeProps.NAME, edit.name());
+        int separator = edit.iconId().indexOf(':');
+        ResourceKey icon = new ResourceKey(edit.iconId().substring(0, separator), edit.iconId().substring(separator + 1));
+        line.setProperty(QuestLine.ICON_ID, icon.toString());
+        order.add(edit.index(), Map.entry(id, line));
+        lines.setOrderedEntries(order);
+        createdIds.add(id);
     }
 
     private void changeDefinitions(List<QuestEditPayload.Entry> entries, boolean create, UUID lineId)
@@ -214,6 +273,11 @@ public final class QuestEditTransaction {
     private record Visit(UUID id, Iterator<UUID> parents) {}
 
     @FunctionalInterface
+    private interface Stage {
+        void prepare(QuestEditTransaction working) throws Rejected;
+    }
+
+    @FunctionalInterface
     public interface Save {
         void write() throws IOException;
     }
@@ -229,7 +293,17 @@ public final class QuestEditTransaction {
         INVALID_FIELD("A quest field is unsupported, has an invalid type, or exceeds its limit."),
         UNSUPPORTED_ACTION("This channel does not edit player completion."),
         STALE_REVISION("The quest database has changed. Refresh it and try again."),
-        DATABASE_UNAVAILABLE("The quest database is unavailable for editing.");
+        DATABASE_UNAVAILABLE("The quest database is unavailable for editing."),
+        LINE_NOT_EMPTY("Only an empty quest line can be deleted."),
+        INVALID_LINE_NAME("Enter a valid quest line name of at most 128 characters."),
+        INVALID_LINE_ICON("Enter an item identifier such as minecraft:book."),
+        INVALID_LINE_ORDER("The quest line position is out of range."),
+        TOO_MANY_LINES("The quest database has reached its quest line limit."),
+        MALFORMED_REQUEST("The quest line request is malformed."),
+        NOT_LOGGED_IN("Quest line editing requires your current logged-in connection."),
+        OPERATION_UNAVAILABLE("The quest line edit could not be reserved."),
+        SAVE_FAILED("The quest line edit could not be saved."),
+        CATALOG_UNAVAILABLE("The quest line list could not be loaded.");
 
         private final String message;
 

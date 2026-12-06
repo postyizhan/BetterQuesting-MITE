@@ -51,7 +51,8 @@ public record QuestEditReply(UUID connectionToken, String operationId, Result re
 
     /** Ordinals are part of the reply format. */
     public enum Status {
-        ALLOWED, DENIED, READY, SAVED, STALE, FAILED, REFRESH_FAILED, TREE_READY, TREE_SAVED, TREE_REJECTED
+        ALLOWED, DENIED, READY, SAVED, STALE, FAILED, REFRESH_FAILED, TREE_READY, TREE_SAVED, TREE_REJECTED,
+        LINE_READY, LINE_SAVED, LINE_REJECTED
     }
 
     /** The raw strings and the database revision are captured together on the server tick thread. */
@@ -63,17 +64,24 @@ public record QuestEditReply(UUID connectionToken, String operationId, Result re
         }
     }
 
-    public record Result(Status status, Snapshot snapshot, QuestTreeSnapshot tree, long revision, Reason reason) {
+    public record Result(Status status, Snapshot snapshot, QuestTreeSnapshot tree, long revision, Reason reason,
+                         QuestLineCatalog lines, UUID createdLine) {
         public Result {
             Objects.requireNonNull(status, "status");
             if ((status == Status.READY || status == Status.SAVED) != (snapshot != null)) {
                 throw new IllegalArgumentException("Quest edit reply has an unexpected snapshot");
             }
             if ((status == Status.TREE_READY) != (tree != null)
-                || (status == Status.TREE_SAVED) != (revision >= 0)
-                || (status == Status.TREE_REJECTED) != (reason != null)) {
-                throw new IllegalArgumentException("Quest tree reply has unexpected data");
+                || (status == Status.TREE_SAVED || status == Status.LINE_SAVED) != (revision >= 0)
+                || (status == Status.TREE_REJECTED || status == Status.LINE_REJECTED) != (reason != null)
+                || (status == Status.LINE_READY) != (lines != null)
+                || (status != Status.LINE_SAVED && createdLine != null)) {
+                throw new IllegalArgumentException("Quest edit reply has unexpected data");
             }
+        }
+
+        public Result(Status status, Snapshot snapshot, QuestTreeSnapshot tree, long revision, Reason reason) {
+            this(status, snapshot, tree, revision, reason, null, null);
         }
 
         public Result(Status status, Snapshot snapshot) {
@@ -94,6 +102,18 @@ public record QuestEditReply(UUID connectionToken, String operationId, Result re
 
         public static Result treeRejected(Reason reason) {
             return new Result(Status.TREE_REJECTED, null, null, -1, reason);
+        }
+
+        public static Result lineReady(QuestLineCatalog lines) {
+            return new Result(Status.LINE_READY, null, null, -1, null, lines, null);
+        }
+
+        public static Result lineSaved(long revision, UUID createdLine) {
+            return new Result(Status.LINE_SAVED, null, null, revision, null, null, createdLine);
+        }
+
+        public static Result lineRejected(Reason reason) {
+            return new Result(Status.LINE_REJECTED, null, null, -1, reason);
         }
     }
 
@@ -144,7 +164,17 @@ public record QuestEditReply(UUID connectionToken, String operationId, Result re
             switch (value.status()) {
                 case TREE_READY -> value.tree().write(out, MAX_REPLY_BYTES);
                 case TREE_SAVED -> out.writeLong(value.revision());
-                case TREE_REJECTED -> out.writeUTF(value.reason().name());
+                case TREE_REJECTED, LINE_REJECTED -> out.writeUTF(value.reason().name());
+                case LINE_READY -> value.lines().write(out);
+                case LINE_SAVED -> {
+                    out.writeLong(value.revision());
+                    UUID created = value.createdLine();
+                    out.writeBoolean(created != null);
+                    if (created != null) {
+                        out.writeLong(created.getMostSignificantBits());
+                        out.writeLong(created.getLeastSignificantBits());
+                    }
+                }
                 default -> { }
             }
         } catch (IOException oversizedText) {
@@ -168,6 +198,10 @@ public record QuestEditReply(UUID connectionToken, String operationId, Result re
                 case TREE_READY -> Result.treeReady(QuestTreeSnapshot.read(input));
                 case TREE_SAVED -> Result.treeSaved(input.readLong());
                 case TREE_REJECTED -> Result.treeRejected(Reason.valueOf(input.readUTF()));
+                case LINE_READY -> Result.lineReady(QuestLineCatalog.read(input));
+                case LINE_SAVED -> Result.lineSaved(input.readLong(),
+                    input.readBoolean() ? new UUID(input.readLong(), input.readLong()) : null);
+                case LINE_REJECTED -> Result.lineRejected(Reason.valueOf(input.readUTF()));
                 default -> new Result(status);
             };
             return input.read() == -1 ? Optional.of(new QuestEditReply(token, operation, result))

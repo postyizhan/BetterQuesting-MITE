@@ -5,6 +5,8 @@ import com.github.postyizhan.betterquesting.core.storage.json.JsonSchemaFields;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.NbtUuid.UuidValueType;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineEditRequest;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction;
@@ -166,10 +168,18 @@ public final class QuestDatabasePersistence {
     /** Shares the writer and lock used by world saves. A failed save leaves the edit revision reusable. */
     public synchronized EditResult edit(long expectedRevision, QuestEditPayload edit, String build)
         throws IOException, Rejected {
+        return edit(expectedRevision, build, save -> QuestEditTransaction.apply(quests, questLines, edit, save));
+    }
+
+    public synchronized EditResult edit(QuestLineEditRequest edit, String build) throws IOException, Rejected {
+        return edit(edit.revision(), build, save -> QuestEditTransaction.apply(quests, questLines, edit, save));
+    }
+
+    private EditResult edit(long expectedRevision, String build, DefinitionEdit edit) throws IOException, Rejected {
         if (writesDisabled || editRevision == Long.MAX_VALUE) throw new Rejected(Reason.DATABASE_UNAVAILABLE);
         if (expectedRevision != editRevision) throw new Rejected(Reason.STALE_REVISION);
         long nextRevision = editRevision + 1;
-        List<UUID> createdIds = QuestEditTransaction.apply(quests, questLines, edit, () -> {
+        List<UUID> createdIds = edit.apply(() -> {
             save(build, nextRevision);
             editRevision = nextRevision;
         });
@@ -180,7 +190,16 @@ public final class QuestDatabasePersistence {
         return editRevision;
     }
 
+    public synchronized QuestLineCatalog lineCatalog() {
+        return QuestLineCatalog.capture(editRevision, questLines);
+    }
+
     public record EditResult(long revision, List<UUID> createdIds) {}
+
+    @FunctionalInterface
+    private interface DefinitionEdit {
+        List<UUID> apply(QuestEditTransaction.Save save) throws IOException, Rejected;
+    }
 
     private void save(String build, long revision) throws IOException {
         NBTTagCompound root = new NBTTagCompound();

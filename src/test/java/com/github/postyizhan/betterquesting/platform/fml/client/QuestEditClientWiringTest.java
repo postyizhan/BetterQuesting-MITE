@@ -14,6 +14,8 @@ import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Result;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Snapshot;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Status;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditRequest;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineEditRequest;
 import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
 import java.io.ByteArrayInputStream;
@@ -24,6 +26,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import moddedmite.rustedironcore.network.Packet;
 import moddedmite.rustedironcore.network.PacketByteBuf;
 import moddedmite.rustedironcore.network.PacketReader;
@@ -40,8 +43,9 @@ class QuestEditClientWiringTest {
     private UUID loginToken;
     private long now;
     private boolean treeSupported;
+    private boolean linesSupported;
     private final QuestEditClientWiring wiring = new QuestEditClientWiring(() -> loginToken, () -> now,
-        packets::add, refreshed::add, () -> treeSupported);
+        packets::add, refreshed::add, () -> treeSupported, () -> linesSupported);
 
     @Test
     void permissionWaitsForLoginAndOnlyAppliesToTheMatchingTokenAndOperation() {
@@ -168,6 +172,38 @@ class QuestEditClientWiringTest {
             assertEquals(Result.treeSaved(revision + 1), results.get((int) revision));
         }
         assertEquals(80, refreshed.size());
+    }
+
+    @Test
+    void negotiatedChapterCatalogRefreshReplacesTheViewOnlyForTheMatchingConnection() {
+        allowEditing();
+        wiring.inspectLines(results::add);
+        assertEquals(List.of(new Result(Status.DENIED)), results);
+        assertEquals(1, packets.size());
+        results.clear();
+
+        linesSupported = true;
+        var rename = QuestLineEditRequest.rename(6, QUEST, "新章节");
+        wiring.saveLine(rename, results::add);
+        assertEquals(rename, QuestLineEditRequest.decode(lastRequest()).orElseThrow());
+        var saved = Result.lineSaved(7, null);
+        deliver(replyFrames(saved).get(0));
+
+        wiring.inspectLines(results::add);
+        assertEquals(QuestLineEditRequest.INSPECT_OPERATION_TYPE, lastRequest().operationType());
+        List<UUID> members = IntStream.range(0, 3_000).mapToObj(number -> new UUID(0, number)).toList();
+        var latest = new QuestLineCatalog(7, List.of(new QuestLineCatalog.Chapter(QUEST, "新章节", members)));
+        var ready = Result.lineReady(latest);
+        var frames = replyFrames(ready);
+        assertEquals(2, frames.size());
+        wiring.receive(new QuestEditReply(OTHER_TOKEN, lastRequest().operationId(), ready));
+        deliver(frames.get(1));
+        assertTrue(wiring.lastLineCatalog().isEmpty());
+        deliver(frames.get(0));
+        assertEquals(List.of(saved, ready), results);
+        assertEquals(latest, wiring.lastLineCatalog().orElseThrow());
+        loginToken = OTHER_TOKEN;
+        assertTrue(wiring.lastLineCatalog().isEmpty());
     }
 
     private void allowEditing() {

@@ -1,11 +1,15 @@
 package com.github.postyizhan.betterquesting.client.gui;
 
+import com.github.postyizhan.betterquesting.client.gui.QuestLineSource.Tab;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog;
 import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -13,16 +17,27 @@ import java.util.function.UnaryOperator;
 
 /** One interactive view of a quest graph and its selected quest. */
 public final class QuestLinePage {
+    private static final int LINE_CONTROL_HEIGHT = 14;
     private final CanvasRect graphBounds;
+    private final CanvasRect detailBounds;
+    private final CanvasRect dialogBounds;
     private final BQTheme theme;
     private final QuestDetailPanel detail;
-    private final QuestTreeEditor editor;
+    private final QuestLineSource source;
+    private final QuestEditAccess edits;
+    private final QuestLineTabs tabs;
+    private final QuestLineManagement management;
     private final QuestListPanelLayout layout;
+    private final CanvasDrawTarget target;
     private final UnaryOperator<String> translate;
+    private QuestTreeEditor editor;
+    private QuestLineDialog switchDialog;
+    private QuestLineSource.Line line;
     private Map<UUID, QuestLineLayout.ScreenRect> nodes;
     private QuestLineCanvasModel graph;
     private QuestTreeSnapshot confirmedTree;
     private UUID selected;
+    private boolean catalogRefresh;
 
     public QuestLinePage(QuestListPanelLayout layout, QuestLineSource source, QuestLineSource.Line line,
                          CanvasDrawTarget target, UnaryOperator<String> translate, QuestClaimSession claims,
@@ -34,12 +49,38 @@ public final class QuestLinePage {
                          CanvasDrawTarget target, UnaryOperator<String> translate, QuestClaimSession claims,
                          Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance, QuestEditAccess edits,
                          Predicate<String> itemIds, Optional<Predicate<String>> commandAllowlist) {
-        var panes = layout.questLinePanes();
+        this(layout, source, line, source.tabs(), target, translate, claims, itemAppearance, edits, itemIds, commandAllowlist);
+    }
+
+    public QuestLinePage(QuestListPanelLayout layout, QuestLineSource source, QuestLineSource.Line line,
+                         Optional<List<Tab>> chapterTabs, CanvasDrawTarget target, UnaryOperator<String> translate,
+                         QuestClaimSession claims, Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance,
+                         QuestEditAccess edits, Predicate<String> itemIds, Optional<Predicate<String>> commandAllowlist) {
+        this.source = source;
+        this.edits = edits;
         this.layout = layout;
+        this.target = target;
         this.translate = translate;
-        graphBounds = panes.graph();
         theme = layout.theme();
-        setLine(line);
+        CanvasRect content = layout.contentBounds();
+        int height = Math.min(LINE_CONTROL_HEIGHT, content.height() / 4);
+        int tabHeight = chapterTabs.isPresent() ? height : 0;
+        int toolbarHeight = tabHeight > 0 && edits != null ? height : 0;
+        int header = tabHeight + toolbarHeight;
+        var panes = layout.questLinePanes(header);
+        graphBounds = panes.graph();
+        detailBounds = panes.detail();
+        dialogBounds = new CanvasRect(content.x(), content.y() + header, content.width(), content.height() - header);
+        tabs = chapterTabs.map(available -> {
+            var row = new QuestLineTabs(new CanvasRect(content.x(), content.y(), content.width(), tabHeight),
+                theme, target, translate);
+            row.replace(available, line.id());
+            return row;
+        }).orElse(null);
+        management = toolbarHeight == 0 ? null : new QuestLineManagement(
+            new CanvasRect(content.x(), content.y() + tabHeight, content.width(), toolbarHeight),
+            dialogBounds, theme, target, translate, edits, this::catalogPublished);
+
         QuestLineSource details = new QuestLineSource() {
             @Override
             public Optional<Line> load() {
@@ -56,38 +97,59 @@ public final class QuestLinePage {
                     .orElseGet(() -> new QuestDetail(node.title(), "", parents, List.of(), List.of())));
             }
         };
-        detail = new QuestDetailPanel(panes.detail(), theme, details, target, translate, claims, itemAppearance,
+        detail = new QuestDetailPanel(detailBounds, theme, details, target, translate, claims, itemAppearance,
             edits, itemIds, commandAllowlist);
-        editor = edits == null ? null : new QuestTreeEditor(graphBounds, panes.detail(), layout.titleBounds(), theme, target, translate,
-            edits, line, tree -> {
-                edits.rememberTree(tree);
-                showConfirmed(line, tree);
-            });
-        if (edits != null) edits.lastTree(line.id()).ifPresent(tree -> showConfirmed(line, tree));
+        displayLine(line);
     }
 
     public void update() {
         if (editor != null) editor.update();
         detail.update();
+        if (catalogRefresh && management != null && !editing() && !management.busy()) {
+            catalogRefresh = false;
+            management.refreshAfterTree();
+        }
+    }
+
+    public CanvasModel title() {
+        CanvasRect bounds = layout.titleBounds();
+        if (bounds.width() <= theme.padding() || bounds.height() == 0) return CanvasModel.empty();
+        int y = bounds.y() + Math.max(0, (bounds.height() - QuestListCanvasModel.LINE_HEIGHT) / 2);
+        return CanvasModel.builder().addText(bounds.x() + theme.padding(), y,
+            QuestListCanvasModel.line(translate.apply(line.name())), theme.titleText()).build();
     }
 
     public void draw(CanvasRenderAdapter renderer, int mouseX, int mouseY) {
         if (treeEditing()) {
             editor.draw(renderer, mouseX, mouseY);
-            return;
+        } else {
+            renderer.drawQuestLine(graph);
+            if (nodes.isEmpty() && graphBounds.width() > theme.padding() && graphBounds.height() > theme.padding()) {
+                var message = CanvasModel.builder().addText(graphBounds.x() + theme.padding(),
+                    graphBounds.y() + theme.padding(), QuestListCanvasModel.line(translate.apply("betterquesting.gui.quest_line.empty")),
+                    theme.titleText()).build();
+                renderer.draw(message, graphBounds);
+            }
+            if (selected != null) {
+                renderer.draw(QuestLineCanvasModel.selectionOutline(nodes.get(selected), graphBounds, theme));
+            }
+            detail.draw(renderer, mouseX, mouseY);
+            if (editor != null && !detail.modal() && !managing()) editor.drawOpen(renderer, mouseX, mouseY);
         }
-        renderer.drawQuestLine(graph);
-        if (nodes.isEmpty()) {
-            renderer.draw(layout.contentMessage(translate.apply("betterquesting.gui.quest_line.empty")), graphBounds);
-        }
-        if (selected != null) {
-            renderer.draw(QuestLineCanvasModel.selectionOutline(nodes.get(selected), graphBounds, theme));
-        }
-        detail.draw(renderer, mouseX, mouseY);
-        if (editor != null && !detail.modal()) editor.drawOpen(renderer, mouseX, mouseY);
+        if (tabs != null) tabs.draw(renderer, mouseX, mouseY, managing() && management.canMove());
+        if (management != null) management.draw(renderer, mouseX, mouseY, line.id(), !treeEditing() && !detail.modal());
+        if (switchDialog != null) switchDialog.draw(renderer, mouseX, mouseY);
     }
 
     public boolean press(int x, int y) {
+        if (switchDialog != null) {
+            switchDialog.press(x, y);
+            return true;
+        }
+        if (tabs != null && tabs.press(x, y)) return true;
+        if (management != null && (management.press(x, y, line.id(), !treeEditing() && !detail.modal()) || managing())) {
+            return true;
+        }
         if (treeEditing()) {
             editor.press(x, y);
             return true;
@@ -113,11 +175,15 @@ public final class QuestLinePage {
     }
 
     public boolean editing() {
-        return treeEditing() || detail.modal();
+        return switchDialog != null || managing() || treeEditing() || detail.modal();
     }
 
     public void keyTyped(QuestEditInput input, Optional<QuestEditInput.Clipboard> clipboard) {
-        if (treeEditing()) {
+        if (switchDialog != null) {
+            switchDialog.keyTyped(input, clipboard);
+        } else if (managing()) {
+            management.keyTyped(input, clipboard);
+        } else if (treeEditing()) {
             if (input.key() == QuestEditInput.Key.ESCAPE) editor.cancel();
         } else {
             detail.keyTyped(input, clipboard);
@@ -125,6 +191,19 @@ public final class QuestLinePage {
     }
 
     public boolean release(int x, int y) {
+        if (switchDialog != null) {
+            switchDialog.release(x, y);
+            return true;
+        }
+        if (tabs != null && tabs.captured()) {
+            var action = tabs.release(x, y, managing() && management.canMove());
+            if (action != null) {
+                if (action.index() >= 0) management.move(action.id(), action.index());
+                else requestSwitch(action.id());
+            }
+            return true;
+        }
+        if (management != null && (management.release(x, y, line.id()) || managing())) return true;
         if (treeEditing()) {
             editor.release(x, y);
             return true;
@@ -134,21 +213,94 @@ public final class QuestLinePage {
     }
 
     public void move(int x, int y) {
+        if (switchDialog != null) return;
+        if (tabs != null) tabs.move(x, y);
+        if (managing() || (tabs != null && tabs.captured())) return;
         if (editor != null) editor.move(x, y);
         detail.move(x, y);
     }
 
     public void resetPointer() {
+        if (switchDialog != null) switchDialog.resetPointer();
+        if (tabs != null) tabs.resetPointer();
+        if (management != null) management.resetPointer();
         if (editor != null) editor.resetPointer();
         detail.resetPointer();
     }
 
     public boolean scroll(int x, int y, int delta) {
+        if (switchDialog != null || (tabs != null && tabs.scroll(x, y, delta)) || managing()) return true;
         return treeEditing() ? editor.scroll(x, y, delta) : detail.scroll(x, y, delta);
     }
 
     private boolean treeEditing() {
         return editor != null && editor.active();
+    }
+
+    private boolean managing() {
+        return management != null && (management.open() || management.busy());
+    }
+
+    private void requestSwitch(UUID id) {
+        if (id.equals(line.id()) || (editor != null && editor.saving()) || detail.saving()
+            || (management != null && management.busy())) return;
+        if ((editor != null && editor.hasDraft()) || detail.hasDraft() || (management != null && management.hasDraft())) {
+            switchDialog = new QuestLineDialog(dialogBounds, theme, target, translate,
+                QuestLineManagement.LANG + "discard_confirm", List.of(), QuestLineManagement.LANG + "discard",
+                () -> true, () -> {
+                    switchDialog = null;
+                    switchTo(id);
+                }, () -> switchDialog = null);
+        } else {
+            switchTo(id);
+        }
+    }
+
+    private void switchTo(UUID id) {
+        source.load(id).ifPresent(next -> {
+            if (management != null) management.discardForm();
+            displayLine(next);
+            tabs.select(id);
+        });
+    }
+
+    private void catalogPublished(QuestLineCatalog catalog, UUID preferred) {
+        UUID id = preferred != null ? preferred : line.id();
+        QuestLineSource.Line next = source.load(id).or(source::load)
+            .orElseGet(() -> new QuestLineSource.Line(QuestLineSource.ALL_QUESTS_TITLE, Map.of(), Set.of()));
+        boolean sameLine = Objects.equals(line.id(), next.id());
+        UUID keep = sameLine && !management.open() ? selected : null;
+        displayLine(next);
+        if (keep != null && nodes.containsKey(keep)) {
+            selected = keep;
+            detail.select(keep);
+        }
+        tabs.replace(catalog.chapters().stream().map(chapter -> new Tab(chapter.id(), chapter.name(), chapter.members().size()))
+            .toList(), next.id());
+    }
+
+    private void displayLine(QuestLineSource.Line next) {
+        if (editor != null) editor.discard();
+        line = next;
+        confirmedTree = null;
+        selected = null;
+        setLine(next);
+        detail.select(null);
+        if (edits == null) return;
+        editor = new QuestTreeEditor(graphBounds, detailBounds, layout.titleBounds(), theme, target, translate,
+            edits, next, this::treePublished);
+        edits.lastTree(next.id()).filter(tree -> edits.lastLineCatalog()
+            .map(catalog -> tree.revision() >= catalog.revision()).orElse(true))
+            .ifPresent(tree -> showConfirmed(next, tree));
+    }
+
+    private void treePublished(QuestTreeSnapshot tree) {
+        edits.rememberTree(tree);
+        if (tabs != null && confirmedTree != null && confirmedTree.revision() < tree.revision()) {
+            tabs.changeCount(line.id(), tree.order().size() - confirmedTree.order().size());
+            catalogRefresh = true;
+        }
+        showConfirmed(line, tree);
     }
 
     private void setLine(QuestLineSource.Line line) {

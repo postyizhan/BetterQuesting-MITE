@@ -1,5 +1,7 @@
 package com.github.postyizhan.betterquesting.questing.edit;
 
+import java.util.regex.Pattern;
+
 /**
  * Server-side field validation for editor payloads, implementing the plan's
  * "all edit requests pass permission, object-version and field-limit validation" requirement at the
@@ -29,8 +31,20 @@ package com.github.postyizhan.betterquesting.questing.edit;
 public final class EditFieldLimits {
     public static final Limits QUEST_TITLE = new Limits(128, false);
     public static final Limits QUEST_DESCRIPTION = new Limits(4096, true);
+    public static final Limits LINE_ICON = new Limits(256, false);
+    private static final Pattern ITEM_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
 
     private EditFieldLimits() {
+    }
+
+    public static boolean validLineName(String name) {
+        return check(name, QUEST_TITLE) == Violation.OK && name.codePoints().noneMatch(codePoint ->
+            Character.isISOControl(codePoint)
+                || (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE));
+    }
+
+    public static boolean validLineIcon(String id) {
+        return id != null && id.length() <= LINE_ICON.maxChars() && ITEM_ID.matcher(id).matches();
     }
 
     /** Why a field was rejected. */

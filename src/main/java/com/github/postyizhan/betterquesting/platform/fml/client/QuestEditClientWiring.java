@@ -10,6 +10,8 @@ import com.github.postyizhan.betterquesting.network.quest.QuestEditReply;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Result;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Status;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditRequest;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineEditRequest;
 import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginSyncProtocol;
 import fi.dy.masa.malilib.event.TickHandler;
@@ -39,11 +41,14 @@ public final class QuestEditClientWiring implements QuestEditAccess {
     private final Consumer<Packet> sender;
     private final Consumer<UUID> refresh;
     private final BooleanSupplier treeSupported;
+    private final BooleanSupplier linesSupported;
     private boolean accessRequested;
     private UUID allowedToken;
     private Pending pending;
     private QuestTreeSnapshot lastTree;
     private UUID lastTreeToken;
+    private QuestLineCatalog lastLines;
+    private UUID lastLinesToken;
     private boolean closed;
 
     QuestEditClientWiring(Supplier<UUID> loginToken, LongSupplier clock, Consumer<Packet> sender, Consumer<UUID> refresh) {
@@ -52,11 +57,17 @@ public final class QuestEditClientWiring implements QuestEditAccess {
 
     QuestEditClientWiring(Supplier<UUID> loginToken, LongSupplier clock, Consumer<Packet> sender, Consumer<UUID> refresh,
                           BooleanSupplier treeSupported) {
+        this(loginToken, clock, sender, refresh, treeSupported, () -> false);
+    }
+
+    QuestEditClientWiring(Supplier<UUID> loginToken, LongSupplier clock, Consumer<Packet> sender, Consumer<UUID> refresh,
+                          BooleanSupplier treeSupported, BooleanSupplier linesSupported) {
         this.loginToken = loginToken;
         this.clock = clock;
         this.sender = sender;
         this.refresh = refresh;
         this.treeSupported = treeSupported;
+        this.linesSupported = linesSupported;
     }
 
     static void registerReader() {
@@ -80,7 +91,8 @@ public final class QuestEditClientWiring implements QuestEditAccess {
                 return client != null && client.getNetHandler() == handler
                     ? LoginSyncClientWiring.currentConnectionToken(handler, LoginSyncProtocol.QUEST_EDIT_GUI) : null;
             }, System::nanoTime, Network::sendToServer, id -> QuestSyncClientWiring.refreshDefinition(handler, id),
-                () -> LoginSyncClientWiring.currentConnectionToken(handler, LoginSyncProtocol.QUEST_TREE_EDIT) != null);
+                () -> LoginSyncClientWiring.currentConnectionToken(handler, LoginSyncProtocol.QUEST_TREE_EDIT) != null,
+                () -> LoginSyncClientWiring.currentConnectionToken(handler, LoginSyncProtocol.QUEST_LINE_EDIT) != null);
         }
     }
 
@@ -167,7 +179,11 @@ public final class QuestEditClientWiring implements QuestEditAccess {
 
     @Override
     public Optional<QuestTreeSnapshot> lastTree(UUID lineId) {
-        return !closed && lastTree != null && lastTreeToken.equals(loginToken.get()) && Objects.equals(lineId, lastTree.lineId())
+        return latestTree().filter(tree -> Objects.equals(lineId, tree.lineId()));
+    }
+
+    Optional<QuestTreeSnapshot> latestTree() {
+        return !closed && lastTree != null && lastTreeToken.equals(loginToken.get())
             ? Optional.of(lastTree) : Optional.empty();
     }
 
@@ -179,6 +195,42 @@ public final class QuestEditClientWiring implements QuestEditAccess {
             lastTree = tree;
             lastTreeToken = token;
         }
+    }
+
+    @Override
+    public boolean linesAllowed() {
+        return allowed() && linesSupported.getAsBoolean();
+    }
+
+    @Override
+    public void inspectLines(Consumer<Result> reply) {
+        if (!linesAllowed()) {
+            reply.accept(new Result(Status.DENIED));
+            return;
+        }
+        send(QuestLineEditRequest::inspectPacket, result -> {
+            if (result.status() == Status.LINE_READY
+                && lastLineCatalog().map(previous -> previous.revision() <= result.lines().revision()).orElse(true)) {
+                lastLinesToken = loginToken.get();
+                lastLines = result.lines();
+            }
+            reply.accept(result);
+        });
+    }
+
+    @Override
+    public void saveLine(QuestLineEditRequest edit, Consumer<Result> reply) {
+        if (!linesAllowed()) {
+            reply.accept(new Result(Status.DENIED));
+            return;
+        }
+        send((token, id) -> edit.packet(token, id).orElse(null), reply);
+    }
+
+    @Override
+    public Optional<QuestLineCatalog> lastLineCatalog() {
+        return !closed && lastLines != null && lastLinesToken.equals(loginToken.get())
+            ? Optional.of(lastLines) : Optional.empty();
     }
 
     void tick() {
@@ -213,6 +265,8 @@ public final class QuestEditClientWiring implements QuestEditAccess {
         closed = true;
         lastTree = null;
         lastTreeToken = null;
+        lastLines = null;
+        lastLinesToken = null;
         if (pending != null) finish(new Result(Status.FAILED));
     }
 

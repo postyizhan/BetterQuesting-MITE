@@ -3,6 +3,8 @@ package com.github.postyizhan.betterquesting.client.gui;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Result;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Status;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineEditRequest;
 import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,4 +35,20 @@ public interface QuestEditAccess {
     }
 
     default void rememberTree(QuestTreeSnapshot tree) { }
+
+    default boolean linesAllowed() {
+        return false;
+    }
+
+    default void inspectLines(Consumer<Result> reply) {
+        reply.accept(new Result(Status.DENIED));
+    }
+
+    default void saveLine(QuestLineEditRequest edit, Consumer<Result> reply) {
+        reply.accept(new Result(Status.DENIED));
+    }
+
+    default Optional<QuestLineCatalog> lastLineCatalog() {
+        return Optional.empty();
+    }
 }

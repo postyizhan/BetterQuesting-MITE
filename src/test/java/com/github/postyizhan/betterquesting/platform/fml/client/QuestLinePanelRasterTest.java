@@ -74,7 +74,7 @@ class QuestLinePanelRasterTest {
         SoftwareCanvasDrawTarget raster = renderSource(source, translations("en_US"));
 
         assertLineTitle(raster, "Remote route");
-        assertThreeColumns(raster);
+        assertThreeColumns(raster, 13);
     }
 
     @Test
@@ -87,7 +87,7 @@ class QuestLinePanelRasterTest {
         SoftwareCanvasDrawTarget raster = renderSource(source, translations("en_US"));
 
         assertLineTitle(raster, "Host route");
-        assertThreeColumns(raster);
+        assertThreeColumns(raster, 13);
     }
 
     @Test
@@ -131,7 +131,7 @@ class QuestLinePanelRasterTest {
         SoftwareCanvasDrawTarget raster = renderSource(source, translations("zh_CN"));
 
         assertLineTitle(raster, "全部任务");
-        assertThreeColumns(raster);
+        assertThreeColumns(raster, 0);
     }
 
     @Test
@@ -155,7 +155,7 @@ class QuestLinePanelRasterTest {
         list.mouseClicked(70, 46, 0);
         list.mouseMovedOrUp(70, 46, 0);
         draw(opened.get());
-        assertThreeColumns(raster);
+        assertThreeColumns(raster, 13);
     }
 
     @Test
@@ -298,14 +298,16 @@ class QuestLinePanelRasterTest {
         return screen;
     }
 
-    private static void assertThreeColumns(SoftwareCanvasDrawTarget raster) {
-        assertRegion(raster, new CanvasRect(25, 63, 24, 12), NODE);
-        assertRegion(raster, new CanvasRect(65, 63, 24, 12), COMPLETED);
-        assertRegion(raster, new CanvasRect(105, 63, 24, 12), NODE);
-        assertEquals(2L * 24 * 12, countPixels(raster, NODE), "two incomplete nodes");
-        assertEquals(24L * 12, countPixels(raster, COMPLETED), "one complete node");
-        assertPixel(raster, 57, 69, CONNECTION);
-        assertPixel(raster, 97, 69, CONNECTION);
+    private static void assertThreeColumns(SoftwareCanvasDrawTarget raster, int tabHeight) {
+        assertRegion(raster, new CanvasRect(25, 63 + tabHeight, 24, 12), NODE);
+        assertRegion(raster, new CanvasRect(65, 63 + tabHeight, 24, 12), COMPLETED);
+        assertRegion(raster, new CanvasRect(105, 63 + tabHeight, 24, 12), NODE);
+        CanvasRect belowTabs = new CanvasRect(CONTENT.x(), CONTENT.y() + tabHeight, CONTENT.width(),
+            CONTENT.height() - tabHeight);
+        assertEquals(2L * 24 * 12, countPixels(raster, NODE, belowTabs), "two incomplete nodes");
+        assertEquals(24L * 12, countPixels(raster, COMPLETED, belowTabs), "one complete node");
+        assertPixel(raster, 57, 69 + tabHeight, CONNECTION);
+        assertPixel(raster, 97, 69 + tabHeight, CONNECTION);
     }
 
     private static void assertLineTitle(SoftwareCanvasDrawTarget raster, String name) {
@@ -325,9 +327,13 @@ class QuestLinePanelRasterTest {
     }
 
     private static long countPixels(SoftwareCanvasDrawTarget raster, int color) {
+        return countPixels(raster, color, CONTENT);
+    }
+
+    private static long countPixels(SoftwareCanvasDrawTarget raster, int color, CanvasRect area) {
         long count = 0;
-        for (int y = CONTENT.y(); y < CONTENT.y() + CONTENT.height(); y++) {
-            for (int x = CONTENT.x(); x < CONTENT.x() + CONTENT.width(); x++) {
+        for (int y = area.y(); y < area.y() + area.height(); y++) {
+            for (int x = area.x(); x < area.x() + area.width(); x++) {
                 if (raster.pixel(x, y) == color) {
                     count++;
                 }

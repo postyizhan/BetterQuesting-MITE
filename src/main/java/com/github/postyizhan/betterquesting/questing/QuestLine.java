@@ -4,11 +4,13 @@ import com.github.postyizhan.betterquesting.api.enums.EnumQuestVisibility;
 import com.github.postyizhan.betterquesting.api.properties.IPropertyContainer;
 import com.github.postyizhan.betterquesting.api.properties.IPropertyType;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
+import com.github.postyizhan.betterquesting.api.properties.basic.PropertyTypeString;
 import com.github.postyizhan.betterquesting.api.questing.IQuestLine;
 import com.github.postyizhan.betterquesting.api.questing.IQuestLineEntry;
 import com.github.postyizhan.betterquesting.api.storage.UuidDatabase;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.NbtUuid.UuidValueType;
+import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.api.util.UuidConverter;
 import com.github.postyizhan.betterquesting.storage.PropertyContainer;
 import java.util.ArrayList;
@@ -28,6 +30,9 @@ import net.minecraft.NBTTagList;
  * never read and would pull the unported API service locator into this data layer.
  */
 public class QuestLine extends UuidDatabase<IQuestLineEntry> implements IQuestLine {
+    /** Logical item identifier stored alongside any legacy item-stack icon. */
+    public static final IPropertyType<String> ICON_ID = new PropertyTypeString(
+        new ResourceKey("betterquesting", "line_icon_id"), "");
     private static final String ORDERED_QUESTS = "miteOrderedQuests";
     private final IPropertyContainer info = new PropertyContainer();
     private final Map<UUID, Integer> questOrder = new HashMap<>();

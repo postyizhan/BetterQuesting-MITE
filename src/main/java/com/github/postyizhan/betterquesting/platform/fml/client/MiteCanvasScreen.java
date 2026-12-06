@@ -241,19 +241,21 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         Function<ItemTypeSpec, ItemSlotRenderer.Appearance> itemAppearance, QuestEditAccess edits, Predicate<String> itemIds
     ) {
         Optional<QuestLineSource.Line> data;
+        Optional<List<QuestLineSource.Tab>> tabs;
         try {
             data = source.load();
+            tabs = source.tabs().filter(chapters -> edits != null || !chapters.isEmpty());
         } catch (RuntimeException failure) {
             QuestListPanelLayout panel = QuestListPanelLayout.of(panelBounds, theme, translate.apply(QUEST_LINE_TITLE));
             return forLoadError(panel, QuestListPanelLayout.QUEST_LINES_TAB, target, translate, action, failure);
         }
         QuestListPanelLayout panel = QuestListPanelLayout.of(panelBounds, theme,
             translate.apply(data.map(QuestLineSource.Line::name).orElse(QUEST_LINE_TITLE)));
-        if (edits == null && data.filter(line -> !line.requirements().isEmpty()).isEmpty()) {
+        if (edits == null && tabs.isEmpty() && data.filter(line -> !line.requirements().isEmpty()).isEmpty()) {
             return forNotice(panel, QuestListPanelLayout.QUEST_LINES_TAB, QUEST_LINE_EMPTY, target, translate, action);
         }
         var line = data.orElseGet(() -> new QuestLineSource.Line(QUEST_LINE_TITLE, java.util.Map.of(), java.util.Set.of()));
-        QuestLinePage page = new QuestLinePage(panel, source, line, target, translate, claims, itemAppearance, edits,
+        QuestLinePage page = new QuestLinePage(panel, source, line, tabs, target, translate, claims, itemAppearance, edits,
             itemIds, edits == null ? Optional.empty() : MiteRewardCommands.editorAllowlist());
         Panel controls = new Panel(panel, panel.createControls(QuestListPanelLayout.QUEST_LINES_TAB), translate, action);
         return new MiteCanvasScreen(controls, new CanvasRenderAdapter(target), CanvasAdapterListener.NO_OP, null, page);
@@ -431,7 +433,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
         renderer.draw(chrome);
         if (panel != null) {
-            renderer.draw(panel.layout().title(), panel.layout().titleBounds());
+            renderer.draw(questLine == null ? panel.layout().title() : questLine.title(), panel.layout().titleBounds());
         }
         super.drawScreen(mouseX, mouseY, partialTicks);
         if (questLine != null) {

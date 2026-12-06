@@ -186,6 +186,14 @@ final class QuestDetailPanel {
         return inspection != null || draft != null;
     }
 
+    boolean saving() {
+        return saving;
+    }
+
+    boolean hasDraft() {
+        return draft != null && draft.changed();
+    }
+
     void keyTyped(QuestEditInput input, Optional<Clipboard> clipboard) {
         if (input.key() == QuestEditInput.Key.ESCAPE) {
             cancelEdit(true);

@@ -13,6 +13,8 @@ import com.github.postyizhan.betterquesting.network.fragment.FragmentAssemblyLim
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragmentCodec;
 import com.github.postyizhan.betterquesting.network.handshake.HandshakeCapabilities;
 import com.github.postyizhan.betterquesting.network.handshake.HandshakeHello;
+import com.github.postyizhan.betterquesting.network.handshake.HandshakeLimits;
+import com.github.postyizhan.betterquesting.network.handshake.HandshakeSession;
 import com.github.postyizhan.betterquesting.network.sync.LoginBulkPayload;
 import com.github.postyizhan.betterquesting.network.sync.LoginBulkPayloadCodec;
 import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
@@ -46,14 +48,27 @@ class LoginSyncServerWiringTest {
         UUID.fromString("00000000-0000-0000-0000-000000000042");
 
     @Test
-    void protocolVersionOneAdvertisesBothEditorsAsOptional() {
+    void protocolVersionOneAdvertisesTheChapterEditorAndSupportsLegacyPeers() {
         assertEquals(1, LoginSyncProtocol.CAPABILITIES.protocolVersion());
         assertEquals(5, LoginSyncProtocol.CAPABILITIES.dataFormatVersion());
-        long editorFeatures = LoginSyncProtocol.QUEST_EDIT_GUI | LoginSyncProtocol.QUEST_TREE_EDIT;
+        long legacyFeatures = LoginSyncProtocol.QUEST_EDIT_GUI | LoginSyncProtocol.QUEST_TREE_EDIT;
+        assertEquals(4L, LoginSyncProtocol.QUEST_LINE_EDIT);
+        long editorFeatures = legacyFeatures | LoginSyncProtocol.QUEST_LINE_EDIT;
         assertEquals(editorFeatures, LoginSyncProtocol.CAPABILITIES.supportedFeatureBits());
         assertEquals(0L, LoginSyncProtocol.CAPABILITIES.requiredFeatureBits());
         assertEquals(editorFeatures, LoginSyncProtocol.LIMITS.knownFeatureBits());
         assertEquals(0L, LoginSyncProtocol.LIMITS.reservedFeatureBits());
+
+        var current = new HandshakeSession(LoginSyncProtocol.CAPABILITIES, LoginSyncProtocol.LIMITS);
+        var legacy = new HandshakeSession(new HandshakeCapabilities(1, 5, legacyFeatures, 0L),
+            new HandshakeLimits(63, legacyFeatures, 0L));
+        var currentHello = current.start(TOKEN);
+        var legacyHello = legacy.start(TOKEN);
+        assertEquals(HandshakeSession.ReceiveOutcome.READY, current.receive(legacyHello).outcome());
+        assertEquals(HandshakeSession.ReceiveOutcome.READY, legacy.receive(currentHello).outcome());
+        assertEquals(legacyFeatures, current.negotiation().orElseThrow().featureBits());
+        assertEquals(legacyFeatures, legacy.negotiation().orElseThrow().featureBits());
+
         assertEquals(32766, LoginSyncProtocol.MAX_BULK_FRAME_BYTES);
         assertEquals(32710, LoginSyncProtocol.MAX_FRAGMENT_BYTES);
         assertEquals(8_388_608, LoginSyncProtocol.MAX_TRANSFER_BYTES);

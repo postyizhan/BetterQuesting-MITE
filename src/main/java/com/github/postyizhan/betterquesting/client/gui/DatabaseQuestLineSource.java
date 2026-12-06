@@ -42,13 +42,8 @@ public final class DatabaseQuestLineSource implements QuestLineSource {
                 for (var entry : chapters.copyForDefinitionEdit().getOrderedEntries()) {
                     IQuestLine chapter = entry.getValue();
                     if (chapter != null) {
-                        Line line = capture(chapter.getProperty(NativeProps.NAME), entry.getKey(), chapter.keySet());
+                        Line line = captureChapter(entry.getKey(), chapter);
                         if (!line.requirements().isEmpty()) {
-                            if (chapter instanceof QuestLine concrete && line.order().stream().anyMatch(concrete::hasExplicitOrder)) {
-                                return Optional.of(new Line(line.name(), line.requirements(), line.completed(), line.id(),
-                                    concrete.orderedEntries().map(Map.Entry::getKey)
-                                        .filter(line.requirements()::containsKey).toList()));
-                            }
                             return Optional.of(line);
                         }
                         if (empty == null) empty = line;
@@ -59,6 +54,35 @@ public final class DatabaseQuestLineSource implements QuestLineSource {
                 return all.requirements().isEmpty() ? Optional.empty() : Optional.of(all);
             }
         }
+    }
+
+    @Override
+    public Optional<Line> load(UUID id) {
+        synchronized (quests) {
+            synchronized (chapters) {
+                if (id == null) return Optional.of(capture(ALL_QUESTS_TITLE, null, quests.keySet()));
+                return Optional.ofNullable(chapters.get(id)).map(chapter -> captureChapter(id, chapter));
+            }
+        }
+    }
+
+    @Override
+    public Optional<List<Tab>> tabs() {
+        synchronized (chapters) {
+            return Optional.of(chapters.copyForDefinitionEdit().getOrderedEntries().stream()
+                .filter(entry -> entry.getValue() != null)
+                .map(entry -> new Tab(entry.getKey(), entry.getValue().getProperty(NativeProps.NAME), entry.getValue().size()))
+                .toList());
+        }
+    }
+
+    private Line captureChapter(UUID id, IQuestLine chapter) {
+        Line line = capture(chapter.getProperty(NativeProps.NAME), id, chapter.keySet());
+        if (chapter instanceof QuestLine concrete && line.order().stream().anyMatch(concrete::hasExplicitOrder)) {
+            return new Line(line.name(), line.requirements(), line.completed(), line.id(),
+                concrete.orderedEntries().map(Map.Entry::getKey).filter(line.requirements()::containsKey).toList());
+        }
+        return line;
     }
 
     private Line capture(String name, UUID lineId, Set<UUID> members) {

@@ -6,10 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuest.RequirementType;
+import com.github.postyizhan.betterquesting.client.gui.SnapshotQuestLineSource;
 import com.github.postyizhan.betterquesting.core.storage.DirectoryWorldStorage;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.network.PacketLimits;
@@ -19,6 +21,7 @@ import com.github.postyizhan.betterquesting.network.operation.MutationRequest;
 import com.github.postyizhan.betterquesting.network.operation.MutationResult;
 import com.github.postyizhan.betterquesting.network.operation.OperationDeduplicator;
 import com.github.postyizhan.betterquesting.network.operation.RejectionThrottle;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditReply;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload.Action;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload.Entry;
@@ -26,6 +29,10 @@ import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Result;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Snapshot;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Status;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditRequest;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineEditRequest;
+import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
+import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshotCodec;
+import com.github.postyizhan.betterquesting.network.sync.LoginQuestSnapshot;
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentity;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
@@ -53,8 +60,10 @@ import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import moddedmite.rustedironcore.network.Packet;
 import moddedmite.rustedironcore.network.PacketByteBuf;
 import moddedmite.rustedironcore.network.PacketReader;
@@ -459,6 +468,178 @@ class QuestEditServerWiringTest {
         assertNull(restarted.quests().get(A));
     }
 
+    @Test
+    void onlyAnEmptyLineCanBeDeletedEvenWhenANonemptyLineHasDanglingMembership() throws IOException {
+        World world = world();
+        UUID empty = new UUID(5, 6);
+        world.lines().createNew(LINE).createNew(A);
+        world.lines().createNew(empty);
+        world.database().onWorldSave();
+        Path document = directory.resolve(QuestDatabasePersistence.PATH);
+        byte[] before = Files.readAllBytes(document);
+        register(world.database(), true, TOKEN);
+
+        deliver(QuestLineEditRequest.delete(0, LINE).packet(TOKEN, "reject-delete").orElseThrow());
+        assertEquals(Result.lineRejected(Reason.LINE_NOT_EMPTY), results.get(0));
+        assertArrayEquals(before, Files.readAllBytes(document));
+        assertEquals(0, world.database().editRevision());
+
+        deliver(QuestLineEditRequest.delete(0, empty).packet(TOKEN, "accept-delete").orElseThrow());
+        assertEquals(Result.lineSaved(1, null), results.get(1));
+        var reloaded = world();
+        assertEquals(Set.of(LINE), reloaded.lines().keySet());
+        assertEquals(Set.of(A), reloaded.lines().get(LINE).keySet());
+    }
+
+    @Test
+    void lineRenameRefreshAndReconnectUseTheSameNameAndMembership() throws IOException {
+        World world = world();
+        var quest = world.quests().createNew(A);
+        quest.setProperty(NativeProps.NAME, "Node A");
+        var line = world.lines().createNew(LINE);
+        line.setProperty(NativeProps.NAME, "Original chapter");
+        line.setProperty(NativeProps.DESC, "Keep this lore");
+        line.createNew(A);
+        LoginChapterSnapshot login = LoginChapterSnapshot.capture(world.lines());
+        register(world.database(), true, TOKEN);
+
+        deliver(QuestLineEditRequest.rename(0, LINE, "矿石 🚀").packet(TOKEN, "rename").orElseThrow());
+        deliver(QuestLineEditRequest.inspectPacket(TOKEN, "refresh-lines"));
+        assertEquals(Result.lineSaved(1, null), results.get(0));
+        Result refreshed = roundTripReply("refresh-lines", results.get(1));
+        assertEquals(Status.LINE_READY, refreshed.status());
+        assertEquals(1, refreshed.lines().revision());
+        var connected = new SnapshotQuestLineSource(() -> Optional.of(LoginQuestSnapshot.capture(world.quests())),
+            () -> Optional.of(login), () -> Set.of(A), id -> Optional.empty(),
+            () -> Optional.of(refreshed.lines()), Optional::empty);
+
+        World reloaded = world();
+        var pull = LoginChapterSnapshotCodec.decode(LoginChapterSnapshotCodec.encode(
+            LoginChapterSnapshot.capture(reloaded.lines())));
+        var reconnected = new SnapshotQuestLineSource(() -> Optional.of(LoginQuestSnapshot.capture(reloaded.quests())),
+            () -> pull, () -> Set.of(A));
+        assertEquals("矿石 🚀", connected.load(LINE).orElseThrow().name());
+        assertEquals(Set.of(A), connected.load(LINE).orElseThrow().requirements().keySet());
+        assertEquals(connected.load(LINE), reconnected.load(LINE));
+        assertEquals(connected.tabs(), reconnected.tabs());
+        assertEquals("Keep this lore", reloaded.lines().get(LINE).getProperty(NativeProps.DESC));
+    }
+
+    @Test
+    void creationAndMovePersistThePositionalOrderAndReplayTheSameCreation() throws IOException {
+        World world = world();
+        UUID third = new UUID(5, 6);
+        world.lines().createNew(LINE);
+        world.lines().setOrderIndex(LINE, 0);
+        world.lines().createNew(third);
+        world.lines().setOrderIndex(third, 1);
+        world.quests().createNew(B);
+        world.lines().get(third).createNew(B);
+        register(world.database(), true, TOKEN);
+        var createLine = QuestLineEditRequest.create(0, "New chapter", "x:book", 1)
+            .packet(TOKEN, "create-line").orElseThrow();
+
+        deliver(createLine);
+        deliver(createLine);
+        Result created = roundTripReply("create-line", results.get(0));
+        assertEquals(Status.LINE_SAVED, created.status());
+        assertNotNull(created.createdLine());
+        assertEquals(created, results.get(1));
+        assertEquals(1, dedup.cachedOperationCount());
+        assertEquals(List.of(LINE, created.createdLine(), third), orderedLines(world));
+        assertEquals("x:book", world.lines().get(created.createdLine()).getProperty(QuestLine.ICON_ID));
+        assertTrue(world.lines().get(created.createdLine()).isEmpty());
+
+        deliver(QuestLineEditRequest.move(1, third, 0).packet(TOKEN, "move-third").orElseThrow());
+        deliver(packet(TOKEN, "quest-at-stale-revision", 1, create(A)));
+        deliver(QuestLineEditRequest.move(2, LINE, 3).packet(TOKEN, "out-of-range").orElseThrow());
+        assertEquals(Result.lineSaved(2, null), results.get(2));
+        assertTrue(replies.get(0).contains("current revision is 2"));
+        assertEquals(Result.lineRejected(Reason.INVALID_LINE_ORDER), results.get(3));
+
+        var reloaded = world();
+        var expected = List.of(third, LINE, created.createdLine());
+        assertEquals(expected, orderedLines(reloaded));
+        assertEquals(expected, LoginChapterSnapshot.capture(reloaded.lines()).chapters().stream()
+            .map(LoginChapterSnapshot.Chapter::chapterId).toList());
+        assertEquals(Set.of(B), reloaded.lines().get(third).keySet());
+        assertEquals("New chapter", reloaded.lines().get(created.createdLine()).getProperty(NativeProps.NAME));
+        assertEquals("x:book", reloaded.lines().get(created.createdLine()).getProperty(QuestLine.ICON_ID));
+        assertEquals(2, reloaded.database().editRevision());
+    }
+
+    @Test
+    void lineRequestValidatesPermissionTokenShapeNameIconAndTarget() throws IOException {
+        World world = world();
+        var frame = QuestLineEditRequest.create(0, "Valid name", "minecraft:book", 0).packet(TOKEN, "new").orElseThrow();
+        register(world.database(), false, TOKEN);
+        deliver(frame);
+        deliver(QuestLineEditRequest.inspectPacket(TOKEN, "inspect-denied"));
+        register(world.database(), true, B);
+        deliver(frame);
+        register(world.database(), true, TOKEN);
+        deliver(MutationCodec.encodeRequest(new MutationRequest(TOKEN, "bad-line-edit",
+            QuestLineEditRequest.EDIT_OPERATION_TYPE, new byte[] {1})));
+        deliver(QuestLineEditRequest.create(0, "bad\uD800", "minecraft:book", 0).packet(TOKEN, "bad-name").orElseThrow());
+        deliver(QuestLineEditRequest.create(0, "name", "not namespaced", 0).packet(TOKEN, "bad-icon").orElseThrow());
+        deliver(QuestLineEditRequest.rename(0, LINE, "Valid name").packet(TOKEN, "missing").orElseThrow());
+        assertEquals(List.of(new Result(Status.DENIED), new Result(Status.DENIED),
+            Result.lineRejected(Reason.NOT_LOGGED_IN), Result.lineRejected(Reason.MALFORMED_REQUEST),
+            Result.lineRejected(Reason.INVALID_LINE_NAME), Result.lineRejected(Reason.INVALID_LINE_ICON),
+            Result.lineRejected(Reason.UNKNOWN_LINE)), results);
+        assertEquals(0, dedup.cachedOperationCount());
+        assertEquals(0, world.database().editRevision());
+        assertFalse(world.storage().exists(QuestDatabasePersistence.PATH));
+    }
+
+    @Test
+    void failedChapterWriteRestoresTheNameOrderAndRevision() throws IOException {
+        World world = world();
+        var first = world.lines().createNew(LINE);
+        first.setProperty(NativeProps.NAME, "Original");
+        world.lines().setOrderIndex(LINE, 0);
+        UUID second = new UUID(5, 6);
+        world.lines().createNew(second);
+        world.lines().setOrderIndex(second, 1);
+        Path document = directory.resolve(QuestDatabasePersistence.PATH);
+        Files.createDirectory(document);
+        register(world.database(), true, TOKEN);
+
+        deliver(QuestLineEditRequest.rename(0, LINE, "Changed").packet(TOKEN, "rename-failing").orElseThrow());
+        deliver(QuestLineEditRequest.move(0, second, 0).packet(TOKEN, "move-failing").orElseThrow());
+        assertEquals(List.of(Result.lineRejected(Reason.SAVE_FAILED), Result.lineRejected(Reason.SAVE_FAILED)), results);
+        assertSame(first, world.lines().get(LINE));
+        assertEquals("Original", world.lines().get(LINE).getProperty(NativeProps.NAME));
+        assertEquals(List.of(LINE, second), orderedLines(world));
+        assertEquals(0, world.database().editRevision());
+    }
+
+    private static List<UUID> orderedLines(World world) {
+        return world.lines().getOrderedEntries().stream().map(Map.Entry::getKey).toList();
+    }
+
+    private static Result roundTripReply(String operationId, Result result) {
+        var assembler = QuestEditReply.newAssembler();
+        var received = new AtomicReference<QuestEditReply>();
+        PacketSupplier previousClient = PacketReader.clientReaders.get(CHANNEL);
+        try {
+            QuestEditReply.registerClient((ignored, fragment) -> assembler.accept(fragment, 1L).payload()
+                .flatMap(QuestEditReply::decode).ifPresent(received::set));
+            for (Packet packet : new QuestEditReply(TOKEN, operationId, result).packets()) {
+                PacketReader.clientReaders.get(CHANNEL).readPacket(PacketByteBuf.in(
+                    new DataInputStream(new ByteArrayInputStream(serialize(packet))))).apply(null);
+            }
+            assertNotNull(received.get());
+            assertEquals(TOKEN, received.get().connectionToken());
+            assertEquals(operationId, received.get().operationId());
+            return received.get().result();
+        } finally {
+            assembler.close();
+            if (previousClient == null) PacketReader.clientReaders.remove(CHANNEL);
+            else PacketReader.clientReaders.put(CHANNEL, previousClient);
+        }
+    }
+
     private World world() throws IOException {
         var storage = new DirectoryWorldStorage(directory);
         var quests = new QuestDatabase();
@@ -481,9 +662,13 @@ class QuestEditServerWiringTest {
     }
 
     private static void deliver(Packet packet) {
+        deliver(serialize(packet));
+    }
+
+    private static byte[] serialize(Packet packet) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         packet.write(PacketByteBuf.out(new DataOutputStream(bytes)));
-        deliver(bytes.toByteArray());
+        return bytes.toByteArray();
     }
 
     private static void deliver(byte[] bytes) {
