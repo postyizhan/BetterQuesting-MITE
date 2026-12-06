@@ -48,7 +48,7 @@ public record QuestEditRequest(long revision, QuestEditPayload edit) {
 
     private Optional<Packet> packet(UUID connectionToken, String operationId, String type) {
         if (revision < 0) throw new IllegalArgumentException("Negative quest edit revision");
-        if (!TREE_EDIT_OPERATION_TYPE.equals(type) && hasTemplate(edit)) return Optional.empty();
+        if (!TREE_EDIT_OPERATION_TYPE.equals(type) && treeOnly(edit)) return Optional.empty();
         return encode(edit, revision).map(bytes -> MutationTransportPackets.c2s(CHANNEL,
             new MutationRequest(connectionToken, operationId, type, bytes)));
     }
@@ -67,13 +67,14 @@ public record QuestEditRequest(long revision, QuestEditPayload edit) {
         }
         return BoundedNbtWireCodec.decode(request.payload(), LIMITS).flatMap(root -> {
             if (NbtCompat.getTagId(root, REVISION) != 4 || root.getLong(REVISION) < 0) return Optional.empty();
-            return QuestEditCodec.decode(root).filter(edit -> tree || !hasTemplate(edit))
+            return QuestEditCodec.decode(root).filter(edit -> tree || !treeOnly(edit))
                 .map(edit -> new QuestEditRequest(root.getLong(REVISION), edit));
         });
     }
 
-    private static boolean hasTemplate(QuestEditPayload payload) {
-        return payload.entries().stream().anyMatch(entry -> entry.templateId() != null);
+    private static boolean treeOnly(QuestEditPayload payload) {
+        return payload.action() == QuestEditPayload.Action.MOVE
+            || payload.entries().stream().anyMatch(entry -> entry.templateId() != null);
     }
 
     /** A missing quest ID queries the current connection's edit permission. */

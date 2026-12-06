@@ -59,7 +59,8 @@ class LoginSyncServerWiringTest {
         long editorFeatures = legacyFeatures | LoginSyncProtocol.QUEST_LINE_EDIT;
         long editorWithIcons = editorFeatures | LoginSyncProtocol.CHAPTER_ICONS;
         assertEquals(16L, LoginSyncProtocol.QUEST_LINE_DETAILS);
-        long currentFeatures = editorWithIcons | LoginSyncProtocol.QUEST_LINE_DETAILS;
+        assertEquals(32L, LoginSyncProtocol.QUEST_TREE_MOVE);
+        long currentFeatures = editorWithIcons | LoginSyncProtocol.QUEST_LINE_DETAILS | LoginSyncProtocol.QUEST_TREE_MOVE;
         assertEquals(currentFeatures, LoginSyncProtocol.CAPABILITIES.supportedFeatureBits());
         assertEquals(0L, LoginSyncProtocol.CAPABILITIES.requiredFeatureBits());
         assertEquals(currentFeatures, LoginSyncProtocol.LIMITS.knownFeatureBits());

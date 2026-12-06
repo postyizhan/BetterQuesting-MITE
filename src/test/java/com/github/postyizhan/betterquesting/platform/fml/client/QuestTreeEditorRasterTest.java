@@ -14,6 +14,7 @@ import com.github.postyizhan.betterquesting.client.gui.BQTheme;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.CanvasTextCommand;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineSource;
+import com.github.postyizhan.betterquesting.client.gui.SnapshotQuestLineSource;
 import com.github.postyizhan.betterquesting.network.operation.MutationCodec;
 import com.github.postyizhan.betterquesting.network.operation.MutationRequest;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload.Action;
@@ -21,6 +22,9 @@ import com.github.postyizhan.betterquesting.network.quest.QuestEditReply;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Result;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Status;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditRequest;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog.Chapter;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineEditRequest;
 import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot;
 import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot.Node;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
@@ -53,6 +57,9 @@ class QuestTreeEditorRasterTest {
     private static final UUID B = new UUID(0, 2);
     private static final UUID C = new UUID(0, 3);
     private static final UUID D = new UUID(0, 4);
+    private static final UUID E = new UUID(0, 5);
+    private static final UUID DESTINATION = new UUID(31, 3);
+    private static final UUID THIRD_LINE = new UUID(31, 4);
 
     @Test
     void deniedPermissionKeepsTheTreeButtonHiddenAndInert() throws Exception {
@@ -304,6 +311,291 @@ class QuestTreeEditorRasterTest {
         assertEquals(8, f.edits.lastTree(LINE).orElseThrow().revision());
     }
 
+    @Test
+    void marqueeAndControlClickDrawEverySelectedOutlineAndUpdateTheCount() throws Exception {
+        Fixture f = new Fixture(List.of(A, B, C), Map.of(A, node("A"), B, node("B"), C, node("C")));
+        f.open();
+        f.screen.mouseClicked(22, 60, 0);
+        f.move(46, 96);
+        f.draw(46, 96);
+        assertEquals(OUTLINE, f.raster.pixel(22, 60));
+        assertEquals(OUTLINE, f.raster.pixel(46, 96));
+        f.screen.mouseMovedOrUp(46, 96, 0);
+        f.draw();
+        assertEquals(OUTLINE, f.raster.pixel(25, 63));
+        assertEquals(OUTLINE, f.raster.pixel(25, 83));
+        assertEquals(NODE, f.raster.pixel(25, 103));
+        assertTrue(f.text().contains("Selected 2"));
+
+        f.controlClick(32, 88);
+        f.draw();
+        assertEquals(NODE, f.raster.pixel(25, 83));
+        assertTrue(f.text().contains("Selected 1"));
+        f.controlClick(32, 108);
+        f.draw();
+        assertEquals(OUTLINE, f.raster.pixel(25, 63));
+        assertEquals(OUTLINE, f.raster.pixel(25, 103));
+        assertTrue(f.text().contains("Selected 2"));
+        assertEquals(2, f.sent.size());
+    }
+
+    @Test
+    void batchDeleteConfirmsBothDependencyCountsAndSendsOneDeletion() throws Exception {
+        Fixture f = deletionBatch();
+        f.click(320, 182);
+        f.draw();
+        assertTrue(f.text().contains("Delete 2 selected quests?"));
+        assertTrue(f.text().contains("On the canvas, 1 quests lose 2 direct links."));
+        assertTrue(f.text().contains("Outside the canvas, 1 quests lose 2 direct links."));
+        assertEquals(3, f.nodeCount());
+        assertEquals(2, f.sent.size());
+        f.click(310, 200);
+        f.draw();
+        assertEquals(3, f.nodeCount());
+        assertFalse(f.text().contains("Delete 2 selected quests?"));
+
+        f.click(320, 182);
+        f.save();
+        f.draw();
+        assertEquals(1, f.nodeCount());
+        assertEquals(3, f.sent.size());
+        assertEquals(7, f.edit().revision());
+        assertEquals(Action.DELETE, f.edit().edit().action());
+        assertEquals(List.of(A, B), f.edit().edit().questIds());
+        f.respond(Result.treeSaved(8));
+        var confirmed = f.edits.lastTree(LINE).orElseThrow();
+        assertEquals(List.of(C), confirmed.order());
+        assertEquals(Set.of(C, D, E), confirmed.quests().keySet());
+        assertEquals(Map.of(), confirmed.quests().get(D).parents());
+        assertEquals(Map.of(C, NORMAL), confirmed.quests().get(E).parents());
+    }
+
+    @Test
+    void rejectedBatchDeleteRestoresEveryNodeDependencyAndSelection() throws Exception {
+        Fixture f = deletionBatch();
+        f.draw();
+        int[] before = f.graphPixels();
+        f.click(320, 182);
+        f.save();
+        f.draw();
+        assertEquals(1, f.nodeCount());
+
+        f.respond(Result.treeRejected(Reason.INVALID_FIELD));
+        f.draw();
+        assertEquals(3, f.nodeCount());
+        assertArrayEquals(before, f.graphPixels());
+        assertTrue(f.text().contains("Selected 2"));
+        assertTrue(f.text().contains("The server rejected an invalid quest field."));
+        assertEquals(f.snapshot, f.edits.lastTree(LINE).orElseThrow());
+        assertEquals(3, f.sent.size());
+    }
+
+    @Test
+    void batchPrerequisiteRejectsCyclesThroughOffChapterQuestsBeforeConfirmation() throws Exception {
+        Fixture f = new Fixture(List.of(A, B, C), Map.of(A, node("A"), B, node("B"),
+            C, new Node("C", Map.of(D, HIDDEN)), D, new Node("Outside", Map.of(B, NORMAL))));
+        f.open();
+        f.drag(22, 60, 46, 96);
+        f.draw();
+        int[] before = f.graphPixels();
+        f.clickText("Add prereq");
+        f.click(32, 108);
+        f.draw();
+
+        assertTrue(f.text().contains("This link would create a cycle."));
+        assertFalse(f.text().contains("Add a prerequisite to 2 quests?"));
+        assertArrayEquals(before, f.graphPixels());
+        assertEquals(2, f.sent.size());
+    }
+
+    @Test
+    void batchSetsAndClearsTheSamePrerequisiteWithOneEditEach() throws Exception {
+        Fixture f = new Fixture(List.of(A, B, C), Map.of(A, node("Anchor"), B, node("B"), C, node("C")));
+        f.open();
+        f.click(32, 88);
+        f.controlClick(32, 108);
+        f.clickText("Add prereq");
+        f.click(32, 68);
+        f.draw();
+        assertTrue(f.text().contains("Add a prerequisite to 2 quests?"));
+        assertEquals(BACKGROUND, f.raster.pixel(55, 69));
+        assertEquals(2, f.sent.size());
+        f.save();
+        assertEquals(Action.EDIT, f.edit().edit().action());
+        assertEquals(List.of(B, C), f.edit().edit().entries().stream().map(entry -> entry.questId()).toList());
+        for (var entry : f.edit().edit().entries()) {
+            var parents = entry.config().getTagList("preRequisites");
+            assertEquals(1, parents.tagCount());
+            assertEquals(List.of(A), UuidValueType.QUEST.readIds(parents));
+        }
+        f.respond(Result.treeSaved(8));
+        assertEquals(Map.of(A, NORMAL), f.edits.lastTree(LINE).orElseThrow().quests().get(C).parents());
+        assertEquals(List.of(List.of(B, C)), f.refreshed);
+
+        f.clickText("Clear prereq");
+        f.clickText("Anchor");
+        f.draw();
+        assertTrue(f.text().contains("Clear a prerequisite from 2 quests?"));
+        assertEquals(3, f.sent.size());
+        f.save();
+        assertEquals(8, f.edit().revision());
+        assertEquals(4, f.sent.size());
+        assertEquals(2, f.edit().edit().entries().size());
+        for (var entry : f.edit().edit().entries()) assertEquals(0, entry.config().getTagList("preRequisites").tagCount());
+        f.respond(Result.treeSaved(9));
+        assertEquals(Map.of(), f.edits.lastTree(LINE).orElseThrow().quests().get(C).parents());
+        assertEquals(List.of(List.of(B, C), List.of(B, C)), f.refreshed);
+    }
+
+    @Test
+    void clearingAllowsAnOffCanvasPrerequisiteAndPreservesOtherLinkTypes() throws Exception {
+        Fixture f = new Fixture(List.of(A, B, C), Map.of(A, node("A"), B, new Node("B", Map.of(A, HIDDEN, D, NORMAL)),
+            C, new Node("C", Map.of(D, HIDDEN)), D, node("External parent")));
+        f.open();
+        f.click(72, 69);
+        f.controlClick(32, 88);
+        f.clickText("Clear prereq");
+        f.clickText("External parent");
+        f.save();
+        assertEquals(List.of(B, C), f.edit().edit().entries().stream().map(entry -> entry.questId()).toList());
+        f.respond(Result.treeSaved(8));
+        var confirmed = f.edits.lastTree(LINE).orElseThrow();
+        assertEquals(Map.of(A, HIDDEN), confirmed.quests().get(B).parents());
+        assertEquals(Map.of(), confirmed.quests().get(C).parents());
+    }
+
+    @Test
+    void droppingSelectedNodesOnAnotherTabConfirmsCutsAndPublishesBothMemberships() throws Exception {
+        QuestLineCatalog catalog = chapters();
+        Fixture f = movementBatch(catalog, true);
+        f.screen.mouseClicked(32, 95, 0);
+        var tab = f.label("Destination (1)");
+        f.move(tab.x(), tab.y());
+        f.draw(tab.x(), tab.y());
+        assertEquals(OUTLINE, f.raster.pixel(tab.x(), tab.y() - 2));
+        f.screen.mouseMovedOrUp(tab.x(), tab.y(), 0);
+        assertEquals(QuestLineEditRequest.INSPECT_OPERATION_TYPE, f.lastRequest().operationType());
+        f.respond(Result.lineReady(catalog));
+        f.draw();
+        assertTrue(f.text().contains("Move 2 quests to Destination"));
+        assertTrue(f.text().contains("2 links to other quests will be removed."));
+        assertTrue(f.text().contains("Links between moved quests stay."));
+        assertEquals(3, f.sent.size());
+        assertEquals(NODE, f.raster.pixel(112, 95));
+        f.click(tab.x(), tab.y());
+        f.draw();
+        assertTrue(f.text().contains("Move 2 quests to Destination"));
+
+        f.save();
+        f.draw();
+        assertEquals(BACKGROUND, f.raster.pixel(112, 95));
+        assertEquals(4, f.sent.size());
+        var move = f.edit().edit();
+        assertEquals(Action.MOVE, move.action());
+        assertEquals(LINE, move.sourceLineId());
+        assertEquals(DESTINATION, move.lineId());
+        assertEquals(List.of(A, B), move.questIds());
+        assertEquals(catalog, f.edits.lastLineCatalog().orElseThrow());
+        f.respond(Result.treeSaved(8));
+
+        assertEquals(List.of(C), f.source.load(LINE).orElseThrow().order());
+        assertEquals(List.of(D, A, B), f.source.load(DESTINATION).orElseThrow().order());
+        var confirmed = f.edits.lastTree(LINE).orElseThrow();
+        assertEquals(Map.of(A, HIDDEN, D, NORMAL), confirmed.quests().get(B).parents());
+        assertEquals(Map.of(), confirmed.quests().get(C).parents());
+        f.clickText("Destination (3)");
+        f.draw();
+        assertEquals(NODE, f.raster.pixel(32, 95));
+        assertEquals(NODE, f.raster.pixel(32, 115));
+        assertEquals(NODE, f.raster.pixel(72, 95));
+        assertTrue(f.text().contains("Origin (1)"));
+        assertEquals(4, f.sent.size());
+    }
+
+    @Test
+    void rejectedMoveRestoresTheSourceAndLeavesTheDestinationCatalogUnchanged() throws Exception {
+        QuestLineCatalog catalog = chapters();
+        Fixture f = movementBatch(catalog, true);
+        f.edits.rememberLineCatalog(catalog);
+        f.draw();
+        int[] before = f.graphPixels();
+        var tab = f.label("Destination (1)");
+        f.drag(32, 95, tab.x(), tab.y());
+        f.save();
+        f.draw();
+        assertEquals(BACKGROUND, f.raster.pixel(112, 95));
+        f.respond(Result.treeRejected(Reason.CROSS_LINE));
+
+        f.draw();
+        assertArrayEquals(before, f.graphPixels());
+        assertEquals(catalog, f.edits.lastLineCatalog().orElseThrow());
+        assertEquals(List.of(D), f.source.load(DESTINATION).orElseThrow().order());
+        assertTrue(f.text().contains("Selected 2"));
+        assertEquals(3, f.sent.size());
+    }
+
+    @Test
+    void missingMoveAcknowledgmentRollsBackThenReadsBothChaptersFromTheServer() throws Exception {
+        QuestLineCatalog catalog = chapters();
+        Fixture f = movementBatch(catalog, true);
+        f.edits.rememberLineCatalog(catalog);
+        f.draw();
+        int[] before = f.graphPixels();
+        var tab = f.label("Destination (1)");
+        f.drag(32, 95, tab.x(), tab.y());
+        f.save();
+        f.respond(new Result(Status.FAILED));
+        assertEquals(QuestEditRequest.TREE_INSPECT_OPERATION_TYPE, f.lastRequest().operationType());
+        f.draw();
+        assertArrayEquals(before, f.graphPixels());
+
+        f.respond(Result.treeReady(new QuestTreeSnapshot(8, LINE, List.of(C), 1, Map.of(A, node("A"),
+            B, new Node("B", Map.of(A, HIDDEN, D, NORMAL)), C, node("C"), D, node("D"), E, node("E")))));
+        assertEquals(QuestLineEditRequest.INSPECT_OPERATION_TYPE, f.lastRequest().operationType());
+        f.respond(Result.lineReady(new QuestLineCatalog(8, List.of(new Chapter(LINE, "Origin", List.of(C)),
+            new Chapter(DESTINATION, "Destination", List.of(D, A, B)), new Chapter(THIRD_LINE, "Third", List.of(E))))));
+        assertEquals(List.of(C), f.source.load(LINE).orElseThrow().order());
+        assertEquals(List.of(D, A, B), f.source.load(DESTINATION).orElseThrow().order());
+        f.clickText("Destination (3)");
+        f.draw();
+        assertEquals(NODE, f.raster.pixel(72, 95));
+        assertEquals(5, f.sent.size());
+    }
+
+    @Test
+    void legacyServerStillSupportsSelectionButDoesNotReceiveAMove() throws Exception {
+        Fixture f = movementBatch(chapters(), false);
+        var tab = f.label("Destination (1)");
+        f.drag(32, 95, tab.x(), tab.y());
+        f.draw();
+        assertTrue(f.text().contains("Selected 2"));
+        assertTrue(f.text().contains("Origin (3)"));
+        assertEquals(2, f.sent.size());
+    }
+
+    private static Fixture deletionBatch() throws Exception {
+        Fixture f = new Fixture(List.of(A, B, C), Map.of(A, node("A"), B, node("B"),
+            C, new Node("C", Map.of(A, NORMAL, B, HIDDEN)), D, new Node("D", Map.of(A, HIDDEN, B, NORMAL)),
+            E, new Node("Indirect", Map.of(C, NORMAL))));
+        f.open();
+        f.drag(22, 60, 46, 96);
+        return f;
+    }
+
+    private static QuestLineCatalog chapters() {
+        return new QuestLineCatalog(7, List.of(new Chapter(LINE, "Origin", List.of(A, B, C)),
+            new Chapter(DESTINATION, "Destination", List.of(D)), new Chapter(THIRD_LINE, "Third", List.of(E))));
+    }
+
+    private static Fixture movementBatch(QuestLineCatalog catalog, boolean moveSupported) throws Exception {
+        Fixture f = new Fixture(List.of(A, B, C), Map.of(A, node("A"),
+            B, new Node("B", Map.of(A, HIDDEN, D, NORMAL, E, NORMAL)), C, new Node("C", Map.of(B, HIDDEN)),
+            D, node("D"), E, node("E")), Set.of(), Status.ALLOWED, catalog, moveSupported);
+        f.open();
+        f.drag(22, 90, 91, 108);
+        return f;
+    }
+
     private static Node node(String title) {
         return new Node(title, Map.of());
     }
@@ -311,8 +603,8 @@ class QuestTreeEditorRasterTest {
     private static final class Fixture {
         final SoftwareCanvasDrawTarget raster = new SoftwareCanvasDrawTarget(WIDTH, HEIGHT);
         final List<Packet> sent = new ArrayList<>();
-        final QuestEditClientWiring edits = new QuestEditClientWiring(() -> TOKEN, () -> 0, sent::add, ignored -> {},
-            () -> true);
+        final List<List<UUID>> refreshed = new ArrayList<>();
+        final QuestEditClientWiring edits;
         final QuestTreeSnapshot snapshot;
         final QuestLineSource source;
         final Properties lang = new Properties();
@@ -323,10 +615,21 @@ class QuestTreeEditorRasterTest {
         }
 
         Fixture(List<UUID> order, Map<UUID, Node> quests, Set<UUID> completed, Status permission) throws Exception {
+            this(order, quests, completed, permission, null, false);
+        }
+
+        Fixture(List<UUID> order, Map<UUID, Node> quests, Set<UUID> completed, Status permission, QuestLineCatalog catalog,
+                boolean moveSupported) throws Exception {
             snapshot = new QuestTreeSnapshot(7, LINE, order, order.size(), quests);
+            edits = new QuestEditClientWiring(() -> TOKEN, () -> 0, sent::add, refreshed::add,
+                () -> true, () -> catalog != null, () -> false, () -> moveSupported);
             Map<UUID, List<UUID>> requirements = new LinkedHashMap<>();
             order.forEach(id -> requirements.put(id, List.copyOf(quests.get(id).parents().keySet())));
-            source = () -> Optional.of(new QuestLineSource.Line("A route", requirements, completed, LINE, order));
+            source = catalog == null
+                ? () -> Optional.of(new QuestLineSource.Line("A route", requirements, completed, LINE, order))
+                : new SnapshotQuestLineSource(Optional::empty, Optional::empty, () -> completed, id -> Optional.empty(),
+                    () -> edits.lastLineCatalog().or(() -> Optional.of(catalog)),
+                    () -> edits.latestTree().or(() -> Optional.of(snapshot)));
             try (var input = new InputStreamReader(getClass().getResourceAsStream("/assets/betterquesting/lang/en_US.lang"),
                 StandardCharsets.UTF_8)) {
                 lang.load(input);
@@ -360,6 +663,22 @@ class QuestTreeEditorRasterTest {
         void click(int x, int y) {
             screen.mouseClicked(x, y, 0);
             screen.mouseMovedOrUp(x, y, 0);
+        }
+
+        void controlClick(int x, int y) {
+            screen.pressQuestLine(x, y, true, false);
+            screen.mouseMovedOrUp(x, y, 0);
+        }
+
+        void clickText(String text) {
+            var command = label(text);
+            click(command.x(), command.y());
+        }
+
+        CanvasTextCommand label(String text) {
+            draw();
+            return raster.textCommands().stream().filter(command -> command.text().equals(text)).findFirst()
+                .orElseThrow(() -> new AssertionError("Missing label " + text + " in " + text()));
         }
 
         void move(int x, int y) {

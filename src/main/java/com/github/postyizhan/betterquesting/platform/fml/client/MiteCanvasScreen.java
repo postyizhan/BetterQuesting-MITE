@@ -429,10 +429,8 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
     @Override
     protected void keyTyped(char character, int keyCode) {
         if (questLine != null && questLine.editing()) {
-            boolean keyboard = Keyboard.isCreated();
-            boolean control = keyboard && (isCtrlKeyDown()
-                || Keyboard.isKeyDown(Keyboard.KEY_LCONTROL) || Keyboard.isKeyDown(Keyboard.KEY_RCONTROL));
-            editKeyTyped(character, keyCode, control, keyboard && isShiftKeyDown(), MiteQuestEditInput::clipboard);
+            editKeyTyped(character, keyCode, editorControlDown(), Keyboard.isCreated() && isShiftKeyDown(),
+                MiteQuestEditInput::clipboard);
             return;
         }
         if (keyCode == QuestListKeyInput.KEY_ESCAPE && slotPanel != null && slotPanel.cancel()) {
@@ -525,8 +523,8 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
 
     @Override
     protected void mouseClicked(int mouseX, int mouseY, int button) {
-        if (button == PRIMARY_BUTTON && questLine != null && questLine.editing()) {
-            questLine.press(mouseX, mouseY);
+        if (questLine != null && questLine.editing() && (button == PRIMARY_BUTTON || remappedTreeClick(button))) {
+            pressQuestLine(mouseX, mouseY, editorControlDown(), Keyboard.isCreated() && isShiftKeyDown());
             return;
         }
         if (button == PRIMARY_BUTTON && slotPanel != null && slotPanel.click(mouseX, mouseY)) {
@@ -544,7 +542,7 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
 
     @Override
     protected void mouseMovedOrUp(int mouseX, int mouseY, int button) {
-        if (button == PRIMARY_BUTTON && questLine != null && questLine.editing()) {
+        if (questLine != null && questLine.editing() && (button == PRIMARY_BUTTON || remappedTreeClick(button))) {
             questLine.release(mouseX, mouseY);
             return;
         }
@@ -560,6 +558,20 @@ public final class MiteCanvasScreen extends GuiScreenCanvasAdapter {
         }
         if (button == PRIMARY_BUTTON && bookmarks != null && bookmarks.release(mouseX, mouseY)) return;
         super.mouseMovedOrUp(mouseX, mouseY, button);
+    }
+
+    void pressQuestLine(int x, int y, boolean control, boolean shift) {
+        questLine.press(x, y, control, shift);
+    }
+
+    private static boolean editorControlDown() {
+        return Keyboard.isCreated() && (isCtrlKeyDown()
+            || Keyboard.isKeyDown(Keyboard.KEY_LCONTROL) || Keyboard.isKeyDown(Keyboard.KEY_RCONTROL));
+    }
+
+    private boolean remappedTreeClick(int button) {
+        // GuiScreen treats a physical Ctrl + primary click as secondary on macOS.
+        return button == 1 && questLine.treeEditing() && Mouse.isCreated() && Mouse.getEventButton() == PRIMARY_BUTTON;
     }
 
     private static void logControlAction(String id) {

@@ -1,16 +1,21 @@
 package com.github.postyizhan.betterquesting.client.gui;
 
+import com.github.postyizhan.betterquesting.client.gui.QuestLineSource.Tab;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Result;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Status;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditRequest;
+import com.github.postyizhan.betterquesting.network.quest.QuestLineCatalog;
 import com.github.postyizhan.betterquesting.network.quest.QuestTreeSnapshot;
+import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
@@ -29,15 +34,21 @@ final class QuestTreeEditor {
     private final QuestEditAccess access;
     private final QuestLineSource.Line line;
     private final Consumer<QuestTreeSnapshot> publish;
+    private final Consumer<QuestLineCatalog> publishCatalog;
     private final BqControls openControls;
     private BqControls actions = new BqControls(List.of());
-    private BqControls nodeControls = new BqControls(List.of());
     private QuestTreeDraft draft;
     private QuestLineLayout layout;
     private QuestLineCanvasModel canvas;
     private Map<UUID, QuestLineLayout.ScreenRect> nodes = Map.of();
-    private UUID selected;
+    private final Set<UUID> selected = new LinkedHashSet<>();
     private List<UUID> deleteImpact;
+    private Confirmation confirmation;
+    private PrerequisiteAction prerequisite;
+    private List<UUID> removableParents = List.of();
+    private int firstParent;
+    private Object moveInspection;
+    private BatchPreview batchPreview;
     private Pointer pointer;
     private boolean dragged;
     private int panX;
@@ -55,7 +66,7 @@ final class QuestTreeEditor {
 
     QuestTreeEditor(CanvasRect viewport, CanvasRect sidebar, CanvasRect titleBar, BQTheme theme, CanvasDrawTarget target,
                     UnaryOperator<String> translate, QuestEditAccess access, QuestLineSource.Line line,
-                    Consumer<QuestTreeSnapshot> publish) {
+                    Consumer<QuestTreeSnapshot> publish, Consumer<QuestLineCatalog> publishCatalog) {
         this.viewport = viewport;
         this.sidebar = sidebar;
         this.theme = theme;
@@ -64,6 +75,7 @@ final class QuestTreeEditor {
         this.access = access;
         this.line = line;
         this.publish = publish;
+        this.publishCatalog = publishCatalog;
         int width = Math.min(80, titleBar.width() / 2);
         CanvasRect open = new CanvasRect(titleBar.x() + titleBar.width() - width, titleBar.y(), width, titleBar.height());
         openControls = new BqControls(List.of(new BqButton("open", open, LANG + "open", true)));
@@ -79,6 +91,15 @@ final class QuestTreeEditor {
 
     boolean hasDraft() {
         return draft != null && draft.changed();
+    }
+
+    boolean modal() {
+        return deleteImpact != null || confirmation != null || prerequisite != null || moveInspection != null;
+    }
+
+    boolean movingSelection() {
+        return pointer != null && pointer.mode() == Gesture.NODE && dragged && selected.size() > 1
+            && line.id() != null && access.questMoveAllowed();
     }
 
     void update() {
@@ -122,8 +143,8 @@ final class QuestTreeEditor {
                 if (handle != null) target.fillRectangle(handle.x(), handle.y(), handle.width(), handle.height(),
                     theme.controlNormal());
             });
-            if (selected != null) {
-                renderer.draw(QuestLineCanvasModel.selectionOutline(nodes.get(selected), viewport, theme));
+            for (UUID id : selected) {
+                renderer.draw(QuestLineCanvasModel.selectionOutline(nodes.get(id), viewport, theme));
             }
             drawDrag(renderer, x, y);
         }
@@ -132,11 +153,18 @@ final class QuestTreeEditor {
     }
 
     private void drawDrag(CanvasRenderAdapter renderer, int x, int y) {
-        if (pointer == null || pointer.id() == null || !dragged || !viewport.contains(x, y)) return;
+        if (pointer == null || !dragged) return;
+        if (pointer.mode() == Gesture.MARQUEE) {
+            CanvasRect box = marquee(pointer, x, y);
+            if (box != null) renderer.draw(QuestLineCanvasModel.selectionOutline(
+                new QuestLineLayout.ScreenRect(box.x(), box.y(), box.width(), box.height()), viewport, theme));
+            return;
+        }
+        if (pointer.id() == null || !viewport.contains(x, y)) return;
         var from = nodes.get(pointer.id());
-        if (pointer.link()) {
+        if (pointer.mode() == Gesture.LINK) {
             renderer.draw(QuestLineCanvasModel.connectionPreview(from, x, y, viewport, theme));
-        } else {
+        } else if (pointer.mode() == Gesture.NODE && selected.size() == 1) {
             UUID hover = hitNode(x, y);
             if (draft.canSort() && hover != null && nodes.get(hover).x() == from.x()) {
                 renderer.draw(QuestLineCanvasModel.selectionOutline(nodes.get(hover), viewport, theme));
@@ -146,21 +174,28 @@ final class QuestTreeEditor {
 
     private void drawSidebar(CanvasRenderAdapter renderer) {
         if (sidebar.width() == 0 || sidebar.height() == 0) return;
-        int height = Math.max(0, sidebar.height() - Math.min(sidebar.height(),
-            deleteImpact == null ? 2 * BUTTON_HEIGHT : BUTTON_HEIGHT));
+        int height = Math.max(0, sidebar.height() - actionRows() * BUTTON_HEIGHT);
         CanvasRect body = new CanvasRect(sidebar.x(), sidebar.y(), sidebar.width(), height);
         List<String> lines = new ArrayList<>();
         if (deleteImpact != null) {
-            lines.add(String.format(Locale.ROOT, text("delete_count"), deleteImpact.size()));
+            lines.add(format("delete_count", deleteImpact.size()));
+        } else if (confirmation != null) {
+            lines.addAll(confirmation.messages());
+        } else if (prerequisite != null) {
+            lines.add(text(prerequisite == PrerequisiteAction.ADD ? "pick_parent" : "pick_parent_to_clear"));
         } else if (saving != null) {
             lines.add(text("saving"));
         } else if (notice != null) {
             lines.add(text(notice));
-        } else if (inspection != null) {
+        } else if (inspection != null || moveInspection != null) {
             lines.add(text("loading"));
         }
-        if (selected != null) lines.add(translate.apply(draft.title(selected)));
-        if (deleteImpact == null && draft != null && saving == null) lines.add(text("drag_help"));
+        if (draft != null) lines.add(format("selected_count", selected.size()));
+        if (!modal() && draft != null && saving == null) {
+            if (selected.size() == 1) lines.add(translate.apply(draft.title(singleSelection())));
+            if (selected.size() > 1 && line.id() != null && access.questMoveAllowed()) lines.add(text("drag_to_chapter"));
+            lines.add(text("drag_help"));
+        }
         var content = CanvasModel.builder();
         int top = body.y();
         for (String line : lines) {
@@ -171,6 +206,20 @@ final class QuestTreeEditor {
             }
         }
         renderer.draw(content.build(), body);
+    }
+
+    private int actionRows() {
+        if (prerequisite == PrerequisiteAction.CLEAR) return 1 + visibleParentRows();
+        if (modal()) return 1;
+        return selected.isEmpty() ? 2 : 3;
+    }
+
+    private int visibleParentRows() {
+        return Math.min(removableParents.size(), Math.max(0, sidebar.height() / BUTTON_HEIGHT - 4));
+    }
+
+    private UUID singleSelection() {
+        return selected.iterator().next();
     }
 
     boolean pressOpen(int x, int y) {
@@ -186,6 +235,10 @@ final class QuestTreeEditor {
     }
 
     private void inspect() {
+        inspect(false);
+    }
+
+    private void inspect(boolean refreshCatalog) {
         Object request = new Object();
         inspection = request;
         updateActions();
@@ -197,6 +250,7 @@ final class QuestTreeEditor {
                 draft = new QuestTreeDraft(result.tree());
                 publish.accept(result.tree());
                 rebuild();
+                if (refreshCatalog && access.questMoveAllowed()) inspectMoveCatalog(publishCatalog);
             } else if (notice == null) {
                 notice = failure(result, "open_failed");
             }
@@ -204,20 +258,30 @@ final class QuestTreeEditor {
         });
     }
 
-    void press(int x, int y) {
+    void press(int x, int y, boolean control, boolean shift) {
         updateAccess();
-        if (actions.press(x, y) || !editable() || deleteImpact != null || !viewport.contains(x, y)) return;
-        UUID id = nodeControls.press(x, y) ? hitNode(x, y) : null;
+        if (actions.press(x, y) || !editable() || !viewport.contains(x, y) || (modal() && prerequisite == null)) return;
+        UUID id = hitNode(x, y);
+        if (prerequisite == null && control && id != null) {
+            if (!selected.remove(id)) selected.add(id);
+            updateActions();
+            return;
+        }
         CanvasRect grip = id == null ? null : grip(nodes.get(id));
-        pointer = new Pointer(id, grip != null && grip.contains(x, y), x, y, panX, panY);
-        dragged = false;
-        if (id != null) {
-            selected = id;
+        Gesture mode;
+        if (id == null) mode = shift || prerequisite != null ? Gesture.PAN : Gesture.MARQUEE;
+        else if (prerequisite != null) mode = Gesture.PICK;
+        else if (grip != null && grip.contains(x, y) && (selected.size() <= 1 || !selected.contains(id))) mode = Gesture.LINK;
+        else mode = Gesture.NODE;
+        if (mode == Gesture.LINK || (mode == Gesture.NODE && !selected.contains(id))) {
+            selectOne(id);
             updateActions();
         }
+        pointer = new Pointer(id, mode, control, x, y, panX, panY);
+        dragged = false;
     }
 
-    void release(int x, int y) {
+    void release(int x, int y, Tab destination) {
         updateAccess();
         String action = actions.release(x, y).orElse("");
         if (!action.isEmpty()) {
@@ -225,31 +289,47 @@ final class QuestTreeEditor {
                 case "cancel" -> cancel();
                 case "save" -> save();
                 case "new" -> create(null);
-                case "copy" -> create(selected);
-                case "delete" -> {
-                    deleteImpact = draft.affectedByDelete(selected);
-                    updateActions();
-                }
+                case "copy" -> create(singleSelection());
+                case "delete" -> confirmDelete();
                 case "confirm" -> delete();
-                default -> throw new IllegalStateException("Unknown quest tree button " + action);
+                case "apply_batch" -> saveBatch();
+                case "add_parent" -> pickPrerequisite(PrerequisiteAction.ADD);
+                case "clear_parent" -> pickPrerequisite(PrerequisiteAction.CLEAR);
+                default -> choosePrerequisite(UUID.fromString(action));
             }
             return;
         }
         Pointer released = pointer;
         if (released == null) return;
         move(x, y);
+        boolean moving = movingSelection();
         pointer = null;
+        if (!editable()) return;
         UUID targetId = hitNode(x, y);
-        nodeControls.release(x, y);
-        if (!editable() || !dragged || released.id() == null || targetId == null) return;
-        if (released.link()) {
+        if (released.mode() == Gesture.MARQUEE) {
+            selectMarquee(released, dragged ? marquee(released, x, y) : null);
+        } else if (released.mode() == Gesture.PICK && !dragged && released.id().equals(targetId)) {
+            choosePrerequisite(targetId);
+        } else if (released.mode() == Gesture.NODE && !dragged && released.id().equals(targetId)) {
+            selectOne(targetId);
+            updateActions();
+        } else if (moving && destination != null && !destination.id().equals(line.id())) {
+            beginMove(destination.id());
+        } else if (dragged && targetId != null && (released.mode() == Gesture.LINK || released.mode() == Gesture.NODE)) {
+            dropOnNode(released, targetId);
+        }
+    }
+
+    private void dropOnNode(Pointer released, UUID targetId) {
+        if (released.mode() == Gesture.LINK) {
             notice = switch (draft.link(released.id(), targetId)) {
                 case ADDED -> null;
                 case ALREADY_PRESENT -> "duplicate";
                 case SELF -> "self_link";
                 case CYCLE -> "cycle";
             };
-        } else if (!released.id().equals(targetId) && nodes.get(released.id()).x() == nodes.get(targetId).x()) {
+        } else if (selected.size() == 1 && !released.id().equals(targetId)
+            && nodes.get(released.id()).x() == nodes.get(targetId).x()) {
             if (draft.canSort()) {
                 draft.reorder(released.id(), targetId);
                 notice = null;
@@ -263,23 +343,48 @@ final class QuestTreeEditor {
         updateActions();
     }
 
+    private void selectOne(UUID id) {
+        selected.clear();
+        selected.add(id);
+    }
+
+    private CanvasRect marquee(Pointer start, int x, int y) {
+        return CanvasRect.clip(viewport, Math.min(start.x(), x), Math.min(start.y(), y),
+            Math.max(start.x(), x) + 1.0, Math.max(start.y(), y) + 1.0);
+    }
+
+    private void selectMarquee(Pointer released, CanvasRect box) {
+        if (!released.additive()) selected.clear();
+        if (box != null) nodes.forEach((id, node) -> {
+            if (CanvasRect.clip(box, node.x(), node.y(), node.right(), node.bottom()) != null) selected.add(id);
+        });
+        updateActions();
+    }
+
     void move(int x, int y) {
         if (!active) {
             openControls.move(x, y);
             return;
         }
         actions.move(x, y);
-        nodeControls.move(x, y);
         if (pointer != null) {
             dragged |= x != pointer.x() || y != pointer.y();
-            if (dragged && pointer.id() == null) {
+            if (dragged && pointer.mode() == Gesture.PAN) {
                 pan(pointer.panX() + x - pointer.x(), pointer.panY() + y - pointer.y());
             }
         }
     }
 
     boolean scroll(int x, int y, int delta) {
-        if (!active || !viewport.contains(x, y)) return false;
+        if (!active) return false;
+        if (prerequisite == PrerequisiteAction.CLEAR && sidebar.contains(x, y)) {
+            firstParent = Math.max(0, Math.min(removableParents.size() - visibleParentRows(),
+                firstParent - Integer.signum(delta)));
+            updateActions();
+            return true;
+        }
+        if (confirmation != null || deleteImpact != null || moveInspection != null) return true;
+        if (!viewport.contains(x, y)) return false;
         if (layout != null && pointer == null) pan(panX, panY - delta);
         return true;
     }
@@ -288,13 +393,16 @@ final class QuestTreeEditor {
         pointer = null;
         openControls.resetPointer();
         actions.resetPointer();
-        nodeControls.resetPointer();
     }
 
     void cancel() {
         if (saving != null) return;
-        if (deleteImpact != null) {
+        if (modal()) {
             deleteImpact = null;
+            confirmation = null;
+            prerequisite = null;
+            moveInspection = null;
+            resetPointer();
             updateActions();
             return;
         }
@@ -308,18 +416,22 @@ final class QuestTreeEditor {
         layout = null;
         canvas = null;
         nodes = Map.of();
-        nodeControls = new BqControls(List.of());
-        selected = null;
+        selected.clear();
+        deleteImpact = null;
+        confirmation = null;
+        prerequisite = null;
+        moveInspection = null;
         needsRefresh = false;
         panX = panY = 0;
         resetPointer();
     }
 
     private void create(UUID source) {
-        selected = draft.create(source);
+        UUID added = draft.create(source);
+        selectOne(added);
         notice = null;
         rebuild();
-        var node = nodes.get(selected);
+        var node = nodes.get(added);
         if (node.y() < viewport.y()) pan(panX, panY + (int) (viewport.y() - node.y()));
         else if (node.bottom() > viewport.y() + viewport.height()) {
             pan(panX, panY + (int) (viewport.y() + viewport.height() - node.bottom()));
@@ -328,12 +440,146 @@ final class QuestTreeEditor {
     }
 
     private void delete() {
-        draft.delete(selected);
-        selected = null;
+        draft.delete(singleSelection());
+        selected.clear();
         deleteImpact = null;
         notice = null;
         rebuild();
         updateActions();
+    }
+
+    private void confirmDelete() {
+        if (selected.size() == 1) {
+            deleteImpact = draft.affectedByDelete(singleSelection());
+        } else if (batchReady()) {
+            var impact = draft.deleteImpact(selected);
+            offerBatch(draft.batchDelete(selected), List.of(format("delete_batch", selected.size()),
+                format("delete_inside", impact.insideQuests(), impact.insideLinks()),
+                format("delete_outside", impact.outsideQuests(), impact.outsideLinks())), null);
+        }
+        updateActions();
+    }
+
+    private boolean batchReady() {
+        if (!editable()) return false;
+        if (draft.revision() == Long.MAX_VALUE) {
+            notice = "rejected.database_unavailable";
+            return false;
+        }
+        if (!draft.changed()) return true;
+        notice = "batch_save_draft";
+        return false;
+    }
+
+    private void pickPrerequisite(PrerequisiteAction action) {
+        if (!batchReady()) return;
+        if (action == PrerequisiteAction.CLEAR) {
+            removableParents = draft.existingParents(selected);
+            firstParent = 0;
+            if (removableParents.isEmpty()) {
+                notice = "no_parents";
+                return;
+            }
+        }
+        notice = null;
+        prerequisite = action;
+        updateActions();
+    }
+
+    private void choosePrerequisite(UUID parent) {
+        if (prerequisite == null || !editable()) return;
+        boolean add = prerequisite == PrerequisiteAction.ADD;
+        prerequisite = null;
+        if (add) {
+            var check = draft.checkBatchLink(parent, selected);
+            if (check != QuestTreeDraft.LinkResult.ADDED) {
+                notice = check == QuestTreeDraft.LinkResult.SELF ? "self_link" : "cycle";
+                updateActions();
+                return;
+            }
+        }
+        var step = draft.batchPrerequisite(parent, selected, add);
+        int changed = step.payload().entries().size();
+        if (changed == 0) {
+            notice = add ? "duplicate" : "no_parents";
+            updateActions();
+            return;
+        }
+        offerBatch(step, List.of(format(add ? "add_batch" : "clear_batch", changed),
+            QuestListCanvasModel.line(translate.apply(draft.title(parent)), 128)), null);
+    }
+
+    private void beginMove(UUID destination) {
+        if (!batchReady()) return;
+        var cached = access.lastLineCatalog().filter(catalog -> catalog.revision() == draft.revision());
+        if (cached.isPresent()) {
+            prepareMove(destination, cached.get());
+            return;
+        }
+        notice = null;
+        inspectMoveCatalog(catalog -> prepareMove(destination, catalog));
+    }
+
+    private void inspectMoveCatalog(Consumer<QuestLineCatalog> receive) {
+        Object request = new Object();
+        moveInspection = request;
+        updateActions();
+        access.inspectLines(result -> {
+            if (moveInspection != request) return;
+            moveInspection = null;
+            if (result.status() == Status.LINE_READY && access.questMoveAllowed()) receive.accept(result.lines());
+            else if (notice == null) {
+                notice = failure(result, "move_load_failed");
+            }
+            updateActions();
+        });
+    }
+
+    private void prepareMove(UUID destinationId, QuestLineCatalog catalog) {
+        if (catalog.revision() != draft.revision()) {
+            notice = "rejected.stale_revision";
+            needsRefresh = true;
+            inspect();
+            return;
+        }
+        var destination = catalog.chapters().stream().filter(chapter -> chapter.id().equals(destinationId)).findFirst();
+        if (destination.isEmpty() || catalog.chapters().stream().noneMatch(chapter -> chapter.id().equals(line.id()))) {
+            notice = "rejected.unknown_line";
+            updateActions();
+            return;
+        }
+        var target = destination.get();
+        var members = Set.copyOf(target.members());
+        long adding = selected.stream().filter(id -> !members.contains(id)).count();
+        if (members.size() + adding > LoginChapterSnapshot.MAX_NODES_PER_CHAPTER) {
+            notice = "move_line_full";
+            updateActions();
+            return;
+        }
+        var move = draft.batchMove(destinationId, selected, catalog);
+        offerBatch(move.step(), List.of(format("move_batch", selected.size()),
+            QuestListCanvasModel.line(translate.apply(target.name()), 128),
+            format("move_cuts", move.cutCount()), text("move_policy")), move.catalog());
+    }
+
+    private void offerBatch(QuestTreeDraft.Step step, List<String> messages, QuestLineCatalog catalog) {
+        if (QuestEditRequest.fitsTreePayload(step.payload())) {
+            confirmation = new Confirmation(step, messages, catalog);
+            notice = null;
+        } else {
+            notice = "too_large";
+        }
+        updateActions();
+    }
+
+    private void saveBatch() {
+        if (confirmation == null || !editable()) return;
+        var batch = confirmation;
+        confirmation = null;
+        batchPreview = new BatchPreview(Set.copyOf(selected), panX, panY, batch.catalog());
+        draft.preview(batch.step());
+        rebuild();
+        startSave(List.of(batch.step()));
     }
 
     private void save() {
@@ -343,6 +589,10 @@ final class QuestTreeEditor {
             notice = "too_large";
             return;
         }
+        startSave(steps);
+    }
+
+    private void startSave(List<QuestTreeDraft.Step> steps) {
         saving = new ArrayDeque<>(steps);
         resetPointer();
         updateActions();
@@ -351,19 +601,27 @@ final class QuestTreeEditor {
 
     private void finishSave(Result rejection) {
         saving = null;
+        BatchPreview batch = batchPreview;
+        batchPreview = null;
+        draft.restoreConfirmed();
         if (rejection != null) {
-            draft.restoreConfirmed();
+            if (batch != null) {
+                selected.addAll(batch.selection());
+                panX = batch.panX();
+                panY = batch.panY();
+            }
             notice = failure(rejection, "save_failed");
         } else {
-            draft.restoreConfirmed();
             notice = "saved";
         }
         publish.accept(draft.confirmed());
+        boolean moving = batch != null && batch.catalog() != null;
+        if (rejection == null && moving) publishCatalog.accept(batch.catalog());
         rebuild();
         if (rejection != null && (rejection.reason() == Reason.STALE_REVISION || rejection.status() == Status.FAILED
             || rejection.status() == Status.TREE_SAVED) && access.treeAllowed()) {
             needsRefresh = true;
-            inspect();
+            inspect(moving);
         }
         updateActions();
     }
@@ -384,7 +642,7 @@ final class QuestTreeEditor {
         panX = Math.max(-maxPanX, panX);
         panY = Math.max(-maxPanY, panY);
         project();
-        if (selected != null && !nodes.containsKey(selected)) selected = null;
+        selected.retainAll(nodes.keySet());
     }
 
     private void pan(int x, int y) {
@@ -400,16 +658,16 @@ final class QuestTreeEditor {
     private void project() {
         nodes = layout.project(viewport, 1, panX, panY);
         canvas = QuestLineCanvasModel.of(layout, viewport, 1, nodes, line.completed());
-        List<BqButton> buttons = new ArrayList<>();
-        nodes.forEach((id, node) -> {
-            CanvasRect hit = CanvasRect.clip(viewport, node.x(), node.y(), node.right(), node.bottom());
-            if (hit != null) buttons.add(new BqButton(id.toString(), hit, "", true));
-        });
-        nodeControls = new BqControls(buttons);
     }
 
     private UUID hitNode(int x, int y) {
-        return nodeControls.hitTest(x, y).map(UUID::fromString).orElse(null);
+        if (!viewport.contains(x, y)) return null;
+        for (var entry : nodes.entrySet()) {
+            var node = entry.getValue();
+            CanvasRect hit = CanvasRect.clip(viewport, node.x(), node.y(), node.right(), node.bottom());
+            if (hit != null && hit.contains(x, y)) return entry.getKey();
+        }
+        return null;
     }
 
     private CanvasRect grip(QuestLineLayout.ScreenRect node) {
@@ -417,7 +675,8 @@ final class QuestTreeEditor {
     }
 
     private boolean editable() {
-        return draft != null && inspection == null && saving == null && !needsRefresh && access.treeAllowed();
+        return draft != null && inspection == null && moveInspection == null && saving == null && !needsRefresh
+            && access.treeAllowed();
     }
 
     private void updateAccess() {
@@ -425,7 +684,12 @@ final class QuestTreeEditor {
         if (next != allowed) {
             allowed = next;
             resetPointer();
-            if (!allowed) deleteImpact = null;
+            if (!allowed) {
+                deleteImpact = null;
+                confirmation = null;
+                prerequisite = null;
+                moveInspection = null;
+            }
             updateActions();
         }
     }
@@ -435,25 +699,42 @@ final class QuestTreeEditor {
         boolean editing = editable();
         if (deleteImpact != null) {
             addButtons(buttons, 0, List.of("confirm", "cancel"), List.of(editing, true));
+        } else if (confirmation != null) {
+            addButtons(buttons, 0, List.of("apply_batch", "cancel"), List.of(editing, true));
+        } else if (prerequisite != null || moveInspection != null) {
+            addButtons(buttons, 0, List.of("cancel"), List.of(true));
+            if (prerequisite == PrerequisiteAction.CLEAR) {
+                for (int i = 0; i < visibleParentRows(); i++) {
+                    UUID parent = removableParents.get(firstParent + i);
+                    CanvasRect row = buttonRow(visibleParentRows() - i);
+                    buttons.add(new BqButton(parent.toString(), row, draft.title(parent), editing));
+                }
+            }
         } else {
             addButtons(buttons, 1, List.of("new", "copy", "delete"),
-                List.of(editing, editing && selected != null, editing && selected != null));
+                List.of(editing, editing && selected.size() == 1, editing && !selected.isEmpty()));
             addButtons(buttons, 0, List.of("save", "cancel"), List.of(editing && draft.changed(), saving == null));
+            if (!selected.isEmpty()) addButtons(buttons, 2, List.of("add_parent", "clear_parent"), List.of(editing, editing));
         }
         actions = new BqControls(buttons);
     }
 
     private void addButtons(List<BqButton> buttons, int row, List<String> ids, List<Boolean> enabled) {
-        int bottom = sidebar.y() + Math.max(0, sidebar.height() - row * BUTTON_HEIGHT);
-        int top = Math.max(sidebar.y(), bottom - BUTTON_HEIGHT);
-        if (top == bottom || sidebar.width() == 0) return;
+        CanvasRect bounds = buttonRow(row);
+        if (bounds.height() == 0 || bounds.width() == 0) return;
         for (int i = 0; i < ids.size(); i++) {
             int left = sidebar.x() + sidebar.width() * i / ids.size();
             int right = sidebar.x() + sidebar.width() * (i + 1) / ids.size();
             String id = ids.get(i);
-            buttons.add(new BqButton(id, new CanvasRect(left, top, right - left, bottom - top),
+            buttons.add(new BqButton(id, new CanvasRect(left, bounds.y(), right - left, bounds.height()),
                 LANG + id, enabled.get(i)));
         }
+    }
+
+    private CanvasRect buttonRow(int row) {
+        int bottom = sidebar.y() + Math.max(0, sidebar.height() - row * BUTTON_HEIGHT);
+        int top = Math.max(sidebar.y(), bottom - BUTTON_HEIGHT);
+        return new CanvasRect(sidebar.x(), top, sidebar.width(), bottom - top);
     }
 
     private void drawButtons(CanvasRenderAdapter renderer, BqControls controls, int x, int y) {
@@ -467,5 +748,17 @@ final class QuestTreeEditor {
         return translate.apply(LANG + key);
     }
 
-    private record Pointer(UUID id, boolean link, int x, int y, int panX, int panY) {}
+    private String format(String key, Object... arguments) {
+        return String.format(Locale.ROOT, text(key), arguments);
+    }
+
+    private enum Gesture { NODE, LINK, PAN, MARQUEE, PICK }
+
+    private enum PrerequisiteAction { ADD, CLEAR }
+
+    private record Pointer(UUID id, Gesture mode, boolean additive, int x, int y, int panX, int panY) {}
+
+    private record Confirmation(QuestTreeDraft.Step step, List<String> messages, QuestLineCatalog catalog) {}
+
+    private record BatchPreview(Set<UUID> selection, int panX, int panY, QuestLineCatalog catalog) {}
 }

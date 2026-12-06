@@ -40,6 +40,25 @@ class QuestEditCodecTest {
     }
 
     @Test
+    void moveRequiresTwoDifferentChapterIdsAndUsesOnlyTheTreeRequest() {
+        var move = QuestEditPayload.move(ID_A, ID_B, List.of(ID_C));
+        var request = new QuestEditRequest(3, move);
+        assertTrue(request.packet(ID_A, "move").isEmpty());
+        assertTrue(request.guiPacket(ID_A, "move").isEmpty());
+        assertTrue(request.treePacket(ID_A, "move").isPresent());
+        var raw = QuestEditCodec.encode(move).orElseThrow();
+        assertEquals(5, raw.getInteger("action"));
+        var decoded = QuestEditCodec.decode(raw).orElseThrow();
+        assertEquals(ID_A, decoded.sourceLineId());
+        assertEquals(ID_B, decoded.lineId());
+        assertEquals(List.of(ID_C), decoded.questIds());
+        raw.setTag("sourceLine", UuidValueType.QUEST_LINE.writeId(ID_B));
+        assertTrue(QuestEditCodec.decode(raw).isEmpty());
+        raw.removeTag("sourceLine");
+        assertTrue(QuestEditCodec.decode(raw).isEmpty());
+    }
+
+    @Test
     void rejectsTruncatingActionCodesAndLossyUuidHalves() {
         var edit = rawEdit(dataList(entryTag(ID_A, namedConfig("A"))));
         edit.setLong("action", 1L << 32);

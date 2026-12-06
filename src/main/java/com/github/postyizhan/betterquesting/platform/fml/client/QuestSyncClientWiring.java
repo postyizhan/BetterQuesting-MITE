@@ -237,10 +237,10 @@ public final class QuestSyncClientWiring {
         }
     }
 
-    static void refreshDefinition(NetClientHandler handler, UUID quest) {
-        if (handler != null && PRODUCTION.connection == handler && PRODUCTION.session != null) {
+    static void refreshDefinitions(NetClientHandler handler, List<UUID> quests) {
+        if (handler != null && PRODUCTION.connection == handler && PRODUCTION.session != null && !quests.isEmpty()) {
             try {
-                Packet packet = QuestSyncTransportPackets.c2s(new QuestSyncRequest(true, true, List.of(quest)));
+                Packet packet = QuestSyncTransportPackets.c2s(new QuestSyncRequest(true, true, quests));
                 if (!QuestSyncTransportPackets.isRejected(packet)) PRODUCTION.sender.send(packet);
             } catch (RuntimeException failure) {
                 logFailure("refresh a saved quest definition", failure);

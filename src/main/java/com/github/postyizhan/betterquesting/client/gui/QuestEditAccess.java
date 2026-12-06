@@ -22,6 +22,10 @@ public interface QuestEditAccess {
         return false;
     }
 
+    default boolean questMoveAllowed() {
+        return false;
+    }
+
     default void inspectTree(UUID lineId, Consumer<Result> reply) {
         reply.accept(new Result(Status.DENIED));
     }
@@ -55,4 +59,6 @@ public interface QuestEditAccess {
     default Optional<QuestLineCatalog> lastLineCatalog() {
         return Optional.empty();
     }
+
+    default void rememberLineCatalog(QuestLineCatalog catalog) { }
 }

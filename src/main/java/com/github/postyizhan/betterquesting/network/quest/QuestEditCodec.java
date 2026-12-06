@@ -94,6 +94,7 @@ public final class QuestEditCodec {
     private static final String ID_LOW_FIELD = "questIDLow";
     private static final String LINE_ID_HIGH_FIELD = "questLineIDHigh";
     private static final String LINE_ID_LOW_FIELD = "questLineIDLow";
+    private static final String SOURCE_LINE = "sourceLine";
     private static final String TEMPLATE_ID_HIGH_FIELD = "questTemplateIDHigh";
     private static final String TEMPLATE_ID_LOW_FIELD = "questTemplateIDLow";
 
@@ -138,6 +139,7 @@ public final class QuestEditCodec {
             }
             case DELETE:
             case SORT:
+            case MOVE:
             case COMPLETE: {
                 if (payload.questIds().isEmpty()) {
                     return Optional.empty();
@@ -155,6 +157,9 @@ public final class QuestEditCodec {
         }
         if (payload.lineId() != null) {
             NbtUuid.UuidValueType.QUEST_LINE.writeId(payload.lineId(), tag);
+        }
+        if (action == Action.MOVE) {
+            tag.setTag(SOURCE_LINE, NbtUuid.UuidValueType.QUEST_LINE.writeId(payload.sourceLineId()));
         }
         return Optional.of(tag);
     }
@@ -207,7 +212,7 @@ public final class QuestEditCodec {
         }
 
         UUID lineId = null;
-        if (action == Action.SORT || (action == Action.CREATE
+        if (action == Action.SORT || action == Action.MOVE || (action == Action.CREATE
                 && (payload.hasKey(LINE_ID_HIGH_FIELD) || payload.hasKey(LINE_ID_LOW_FIELD)))) {
             lineId = NbtUuid.UuidValueType.QUEST_LINE.tryReadLongId(payload).orElse(null);
             if (lineId == null) return Optional.empty();
@@ -223,6 +228,12 @@ public final class QuestEditCodec {
             case SORT: {
                 Optional<List<UUID>> ids = readQuestIds(payload);
                 return ids.map(list -> new QuestEditPayload(action, List.of(), list, false, targetLine));
+            }
+            case MOVE: {
+                if (NbtCompat.getTagId(payload, SOURCE_LINE) != TAG_COMPOUND) return Optional.empty();
+                UUID source = NbtUuid.UuidValueType.QUEST_LINE.tryReadLongId(payload.getCompoundTag(SOURCE_LINE)).orElse(null);
+                if (source == null || source.equals(targetLine)) return Optional.empty();
+                return readQuestIds(payload).map(ids -> QuestEditPayload.move(source, targetLine, ids));
             }
             case COMPLETE: {
                 if (NbtCompat.getTagId(payload, TAG_COMPLETE) != TAG_BYTE) {
