@@ -5,7 +5,10 @@
   "questDatabase:9": {
     "0:10": {
       "questIDHigh:4": 0, "questIDLow:4": 101,
-      "properties:10": {"betterquesting:10": {"name:8": "Find the trail"}}
+      "properties:10": {"betterquesting:10": {"name:8": "Find the trail", "autoClaim:1": 0}},
+      "rewards:9": {
+        "0:10": {"index:3": 0, "rewardID:8": "bq_standard:xp", "amount:3": 1, "isLevels:1": 0}
+      }
     },
     "1:10": {
       "questIDHigh:4": 0, "questIDLow:4": 102,

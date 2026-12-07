@@ -20,6 +20,7 @@ import org.lwjgl.input.Keyboard;
 public final class GuiEvidence {
     private static final boolean ENABLED = "1".equals(System.getProperty("bq.evidence.autoWorld"))
         && "1".equals(System.getProperty("bq.evidence.pressB"));
+    private static final boolean CLICK_CAPTURE = "click".equals(System.getProperty("bq.evidence.capture"));
     private static final List<String> CAPTURES = "second".equals(System.getProperty("bq.evidence.capture"))
         ? List.of("second", "no-nodes", "no-title") : List.of("first");
     private static int captureIndex;
@@ -39,6 +40,10 @@ public final class GuiEvidence {
 
     public static boolean mutates(String variant) {
         return ENABLED && !finished && CAPTURES.get(captureIndex).equals(variant);
+    }
+
+    public static boolean clicks() {
+        return ENABLED && CLICK_CAPTURE && !finished;
     }
 
     public static void afterFrame(Minecraft client) {
@@ -76,7 +81,11 @@ public final class GuiEvidence {
         try {
             Frame frame = client.currentScreen instanceof FrameSource screen ? screen.bqEvidence$frame() : null;
             if (frame == null) throw new IOException("Quest-line page is missing");
-            capture(client, frame, CAPTURES.get(captureIndex));
+            if (clicks()) {
+                if (QuestClickEvidence.afterFrame(client, frame)) stop(client);
+                return;
+            }
+            capture(client, frame, CAPTURES.get(captureIndex), new Properties());
             captureIndex++; // The next frame applies only its own mutation.
             if (captureIndex == CAPTURES.size()) stop(client);
         } catch (IOException failure) {
@@ -85,7 +94,7 @@ public final class GuiEvidence {
         }
     }
 
-    private static void capture(Minecraft client, Frame frame, String capture) throws IOException {
+    static void capture(Minecraft client, Frame frame, String capture, Properties result) throws IOException {
         String name = "quest-book-" + capture + ".png";
         Path path = client.mcDataDir.toPath().resolve("screenshots").resolve(name).toAbsolutePath().normalize();
         if (Files.exists(path)) throw new IOException("Refusing to reuse " + path);
@@ -93,7 +102,6 @@ public final class GuiEvidence {
         if (!Files.isRegularFile(path) || Files.size(path) == 0) throw new IOException("Screenshot missing: " + path);
 
         ScaledResolution resolution = new ScaledResolution(client.gameSettings, client.displayWidth, client.displayHeight);
-        Properties result = new Properties();
         result.setProperty("screen", screenName(client));
         result.setProperty("line", frame.line());
         result.setProperty("nodes", Integer.toString(frame.nodes()));
@@ -111,7 +119,7 @@ public final class GuiEvidence {
         log("screenshot path=" + path + " width=" + client.displayWidth + " height=" + client.displayHeight);
     }
 
-    private static String rect(CanvasRect rect) {
+    static String rect(CanvasRect rect) {
         return rect.x() + "," + rect.y() + "," + rect.width() + "," + rect.height();
     }
 
@@ -124,7 +132,7 @@ public final class GuiEvidence {
         client.shutdown();
     }
 
-    private static void log(String message) {
+    static void log(String message) {
         System.out.println("[bq-evidence] " + message);
     }
 }

@@ -1,0 +1,11 @@
+{
+  "questProgress:9": {
+    "0:10": {
+      "questIDHigh:4": 0, "questIDLow:4": 101,
+      "completed:9": {
+        "0:10": {"uuid:8": "92bb8f78-ce2b-5ee9-9457-1e40da586db1", "timestamp:4": 1700000000000}
+      },
+      "tasks:9": {}
+    }
+  }
+}

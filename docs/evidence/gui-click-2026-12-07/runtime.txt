@@ -1,0 +1,54 @@
+[bq-evidence] platform=Darwin arm64 session=Aqua
+[10:53:13] [Server thread/INFO] (STDOUT) Done (6.018s)! For help, type "help" or "?"
+[10:53:13] [Server thread/INFO] (betterquesting) Loaded BetterQuesting QuestDatabase.json
+[10:54:17] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] world=remote questSync=published chapterSync=published pressB=true screen=com.github.postyizhan.betterquesting.platform.fml.client.MiteCanvasScreen
+[10:54:18] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] frame case=click-before screen=com.github.postyizhan.betterquesting.platform.fml.client.MiteCanvasScreen commands=5 nodes=3 line="Field Guide"
+[10:54:18] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] queue step=NODE_OFFSET gui=43,115 raw=86,248 offsetX=-1 lwjgl=2.9.1
+[10:54:18] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] dispatch step=NODE_OFFSET action=press x=43 deliveredX=42
+[10:54:18] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] dispatch step=NODE_OFFSET action=release x=43 deliveredX=42
+[10:54:19] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] frame case=node-offset screen=com.github.postyizhan.betterquesting.platform.fml.client.MiteCanvasScreen commands=5 nodes=3 line="Field Guide"
+[10:54:19] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] queue step=DETAIL gui=43,115 raw=86,248 offsetX=0 lwjgl=2.9.1
+[10:54:19] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] dispatch step=DETAIL action=press x=43 deliveredX=43
+[10:54:20] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] dispatch step=DETAIL action=release x=43 deliveredX=43
+[10:54:20] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] frame case=detail screen=com.github.postyizhan.betterquesting.platform.fml.client.MiteCanvasScreen commands=5 nodes=3 line="Field Guide"
+[10:54:20] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] queue step=CLAIM_OFFSET gui=223,196 raw=446,86 offsetX=-1 lwjgl=2.9.1
+[10:54:20] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] dispatch step=CLAIM_OFFSET action=press x=223 deliveredX=222
+[10:54:20] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] dispatch step=CLAIM_OFFSET action=release x=223 deliveredX=222
+[10:54:21] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] frame case=claim-offset screen=com.github.postyizhan.betterquesting.platform.fml.client.MiteCanvasScreen commands=5 nodes=3 line="Field Guide"
+[10:54:21] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] queue step=CLAIMED gui=223,196 raw=446,86 offsetX=0 lwjgl=2.9.1
+[10:54:21] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] dispatch step=CLAIMED action=press x=223 deliveredX=223
+[10:54:21] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] dispatch step=CLAIMED action=release x=223 deliveredX=223
+[10:54:21] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] claim request step=CLAIMED quest=00000000-0000-0000-0000-000000000065
+[10:54:21] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] claim reply step=CLAIMED quest=00000000-0000-0000-0000-000000000065 status=CLAIMED
+[10:54:21] [Minecraft main thread/INFO] (STDOUT) [bq-evidence] frame case=claimed screen=com.github.postyizhan.betterquesting.platform.fml.client.MiteCanvasScreen commands=5 nodes=3 line="Field Guide"
+title=PASS region=74,74,200,32 bg=6198/6400 text=202
+nodes=PASS region=74,206,348,200 bg=66016/69600 nodePixels=3456
+detail=FAIL region=446,206,294,20 selected= bg=0/5880 text=0
+claim=FAIL region=446,378,212,28 state=UNKNOWN requests=0 replies=0 readyPixels=0 claimedPixels=0
+[bq-evidence] case=click-before assertionExit=0 expected=0
+title=PASS region=74,74,200,32 bg=6198/6400 text=202
+nodes=PASS region=74,206,348,200 bg=66016/69600 nodePixels=3456
+detail=FAIL region=446,206,294,20 selected= bg=0/5880 text=0
+claim=FAIL region=446,378,212,28 state=UNKNOWN requests=0 replies=0 readyPixels=0 claimedPixels=0
+[bq-evidence] case=node-offset assertionExit=14 expected=14
+title=PASS region=74,74,200,32 bg=6198/6400 text=202
+nodes=PASS region=74,206,348,200 bg=66016/69600 nodePixels=3184
+detail=PASS region=446,206,294,20 selected=00000000-0000-0000-0000-000000000065 bg=5661/5880 text=219
+claim=FAIL region=446,378,212,28 state=READY requests=0 replies=0 readyPixels=5697 claimedPixels=0
+[bq-evidence] case=detail assertionExit=0 expected=0
+title=PASS region=74,74,200,32 bg=6198/6400 text=202
+nodes=PASS region=74,206,348,200 bg=66016/69600 nodePixels=3184
+detail=PASS region=446,206,294,20 selected=00000000-0000-0000-0000-000000000065 bg=5661/5880 text=219
+claim=FAIL region=446,378,212,28 state=READY requests=0 replies=0 readyPixels=5697 claimedPixels=0
+[bq-evidence] case=claim-offset assertionExit=15 expected=15
+title=PASS region=74,74,200,32 bg=6198/6400 text=202
+nodes=PASS region=74,206,348,200 bg=66016/69600 nodePixels=3184
+detail=PASS region=446,206,294,20 selected=00000000-0000-0000-0000-000000000065 bg=5661/5880 text=219
+claim=PASS region=446,378,212,28 state=CLAIMED requests=1 replies=1 readyPixels=0 claimedPixels=5642
+[bq-evidence] case=claimed assertionExit=0 expected=0
+[10:54:21] [Server thread/INFO] (betterquesting) BetterQuesting processed claim player=92bb8f78-ce2b-5ee9-9457-1e40da586db1 quest=00000000-0000-0000-0000-000000000065 status=CLAIMED
+[bq-evidence] RESULT PASS batch=20261207T025247Z-61251
+[bq-evidence] elapsedSeconds=109
+[artifact-sha256] 45bd2242481f3a952012dab6bdcd82487a470cbf131c22e779a00d37a0b2d5b2
+[cleanup] port free
+[cleanup] agent released

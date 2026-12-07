@@ -14,6 +14,7 @@ class Verify {
     private static final int GRAPH_BACKGROUND = 0x1a1a1a;
     private static final int NODE = 0x686868;
     private static final int COMPLETED_NODE = 0x779ac5;
+    private static final String QUEST = "00000000-0000-0000-0000-000000000065";
 
     public static void main(String[] args) throws IOException {
         Properties frame = new Properties();
@@ -49,6 +50,43 @@ class Verify {
             verdict(nodePass), coordinates(graph), graphBackground, area(graph), nodePixels);
         // An input/metadata error is exit 1. Mutations must fail only their intended pixel assertion.
         if (!titlePass || !nodePass) System.exit(10 + (titlePass ? 0 : 1) + (nodePass ? 0 : 2));
+        if (args.length == 3) verifyClick(frame, image, scale, args[2]);
+    }
+
+    private static void verifyClick(Properties frame, BufferedImage image, int scale, String capture) {
+        require(capture.equals(frame.getProperty("clickCase")), "Unexpected capture: " + frame.getProperty("clickCase"));
+        var title = region(frame, "detailTitle", scale, image);
+        var button = region(frame, "claimButton", scale, image);
+        int text = count(image, title, TITLE_TEXT, TITLE_TEXT);
+        int background = count(image, title, TITLE_BACKGROUND, TITLE_BACKGROUND);
+        int claimedPixels = count(image, button, COMPLETED_NODE, COMPLETED_NODE);
+        int readyPixels = count(image, button, 0x404040, 0x536982);
+        int requests = number(frame, "requests");
+        int replies = number(frame, "replies");
+        String selected = frame.getProperty("selected");
+        String state = frame.getProperty("claimState");
+        boolean detail = QUEST.equals(selected) && text >= 12 * scale * scale && background >= area(title) / 2;
+        boolean claimed = requests == 1 && replies == 1 && "CLAIMED".equals(state)
+            && QUEST.equals(frame.getProperty("replyQuest")) && "CLAIMED".equals(frame.getProperty("replyStatus"))
+            && claimedPixels >= area(button) / 2;
+        System.out.printf("detail=%s region=%s selected=%s bg=%d/%d text=%d%n",
+            verdict(detail), coordinates(title), selected, background, area(title), text);
+        System.out.printf("claim=%s region=%s state=%s requests=%d replies=%d readyPixels=%d claimedPixels=%d%n",
+            verdict(claimed), coordinates(button), state, requests, replies, readyPixels, claimedPixels);
+
+        if (capture.equals("click-before") || capture.equals("node-offset")) {
+            require(selected.isEmpty() && text == 0 && "UNKNOWN".equals(state), "Unexpected detail before a node hit");
+        } else if (capture.equals("detail") || capture.equals("claim-offset")) {
+            require("READY".equals(state) && readyPixels >= area(button) / 2 && claimedPixels == 0,
+                "Expected the enabled claim button");
+        }
+        if (!capture.equals("claimed")) require(requests == 0 && replies == 0, "Unexpected claim traffic");
+        if (!capture.equals("click-before") && !detail) System.exit(14);
+        if ((capture.equals("claim-offset") || capture.equals("claimed")) && !claimed) System.exit(15);
+    }
+
+    private static void require(boolean condition, String message) {
+        if (!condition) throw new IllegalArgumentException(message);
     }
 
     private static int number(Properties frame, String key) {

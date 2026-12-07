@@ -2,7 +2,7 @@
   "required": true,
   "package": "com.github.postyizhan.betterquesting.evidence.mixin",
   "compatibilityLevel": "JAVA_17",
-  "client": ["ClientFrameMixin", "QuestScreenMixin", "QuestLineMixin"],
+  "client": ["ClientFrameMixin", "QuestScreenMixin", "QuestLineMixin", "QuestDetailMixin", "ClaimClientMixin"],
   "injectors": {
     "defaultRequire": 1
   }

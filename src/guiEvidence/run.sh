@@ -11,18 +11,25 @@ fail() {
 }
 
 worker() {
-    local batch=$1 deadline=$2 server_java=$3 client_java=$4 port=$5
+    local batch=$1 deadline=$2 server_java=$3 client_java=$4 port=$5 mode=$6
     local first_nodes="" second_nodes=""
+    local player=92bb8f78-ce2b-5ee9-9457-1e40da586db1
+    local quest=00000000-0000-0000-0000-000000000065
     # macOS Bash can run the EXIT trap after the worker's local variables are out of scope.
     run_root="run/gui-evidence/$batch"
     server_pid=""
     client_pid=""
+    client_log=""
     local -a gradle=(./gradlew --offline --console=plain "-PbqEvidenceRun=$run_root" "-PbqEvidencePort=$port")
     exec > "$run_root/worker.log" 2>&1
 
     finish() {
         local result=$?
         trap - EXIT
+        if (( result != 0 )); then
+            tail -30 "$run_root/server.log" 2>/dev/null || true
+            [[ -z "$client_log" ]] || tail -40 "$client_log" 2>/dev/null || true
+        fi
         if [[ -n "$client_pid" ]]; then
             kill "$client_pid" 2>/dev/null || true
         fi
@@ -44,6 +51,11 @@ worker() {
 
     mkdir -p "$run_root/server/world/betterquesting"
     cp "$fixture" "$run_root/server/world/betterquesting/QuestDatabase.json"
+    if [[ "$mode" == --click ]]; then
+        local progress="$run_root/server/world/betterquesting/QuestProgress"
+        mkdir -p "$progress"
+        cp src/guiEvidence/QuestProgress.json "$progress/$player.json"
+    fi
     shasum -a 256 "$fixture"
     cat > "$run_root/server/server.properties" <<EOF
 server-ip=127.0.0.1
@@ -71,9 +83,10 @@ EOF
     launch_client() {
         local capture=$1 capture_root="$run_root/$1" username=$2
         mkdir -p "$capture_root/run"
+        client_log="$capture_root/client.log"
         printf 'fullscreen:false\npauseOnLostFocus:false\nrenderDistance:2\nfancyGraphics:false\n' > "$capture_root/run/options.txt"
         JAVA_HOME="$client_java" "${gradle[@]}" "-PbqEvidenceCapture=$capture" "-Pusername=$username" \
-            runClient > "$capture_root/client.log" 2>&1 &
+            runClient > "$client_log" 2>&1 &
         client_pid=$!
         while kill -0 "$client_pid" 2>/dev/null; do
             if (( $(date +%s) >= deadline )); then
@@ -95,6 +108,7 @@ EOF
 
     verify_capture() {
         local capture_root="$run_root/$1" case_name=$2 expected=$3 nodes actual=0
+        local -a verifier_args=()
         local screenshot="$capture_root/run/screenshots/quest-book-$case_name.png"
         local frame="$capture_root/run/gui-evidence-$case_name.properties"
         local pixels="$capture_root/pixels-$case_name.log"
@@ -108,22 +122,41 @@ EOF
             second) second_nodes=$nodes ;;
         esac
         cp "$screenshot" "run/screenshots/quest-book-$batch-$case_name.png"
+        if [[ "$1" == click ]]; then verifier_args=("$case_name"); fi
         "$server_java/bin/java" -Djava.awt.headless=true src/guiEvidence/Verify.java \
-            "$frame" "$screenshot" > "$pixels" 2>&1 || actual=$?
+            "$frame" "$screenshot" "${verifier_args[@]+"${verifier_args[@]}"}" > "$pixels" 2>&1 || actual=$?
         cat "$pixels"
         echo "[bq-evidence] case=$case_name assertionExit=$actual expected=$expected"
         [[ "$actual" == "$expected" ]] || fail "$case_name pixel verdict"
     }
 
     mkdir -p run/screenshots
-    launch_client first BqEvidence1
-    verify_capture first first 0
-    launch_client second BqEvidence2
-    verify_capture second second 0
-    verify_capture second no-nodes 12
-    verify_capture second no-title 11
-    [[ "$first_nodes" == "$second_nodes" ]] || fail "Node counts differ"
-    echo "[bq-evidence] repeat=PASS firstNodes=$first_nodes secondNodes=$second_nodes"
+    if [[ "$mode" == --click ]]; then
+        launch_client click BqEvidenceClick
+        verify_capture click click-before 0
+        verify_capture click node-offset 14
+        verify_capture click detail 0
+        verify_capture click claim-offset 15
+        verify_capture click claimed 0
+        local claim_log="BetterQuesting processed claim player=$player quest=$quest status=CLAIMED"
+        [[ "$(grep -acF 'BetterQuesting processed claim' "$run_root/server.log")" == 1 ]] \
+            && grep -aF "$claim_log" "$run_root/server.log" || fail "Expected exactly one successful server claim"
+        [[ "$(grep -acF '[bq-evidence] claim request' "$client_log")" == 1 ]] \
+            && grep -aqF "[bq-evidence] claim request step=CLAIMED quest=$quest" "$client_log" \
+            || fail "Expected one request from the normal claim click"
+        [[ "$(grep -acF '[bq-evidence] claim reply' "$client_log")" == 1 ]] \
+            && grep -aqF "[bq-evidence] claim reply step=CLAIMED quest=$quest status=CLAIMED" "$client_log" \
+            || fail "Expected one successful reply to the normal claim click"
+    else
+        launch_client first BqEvidence1
+        verify_capture first first 0
+        launch_client second BqEvidence2
+        verify_capture second second 0
+        verify_capture second no-nodes 12
+        verify_capture second no-title 11
+        [[ "$first_nodes" == "$second_nodes" ]] || fail "Node counts differ"
+        echo "[bq-evidence] repeat=PASS firstNodes=$first_nodes secondNodes=$second_nodes"
+    fi
     echo "[bq-evidence] RESULT PASS batch=$batch"
 }
 
@@ -137,6 +170,8 @@ if [[ "${1:-}" == --worker ]]; then
     exit
 fi
 
+mode=${1:---open}
+[[ "$mode" == --open || "$mode" == --click ]] || fail "Expected --open or --click"
 [[ "$(uname -sm)" == "Darwin arm64" ]] || fail "Run on the MacBook with an Aqua session"
 batch="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 out="$root/run/gui-evidence/$batch"
@@ -161,7 +196,7 @@ cat > "$out/agent.plist" <<EOF
 <key>ProgramArguments</key><array>
 <string>/bin/bash</string><string>$(xml "$root/src/guiEvidence/run.sh")</string>
 <string>--worker</string><string>$batch</string><string>$deadline</string>
-<string>$(xml "$server_java")</string><string>$(xml "$client_java")</string><string>$port</string>
+<string>$(xml "$server_java")</string><string>$(xml "$client_java")</string><string>$port</string><string>$mode</string>
 </array>
 </dict></plist>
 EOF
