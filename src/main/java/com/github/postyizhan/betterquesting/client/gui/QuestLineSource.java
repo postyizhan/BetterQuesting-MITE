@@ -28,6 +28,11 @@ public interface QuestLineSource {
         return Optional.empty();
     }
 
+    /** Reads the current viewer's objectives for one quest, including rows with unknown progress. */
+    default Optional<List<QuestObjective>> objectives(UUID id) {
+        return Optional.empty();
+    }
+
     default SearchData searchData() {
         return new SearchData(Map.of(), List.of(), Set.of());
     }

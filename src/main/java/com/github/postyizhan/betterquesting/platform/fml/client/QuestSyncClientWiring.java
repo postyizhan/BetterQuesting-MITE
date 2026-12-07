@@ -4,6 +4,7 @@ import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.client.gui.DatabaseQuestLineSource;
 import com.github.postyizhan.betterquesting.client.gui.QuestDetail;
 import com.github.postyizhan.betterquesting.client.gui.QuestLineSource.Definition;
+import com.github.postyizhan.betterquesting.client.gui.QuestObjective;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncClientSession;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncPayload;
@@ -225,6 +226,10 @@ public final class QuestSyncClientWiring {
         return PRODUCTION.questDetail(handler, quest);
     }
 
+    static Optional<List<QuestObjective>> currentObjectives(NetClientHandler handler, UUID quest, UUID viewer) {
+        return PRODUCTION.questObjectives(handler, quest, viewer);
+    }
+
     static Optional<Map<UUID, Definition>> currentSearchDefinitions(NetClientHandler handler) {
         return PRODUCTION.searchDefinitions(handler);
     }
@@ -274,6 +279,13 @@ public final class QuestSyncClientWiring {
     Optional<QuestDetail> questDetail(Object handler, UUID quest) {
         return handler != null && handler == connection && session != null
             ? Optional.ofNullable(database.get(quest)).map(QuestDetail::capture) : Optional.empty();
+    }
+
+    Optional<List<QuestObjective>> questObjectives(Object handler, UUID quest, UUID viewer) {
+        QuestSyncClientSession current = session;
+        if (handler == null || handler != connection || current == null) return Optional.empty();
+        return Optional.ofNullable(database.get(quest))
+            .map(value -> QuestObjective.capture(value, viewer, index -> current.hasTaskProgress(quest, index)));
     }
 
     Set<UUID> completedQuestIds(Object handler, UUID viewer) {
