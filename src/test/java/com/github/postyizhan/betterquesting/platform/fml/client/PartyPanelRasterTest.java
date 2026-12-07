@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.platform.fml.client;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,6 +15,7 @@ import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.CanvasTextCommand;
 import com.github.postyizhan.betterquesting.client.gui.PartyPanel;
 import com.github.postyizhan.betterquesting.client.gui.PartyPanel.InvitationAction;
+import com.github.postyizhan.betterquesting.client.gui.PartyPanel.Member;
 import com.github.postyizhan.betterquesting.client.gui.PartyPanel.Roster;
 import com.github.postyizhan.betterquesting.network.party.InviteSyncMessage;
 import com.github.postyizhan.betterquesting.network.party.InviteSyncTransportPackets;
@@ -22,6 +24,7 @@ import com.github.postyizhan.betterquesting.network.party.InviteSyncTransportPac
 import com.github.postyizhan.betterquesting.network.party.PartySyncRequest;
 import com.github.postyizhan.betterquesting.network.party.PartySyncSnapshot;
 import com.github.postyizhan.betterquesting.network.party.PartySyncTransportPackets;
+import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.party.PartyInstance;
 import com.github.postyizhan.betterquesting.questing.party.PartyInvitations;
 import com.github.postyizhan.betterquesting.questing.party.PartyManager;
@@ -39,6 +42,8 @@ import moddedmite.rustedironcore.network.Packet;
 import moddedmite.rustedironcore.network.PacketByteBuf;
 import moddedmite.rustedironcore.network.PacketReader;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class PartyPanelRasterTest {
     private static final int WIDTH = 380;
@@ -46,6 +51,8 @@ class PartyPanelRasterTest {
     private static final CanvasRect PANEL = PartyPanel.bounds(WIDTH, HEIGHT);
     private static final CanvasRect ROWS = PartyPanel.rosterBounds(PANEL);
     private static final CanvasRect TOAST = PartyPanel.invitationBounds(WIDTH);
+    private static final int COMPLETION_X = 166;
+    private static final int SUMMARY_Y = 181;
     private static final int PARTY = 17;
     private static final UUID LEADER = new UUID(0, 1);
     private static final UUID MEMBER = new UUID(0, 2);
@@ -68,7 +75,143 @@ class PartyPanelRasterTest {
         assertEquals(List.of("Leader", "Member", "Member"), ui.rowTexts("Leader", "Member"));
         assertEquals(List.of("Online", "Online", "Offline"), ui.rowTexts("Online", "Offline"));
         assertTrue(ui.has("Reward sharing on"));
-        assertTrue(ui.has("Progress sharing unavailable"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+        en_US | Completed | 12 completed | Last 7 | Offline | You: 12 completed / Party average: 12.0
+        zh_CN | 已完成 | 12 完成 | 上次 7 | 离线 | 你：12 完成 / 队伍平均：12.0
+        """)
+    void paintsLocalizedCompletionColumnAndFooter(
+        String language, String header, String completion, String last, String offline, String summary
+    ) throws Exception {
+        var ui = new Fixture(LEADER, language);
+        ui.render(new Roster("Miners", true, false, List.of(
+            new Member("Zulu", EnumPartyStatus.OWNER, true, 12, true),
+            new Member("Alpha", EnumPartyStatus.MEMBER, false, 7, false))));
+
+        ui.assertTextAt(COMPLETION_X, 77, header, BQTheme.DEFAULT.accentColor());
+        ui.assertTextAt(COMPLETION_X, 95, completion, BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(COMPLETION_X, 113, last, BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(127, 113, offline, BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(16, SUMMARY_Y, summary, BQTheme.DEFAULT.titleText());
+    }
+
+    @Test
+    void nextRenderUsesTheNewSoloSnapshot() throws Exception {
+        var ui = new Fixture(LEADER);
+        ui.snapshot(1);
+        ui.render();
+        ui.assertTextAt(COMPLETION_X, 95, "—", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(16, SUMMARY_Y, "You: — / Party average: —", BQTheme.DEFAULT.titleText());
+
+        QuestDatabase quests = new QuestDatabase();
+        for (int i = 1; i <= 12; i++) quests.createNew(new UUID(2, i)).setComplete(LEADER, 20);
+        ui.refresh(2, quests);
+        ui.render();
+        ui.assertTextAt(COMPLETION_X, 95, "12 completed", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(16, SUMMARY_Y, "You: 12 completed / Party average: 12.0", BQTheme.DEFAULT.titleText());
+    }
+
+    @Test
+    void positiveTeamSummaryLeavesIndividualCountsUnknown() throws Exception {
+        var ui = new Fixture(LEADER);
+        ui.party.setStatus(MEMBER, EnumPartyStatus.MEMBER);
+        ui.party.getProperties().setProperty(PartyInstance.SHARE_REWARDS, true);
+        QuestDatabase quests = new QuestDatabase();
+        quests.createNew(new UUID(2, 1)).setComplete(LEADER, 20);
+        quests.createNew(new UUID(2, 2)).setComplete(LEADER, 20);
+        ui.snapshot(1, quests);
+        ui.render();
+
+        ui.assertTextAt(COMPLETION_X, 95, "—", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(COMPLETION_X, 113, "—", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(16, SUMMARY_Y, "You: — / Party average: —", BQTheme.DEFAULT.titleText());
+        assertFalse(ui.has("0 completed") || ui.has("2 completed"));
+        assertEquals(List.of("Miners", "Leave party"), ui.raster.textCommands().stream()
+            .filter(text -> text.y() >= PANEL.y() && text.y() < ROWS.y() - 14)
+            .map(CanvasTextCommand::text).toList());
+    }
+
+    @Test
+    void offlineMemberKeepsLastConfirmedZeroWhenTheNewSnapshotIsAmbiguous() throws Exception {
+        var ui = new Fixture(LEADER);
+        ui.party.setStatus(MEMBER, EnumPartyStatus.MEMBER);
+        QuestDatabase quests = new QuestDatabase();
+        ui.snapshot(1, quests);
+        ui.render();
+        ui.assertTextAt(COMPLETION_X, 113, "0 completed", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(16, SUMMARY_Y, "You: 0 completed / Party average: 0.0", BQTheme.DEFAULT.titleText());
+
+        ui.online = Map.of(LEADER, "Zulu");
+        ui.render();
+        ui.assertTextAt(127, 113, "Offline", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(COMPLETION_X, 113, "Last 0", BQTheme.DEFAULT.titleText());
+
+        quests.createNew(new UUID(2, 1)).setComplete(LEADER, 20);
+        ui.refresh(2, quests);
+        ui.render();
+        ui.assertTextAt(COMPLETION_X, 95, "—", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(COMPLETION_X, 113, "Last 0", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(16, SUMMARY_Y, "You: — / Party average: —", BQTheme.DEFAULT.titleText());
+
+        ui.online = Map.of(LEADER, "Zulu", MEMBER, "Alpha");
+        ui.render();
+        ui.assertTextAt(127, 113, "Online", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(COMPLETION_X, 113, "—", BQTheme.DEFAULT.titleText());
+    }
+
+    @Test
+    void acceptedSnapshotsKeepCountsAcrossFramesAndDiscardThemWhenMembershipEnds() throws Exception {
+        var ui = new Fixture(LEADER);
+        ui.party.setStatus(MEMBER, EnumPartyStatus.MEMBER);
+        ui.online = Map.of(LEADER, "Zulu");
+        QuestDatabase quests = new QuestDatabase();
+        ui.snapshot(1, quests);
+        quests.createNew(new UUID(2, 1)).setComplete(LEADER, 20);
+        ui.refresh(2, quests);
+        ui.render();
+        ui.assertTextAt(COMPLETION_X, 113, "Last 0", BQTheme.DEFAULT.titleText());
+
+        ui.party.kickUser(MEMBER);
+        ui.refresh(3, quests);
+        ui.party.setStatus(MEMBER, EnumPartyStatus.MEMBER);
+        ui.refresh(4, quests);
+        ui.render();
+        ui.assertTextAt(COMPLETION_X, 113, "—", BQTheme.DEFAULT.titleText());
+
+        ui.refresh(5, new QuestDatabase());
+        ui.sync.close(ui.connection);
+        ui.sync.login(ui.connection, false);
+        ui.snapshot(6, quests);
+        ui.render();
+        ui.assertTextAt(COMPLETION_X, 113, "—", BQTheme.DEFAULT.titleText());
+    }
+
+    @Test
+    void compactLayoutKeepsCompletionClearOfMemberActions() {
+        int width = 230;
+        assertNotNull(PartyPanel.bounds(width, 171));
+        CanvasRect panelBounds = PartyPanel.bounds(width, HEIGHT);
+        CanvasRect rows = PartyPanel.rosterBounds(panelBounds);
+        var raster = new SoftwareCanvasDrawTarget(width, HEIGHT, Map.of(), 9);
+        var panel = new PartyPanel(raster, key -> switch (key.substring(KEY.length())) {
+            case "completed_count" -> "%s completed";
+            case "last_completed" -> "Last %s";
+            default -> key.substring(KEY.length());
+        });
+        var roster = new Roster("Miners", true, false, List.of(
+            new Member("Zulu", EnumPartyStatus.OWNER, true, 12, true),
+            new Member("Alpha", EnumPartyStatus.MEMBER, false, 7, false)));
+        panel.draw(panelBounds, roster, 0, null, null);
+
+        int x = rows.x() + rows.width() - 90;
+        int y = rows.y() + 27;
+        assertTrue(raster.textCommands().stream().anyMatch(text ->
+            text.x() == x && text.y() == y && text.text().equals("Last 7")));
+        assertEquals(BQTheme.DEFAULT.titleText(), raster.pixel(x, y + 8));
+        assertEquals(BQTheme.DEFAULT.disabledColor(), raster.pixel(x, y + 9));
+        assertEquals(BQTheme.DEFAULT.contentBackground(), raster.pixel(x + 8, y + 8));
     }
 
     @Test
@@ -256,10 +399,15 @@ class PartyPanelRasterTest {
         private final PartyPanel panel = new PartyPanel(raster, key -> lang.getProperty(key, key));
         private final UUID viewer;
         private final IParty party;
+        private Map<UUID, String> online = Map.of(LEADER, "Zulu", MEMBER, "Alpha");
 
         Fixture(UUID viewer) throws Exception {
+            this(viewer, "en_US");
+        }
+
+        Fixture(UUID viewer, String language) throws Exception {
             this.viewer = viewer;
-            try (var stream = getClass().getResourceAsStream("/assets/betterquesting/lang/en_US.lang");
+            try (var stream = getClass().getResourceAsStream("/assets/betterquesting/lang/" + language + ".lang");
                  var reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
                 lang.load(reader);
             }
@@ -271,12 +419,24 @@ class PartyPanelRasterTest {
         }
 
         Roster roster() {
-            return sync.roster(viewer, Map.of(LEADER, "Zulu", MEMBER, "Alpha"), id -> ADMIN.equals(id) ? "Bravo" : null);
+            return sync.roster(viewer, online, id -> {
+                if (MEMBER.equals(id)) return "Alpha";
+                return ADMIN.equals(id) ? "Bravo" : null;
+            });
         }
 
         void snapshot(long id) {
+            snapshot(id, null);
+        }
+
+        void snapshot(long id, QuestDatabase quests) {
             sync.accept(connection, new PartySyncTransportPackets.Reply(id,
-                PartySyncSnapshot.capture(parties, null, viewer, PartySyncRequest.everything())));
+                PartySyncSnapshot.capture(parties, quests, viewer, PartySyncRequest.everything())));
+        }
+
+        void refresh(long id, QuestDatabase quests) {
+            assertTrue(sync.send(PartySyncRequest.everything()));
+            snapshot(id, quests);
         }
 
         InviteSyncMessage postInvite(long duration) {
@@ -315,9 +475,13 @@ class PartyPanelRasterTest {
         }
 
         void render() {
+            render(roster());
+        }
+
+        void render(Roster roster) {
             raster.clear();
             var invitation = invites.notification();
-            panel.draw(PANEL, roster(), 0, sync.panelStatus(), invites.answerStatus());
+            panel.draw(PANEL, roster, 0, sync.panelStatus(), invites.answerStatus());
             if (invitation != null) {
                 panel.drawInvitation(TOAST, lang.getProperty(KEY + "invite.for_id").formatted(invitation.partyId()),
                     null, -1, -1);
@@ -338,6 +502,17 @@ class PartyPanelRasterTest {
 
         boolean has(String label) {
             return raster.textCommands().stream().anyMatch(text -> text.text().equals(label));
+        }
+
+        void assertTextAt(int x, int y, String value, int color) {
+            assertTrue(raster.textCommands().stream().anyMatch(text ->
+                text.x() == x && text.y() == y && text.text().equals(value)),
+                () -> "Expected " + value + " at (" + x + ", " + y + "), got " + raster.textCommands().stream()
+                    .filter(text -> text.x() == x && text.y() == y).map(CanvasTextCommand::text).toList());
+            int end = x + value.codePointCount(0, value.length());
+            assertEquals(color, raster.pixel(x, y));
+            assertEquals(color, raster.pixel(end - 1, y));
+            assertEquals(BQTheme.DEFAULT.contentBackground(), raster.pixel(end, y));
         }
     }
 }

@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.platform.fml.client;
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.api.enums.EnumPartyStatus;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.client.gui.PartyPanel;
 import com.github.postyizhan.betterquesting.network.party.PartySyncEntry;
 import com.github.postyizhan.betterquesting.network.party.PartySyncReply.Status;
@@ -15,6 +16,7 @@ import com.github.postyizhan.betterquesting.questing.party.PartyInstance;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -26,6 +28,7 @@ import moddedmite.rustedironcore.network.Network;
 import moddedmite.rustedironcore.network.Packet;
 import net.minecraft.EntityClientPlayerMP;
 import net.minecraft.Minecraft;
+import net.minecraft.NBTTagCompound;
 import net.minecraft.NetClientHandler;
 
 /** Owns the connection's remote party view on the client thread. */
@@ -42,11 +45,14 @@ public final class PartySyncClientWiring {
     private long nextId;
     private Pending pending;
     private Map<Integer, PartySyncEntry> entries = Map.of();
+    private Map<Integer, RosterSnapshot> rosters = Map.of();
     private Status status;
     private Long lastSentAt;
     private boolean refreshRequested;
 
     private record Pending(long id, long started, PartySyncRequest selection) {}
+
+    private record RosterSnapshot(PartyInstance party, Integer completion, Map<UUID, Integer> lastCompleted) {}
 
     PartySyncClientWiring(LongSupplier nanoClock, Consumer<Packet> sender) {
         this.nanoClock = nanoClock;
@@ -105,6 +111,7 @@ public final class PartySyncClientWiring {
         owner = null;
         pending = null;
         entries = Map.of();
+        rosters = Map.of();
         status = null;
         lastSentAt = null;
         refreshRequested = false;
@@ -166,14 +173,17 @@ public final class PartySyncClientWiring {
                     return;
                 }
             }
+            Map<Integer, PartySyncEntry> nextEntries;
             if (PartySyncRules.clearsBeforeApply(payload.merge())) {
-                entries = Map.copyOf(updates);
+                nextEntries = Map.copyOf(updates);
             } else {
                 Map<Integer, PartySyncEntry> merged = new HashMap<>(entries);
                 if (result.status() == Status.STALE_SELECTION) selected.forEach(merged::remove);
                 merged.putAll(updates);
-                entries = Map.copyOf(merged);
+                nextEntries = Map.copyOf(merged);
             }
+            rosters = updateRosters(nextEntries.keySet(), updates);
+            entries = nextEntries;
         }
         pending = null;
         status = result.status();
@@ -183,13 +193,49 @@ public final class PartySyncClientWiring {
         return entries;
     }
 
-    PartyPanel.Roster roster(UUID viewer, Map<UUID, String> online, Function<UUID, String> cachedName) {
-        if (viewer == null) return null;
-        for (PartySyncEntry entry : entries.values()) {
+    private Map<Integer, RosterSnapshot> updateRosters(Set<Integer> retained, Map<Integer, PartySyncEntry> updates) {
+        var next = new HashMap<>(rosters);
+        next.keySet().retainAll(retained);
+        for (PartySyncEntry entry : updates.values()) {
+            RosterSnapshot previous = next.remove(entry.partyId());
             var config = entry.config();
             if (config.hasKey(PartySyncSnapshot.INVITE_EXPIRY)) continue;
             PartyInstance party = new PartyInstance();
-            party.readFromNBT(config);
+            try {
+                party.readFromNBT(config);
+            } catch (RuntimeException invalidConfig) {
+                BetterQuestingMod.LOGGER.warn("BetterQuesting could not read the roster for party {}",
+                    entry.partyId(), invalidConfig);
+                continue;
+            }
+            List<UUID> members = party.getMembers();
+            if (members.isEmpty()) continue;
+            Integer completion = exactMemberCompletion(config);
+            var lastCompleted = new HashMap<UUID, Integer>();
+            for (UUID id : members) {
+                Integer last = completion;
+                if (last == null && previous != null) last = previous.lastCompleted().get(id);
+                if (last != null) lastCompleted.put(id, last);
+            }
+            next.put(entry.partyId(), new RosterSnapshot(party, completion, Map.copyOf(lastCompleted)));
+        }
+        return Map.copyOf(next);
+    }
+
+    private static Integer exactMemberCompletion(NBTTagCompound config) {
+        if (NbtCompat.getTagId(config, PartySyncSnapshot.COMPLETED_QUESTS) != 3) return null;
+        int total = config.getInteger(PartySyncSnapshot.COMPLETED_QUESTS);
+        // The total is the union of completed quests. It determines individual counts only
+        // when the union is empty or the original roster contains a single member.
+        return total >= 0 && (total == 0 || NbtCompat.getListOrEmpty(config, "members").tagCount() == 1) ? total : null;
+    }
+
+    PartyPanel.Roster roster(UUID viewer, Map<UUID, String> online, Function<UUID, String> cachedName) {
+        if (viewer == null) return null;
+        for (int partyId : entries.keySet()) {
+            RosterSnapshot snapshot = rosters.get(partyId);
+            if (snapshot == null) continue;
+            PartyInstance party = snapshot.party();
             EnumPartyStatus role = party.getStatus(viewer);
             if (role == null) continue;
 
@@ -198,7 +244,9 @@ public final class PartySyncClientWiring {
                 String onlineName = online.get(id);
                 String name = onlineName != null ? onlineName : cachedName.apply(id);
                 if (name == null || name.isBlank()) name = id.toString();
-                members.add(new PartyPanel.Member(name, party.getStatus(id), onlineName != null));
+                boolean isOnline = onlineName != null;
+                Integer completion = isOnline ? snapshot.completion() : snapshot.lastCompleted().get(id);
+                members.add(new PartyPanel.Member(name, party.getStatus(id), isOnline, completion, viewer.equals(id)));
             }
             return new PartyPanel.Roster(party.getProperties().getProperty(NativeProps.NAME),
                 role == EnumPartyStatus.OWNER, party.getProperties().getProperty(PartyInstance.SHARE_REWARDS), members);
