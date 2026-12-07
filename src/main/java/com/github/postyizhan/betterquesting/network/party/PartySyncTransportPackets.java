@@ -62,7 +62,26 @@ public final class PartySyncTransportPackets {
         if (result.status().wireId() < 0) throw new IllegalArgumentException("Invalid party-sync wire status");
         NBTTagCompound tag = PartySyncPayloadCodec.encode(result.payload());
         tag.setByte(RESULT, (byte) result.status().wireId());
-        return encode(id, tag, REPLY_LIMITS);
+        try {
+            return encode(id, tag, REPLY_LIMITS);
+        } catch (IllegalArgumentException failure) {
+            if (id <= 0 || !removeMemberCounts(tag)) throw failure;
+            // Keep the legacy snapshot available when the optional counts exceed the existing bounds.
+            return encode(id, tag, REPLY_LIMITS);
+        }
+    }
+
+    private static boolean removeMemberCounts(NBTTagCompound tag) {
+        var entries = tag.getTagList(PartySyncPayloadCodec.TAG_PARTY_LIST);
+        boolean removed = false;
+        for (int i = 0; i < entries.tagCount(); i++) {
+            var config = NbtCompat.getCompoundAt(entries, i).getCompoundTag(PartySyncPayloadCodec.TAG_PARTY_CONFIG);
+            if (config.hasKey(PartySyncSnapshot.MEMBER_COMPLETED_QUESTS)) {
+                config.removeTag(PartySyncSnapshot.MEMBER_COMPLETED_QUESTS);
+                removed = true;
+            }
+        }
+        return removed;
     }
 
     private static Optional<Reply> decodeReply(NBTTagCompound tag) {

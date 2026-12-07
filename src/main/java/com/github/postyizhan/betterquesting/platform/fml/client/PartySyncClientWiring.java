@@ -52,7 +52,8 @@ public final class PartySyncClientWiring {
 
     private record Pending(long id, long started, PartySyncRequest selection) {}
 
-    private record RosterSnapshot(PartyInstance party, Integer completion, Map<UUID, Integer> lastCompleted) {}
+    private record RosterSnapshot(PartyInstance party, Integer partyTotal, Map<UUID, Integer> completed,
+                                  Map<UUID, Integer> lastCompleted) {}
 
     PartySyncClientWiring(LongSupplier nanoClock, Consumer<Packet> sender) {
         this.nanoClock = nanoClock;
@@ -210,24 +211,32 @@ public final class PartySyncClientWiring {
             }
             List<UUID> members = party.getMembers();
             if (members.isEmpty()) continue;
-            Integer completion = exactMemberCompletion(config);
+            Integer partyTotal = readCompletion(config, PartySyncSnapshot.COMPLETED_QUESTS);
+            // The legacy total determines each count only for an empty union or a one-member wire roster.
+            Integer legacyCount = partyTotal != null
+                && (partyTotal == 0 || NbtCompat.getListOrEmpty(config, "members").tagCount() == 1) ? partyTotal : null;
+            var countKey = PartySyncSnapshot.MEMBER_COMPLETED_QUESTS;
+            var counts = NbtCompat.getTagId(config, countKey) == 10 ? config.getCompoundTag(countKey) : null;
+            var completed = new HashMap<UUID, Integer>();
             var lastCompleted = new HashMap<UUID, Integer>();
             for (UUID id : members) {
-                Integer last = completion;
+                Integer count = counts == null ? null : readCompletion(counts, id.toString());
+                if (count == null) count = legacyCount;
+                if (count != null) completed.put(id, count);
+                Integer last = count;
                 if (last == null && previous != null) last = previous.lastCompleted().get(id);
                 if (last != null) lastCompleted.put(id, last);
             }
-            next.put(entry.partyId(), new RosterSnapshot(party, completion, Map.copyOf(lastCompleted)));
+            next.put(entry.partyId(), new RosterSnapshot(party, partyTotal, Map.copyOf(completed),
+                Map.copyOf(lastCompleted)));
         }
         return Map.copyOf(next);
     }
 
-    private static Integer exactMemberCompletion(NBTTagCompound config) {
-        if (NbtCompat.getTagId(config, PartySyncSnapshot.COMPLETED_QUESTS) != 3) return null;
-        int total = config.getInteger(PartySyncSnapshot.COMPLETED_QUESTS);
-        // The total is the union of completed quests. It determines individual counts only
-        // when the union is empty or the original roster contains a single member.
-        return total >= 0 && (total == 0 || NbtCompat.getListOrEmpty(config, "members").tagCount() == 1) ? total : null;
+    private static Integer readCompletion(NBTTagCompound tag, String key) {
+        if (NbtCompat.getTagId(tag, key) != 3) return null;
+        int count = tag.getInteger(key);
+        return count >= 0 ? count : null;
     }
 
     PartyPanel.Roster roster(UUID viewer, Map<UUID, String> online, Function<UUID, String> cachedName) {
@@ -245,11 +254,12 @@ public final class PartySyncClientWiring {
                 String name = onlineName != null ? onlineName : cachedName.apply(id);
                 if (name == null || name.isBlank()) name = id.toString();
                 boolean isOnline = onlineName != null;
-                Integer completion = isOnline ? snapshot.completion() : snapshot.lastCompleted().get(id);
+                Integer completion = (isOnline ? snapshot.completed() : snapshot.lastCompleted()).get(id);
                 members.add(new PartyPanel.Member(name, party.getStatus(id), isOnline, completion, viewer.equals(id)));
             }
             return new PartyPanel.Roster(party.getProperties().getProperty(NativeProps.NAME),
-                role == EnumPartyStatus.OWNER, party.getProperties().getProperty(PartyInstance.SHARE_REWARDS), members);
+                role == EnumPartyStatus.OWNER, party.getProperties().getProperty(PartyInstance.SHARE_REWARDS),
+                snapshot.partyTotal(), members);
         }
         return null;
     }

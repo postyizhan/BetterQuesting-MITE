@@ -33,7 +33,11 @@ public final class PartyPanel {
     /** A missing completion count is represented by null. For offline members this is the last known count. */
     public record Member(String name, EnumPartyStatus role, boolean online, Integer completion, boolean viewer) {}
 
-    public record Roster(String name, boolean leader, boolean sharesRewards, List<Member> members) {
+    public record Roster(String name, boolean leader, boolean sharesRewards, Integer partyTotal, List<Member> members) {
+        public Roster(String name, boolean leader, boolean sharesRewards, List<Member> members) {
+            this(name, leader, sharesRewards, null, members);
+        }
+
         public Roster {
             members = members.stream().sorted(Comparator
                 .comparing((Member member) -> member.role() != EnumPartyStatus.OWNER)
@@ -127,8 +131,7 @@ public final class PartyPanel {
             button(new CanvasRect(left + width - 64, top + 3, 64, 16), label("leave"), false, false);
             drawRoster(panel, roster, Math.max(0, Math.min(offset, maxOffset(panel, roster))));
             drawComparison(left, bottom - 51, width, roster);
-            text(left, bottom - 31, width, label(roster.sharesRewards() ? "rewards_on" : "rewards_off"),
-                THEME.titleText());
+            drawPartySummary(left, bottom - 31, width, roster);
         }
         String status = syncStatus == null ? label("actions_unavailable") : translate.apply(syncStatus);
         text(left, bottom - 21, width, status, THEME.titleText());
@@ -147,6 +150,17 @@ public final class PartyPanel {
         } else {
             text(left, y, width, summary, THEME.titleText());
         }
+    }
+
+    private void drawPartySummary(int left, int y, int width, Roster roster) {
+        String rewards = label(roster.sharesRewards() ? "rewards_on" : "rewards_off");
+        if (roster.partyTotal() != null) {
+            String total = format("party_total", roster.partyTotal().toString());
+            int totalWidth = Math.min(width, target.textWidth(total));
+            text(left + width - totalWidth, y, totalWidth, total, THEME.titleText());
+            width = Math.max(0, width - totalWidth - 6);
+        }
+        if (width > 0) text(left, y, width, rewards, THEME.titleText());
     }
 
     private void drawRoster(CanvasRect panel, Roster roster, int offset) {
