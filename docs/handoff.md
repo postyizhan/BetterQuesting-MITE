@@ -127,7 +127,7 @@ GUI 主题与面板骨架从干净副本的 **4215 / 0 / 0 / 0** 增至 **4235 /
 
 | 项 | 值 | 复现命令 |
 |---|---|---|
-| 提交数 | 433（2026-12-07 02:3x 实测） | `git log --oneline \| wc -l` |
+| 提交数 | 450（2026-12-07 11:1x 实测） | `git log --oneline \| wc -l` |
 | HEAD 提交信息 | `docs: 补基线增量链并记录重复子卡处置（§12.101）`（其前两个是 `docs: 夜间串行循环收尾（§12.100）` 与 `docs: 同步基线到 3865/0 并记录 bq_standard 两条通道（§12.99）`） | `git log -3 --format=%s` |
 | 分支与远端 | 写作时 `origin/main == 3ed6cda`，本地只领先本条 docs 提交；本条 push 后 `main` 与 `origin/main` **一致**（0 领先 / 0 落后） | `git status -sb; git rev-list --left-right --count origin/main...HEAD` |
 | 工作树 | 本条 docs 提交**只含 `docs/`** | `git status --porcelain` |
