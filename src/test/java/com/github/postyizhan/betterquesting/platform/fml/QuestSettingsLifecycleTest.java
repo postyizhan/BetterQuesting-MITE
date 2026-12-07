@@ -1,7 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import static com.github.postyizhan.betterquesting.core.storage.StorageRecoveryAssertions.assertIsolated;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -101,7 +101,7 @@ class QuestSettingsLifecycleTest {
             "{\"betterquesting:10\":{\"pack_name:8\":\"WrongType\"},\"mitePortFormat:3\":2}",
             "{\"pack_name:8\":"
         )) {
-            Files.writeString(dataDirectory.resolve(QuestSettingsPersistence.PATH), original);
+            Path target = Files.writeString(dataDirectory.resolve(QuestSettingsPersistence.PATH), original);
             QuestSettings settings = new QuestSettings();
             settings.setProperty(NativeProps.PACK_NAME, "Stale");
             QuestSettingsLifecycle lifecycle = new QuestSettingsLifecycle(
@@ -109,17 +109,17 @@ class QuestSettingsLifecycleTest {
 
             assertEquals(JsonDocumentStore.Outcome.QUARANTINED,
                 lifecycle.onServerStarted());
+            Path isolated = assertIsolated(target, original.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             assertEquals("", settings.getProperty(NativeProps.PACK_NAME));
             assertEquals(LoginSettingsSnapshot.capture(new QuestSettings()), lifecycle.captureSyncSnapshot());
             settings.setProperty(NativeProps.PACK_NAME, "DefaultsStayActive");
 
             lifecycle.onWorldSave();
-            assertArrayEquals(original.getBytes(java.nio.charset.StandardCharsets.UTF_8),
-                Files.readAllBytes(dataDirectory.resolve(QuestSettingsPersistence.PATH)));
+            assertFalse(Files.exists(target));
             lifecycle.onServerStopping();
 
-            assertArrayEquals(original.getBytes(java.nio.charset.StandardCharsets.UTF_8),
-                Files.readAllBytes(dataDirectory.resolve(QuestSettingsPersistence.PATH)));
+            assertFalse(Files.exists(target));
+            assertEquals(original, Files.readString(isolated));
             assertEquals("", settings.getProperty(NativeProps.PACK_NAME));
         }
     }
@@ -191,6 +191,7 @@ class QuestSettingsLifecycleTest {
             return delegate.list(path, suffix);
         }
         @Override public boolean delete(String path) throws IOException { return delegate.delete(path); }
+        @Override public String isolate(String path) throws IOException { return delegate.isolate(path); }
         @Override public void appendLine(String path, String line) throws IOException {
             delegate.appendLine(path, line);
         }

@@ -1,10 +1,19 @@
 package com.github.postyizhan.betterquesting.core.storage.json;
 
+import com.github.postyizhan.betterquesting.core.storage.StorageRecoveryReport;
+import com.github.postyizhan.betterquesting.core.storage.StorageRecoveryReport.Recovery;
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.function.ToIntFunction;
 import net.minecraft.NBTTagCompound;
 
 /**
@@ -30,15 +39,26 @@ public final class JsonDocumentStore {
     private final WorldStorage storage;
     private final NbtJsonCodec codec;
     private final NbtJsonDiagnostics diagnostics;
+    private final StorageRecoveryReport recovery;
 
     public JsonDocumentStore(WorldStorage storage) {
         this(storage, new NbtJsonCodec(), NbtJsonDiagnostics.IGNORE);
     }
 
+    public JsonDocumentStore(WorldStorage storage, StorageRecoveryReport recovery) {
+        this(storage, new NbtJsonCodec(), NbtJsonDiagnostics.IGNORE, recovery);
+    }
+
     public JsonDocumentStore(WorldStorage storage, NbtJsonCodec codec, NbtJsonDiagnostics diagnostics) {
+        this(storage, codec, diagnostics, new StorageRecoveryReport());
+    }
+
+    private JsonDocumentStore(WorldStorage storage, NbtJsonCodec codec, NbtJsonDiagnostics diagnostics,
+        StorageRecoveryReport recovery) {
         this.storage = Objects.requireNonNull(storage, "storage");
         this.codec = Objects.requireNonNull(codec, "codec");
         this.diagnostics = Objects.requireNonNull(diagnostics, "diagnostics");
+        this.recovery = Objects.requireNonNull(recovery, "recovery");
     }
 
     /**
@@ -70,6 +90,111 @@ public final class JsonDocumentStore {
     /** Copies a document aside using the same recovery naming rule as a parse failure. */
     public String quarantine(String relativePath) throws IOException {
         return quarantineCopy(relativePath);
+    }
+
+    public <T> RecoveredDocument<T> loadRecovering(String path, ToIntFunction<NBTTagCompound> count,
+        DocumentReader<T> reader) throws IOException {
+        return loadRecovering(path, 0, count, reader);
+    }
+
+    /** Returns -1 when the expected list is missing or unreadable. */
+    public static int countRecords(NBTTagCompound root, String key) {
+        return NbtCompat.getTagId(root, key) == 9 ? root.getTagList(key).tagCount() : -1;
+    }
+
+    /**
+     * Loads a world snapshot. The reader validates and decodes into detached state. Malformed
+     * content permits a fallback, while read failures and unsupported data propagate unchanged.
+     */
+    public <T> RecoveredDocument<T> loadRecovering(String path, int maxBytes,
+        ToIntFunction<NBTTagCompound> count, DocumentReader<T> reader) throws IOException {
+        return applyRecovery(prepareRecovery(path, maxBytes, count, reader));
+    }
+
+    /** Recovers a JSON document with a format-specific reader that validates and counts its entries. */
+    public RecoveredDocument<Integer> recoverWithReader(String path, WorldStorage.InputReader<Integer> reader)
+        throws IOException {
+        return applyRecovery(prepareRecovery(path, input -> {
+            try {
+                int count = reader.read(input);
+                return new Candidate<>(count, OptionalInt.of(count), null);
+            } catch (MalformedJsonDocumentException malformed) {
+                return new Candidate<Integer>(null, malformed.entryCount(), malformed.getMessage());
+            }
+        }));
+    }
+
+    /** Validates both generations before applying any recovery changes on disk. */
+    public <T> RecoveryPlan<T> prepareRecovery(String path, int maxBytes,
+        ToIntFunction<NBTTagCompound> count, DocumentReader<T> reader) throws IOException {
+        return prepareRecovery(path, input -> readCandidate(input, maxBytes, count, reader));
+    }
+
+    private <T> RecoveryPlan<T> prepareRecovery(String path, WorldStorage.InputReader<Candidate<T>> reader)
+        throws IOException {
+        Candidate<T> primary = storage.read(path, reader).orElseGet(Candidate::absent);
+        Candidate<T> backup = primary.value() == null ? storage.read(path + ".bak", reader).orElseGet(Candidate::absent)
+            : Candidate.absent();
+        return new RecoveryPlan<>(path, primary, backup);
+    }
+
+    public <T> RecoveredDocument<T> applyRecovery(RecoveryPlan<T> plan) throws IOException {
+        Candidate<T> primary = plan.primary;
+        Candidate<T> backup = plan.backup;
+        if (primary.value() != null) return new RecoveredDocument<>(Outcome.LOADED, primary.value(), null);
+        if (!plan.requiresRecovery()) {
+            return new RecoveredDocument<>(Outcome.ABSENT, null, null);
+        }
+
+        String path = plan.path;
+        String backupPath = path + ".bak";
+        List<String> isolated = new ArrayList<>(2);
+        if (backup.problem() != null) isolated.add(storage.isolate(backupPath));
+        if (primary.problem() != null) isolated.add(storage.isolate(path));
+        String detail = path + ": " + primary.description() + "; " + backupPath + ": " + backup.description();
+        OptionalInt discarded = primary.problem() != null ? primary.entryCount()
+            : backup.problem() != null ? backup.entryCount() : OptionalInt.of(0);
+        if (backup.value() != null) {
+            storage.restoreBackup(path);
+            recovery.record(new Recovery(path, Optional.of(backupPath), backup.entryCount().orElse(0),
+                discarded, isolated, detail));
+            return new RecoveredDocument<>(Outcome.LOADED, backup.value(), null);
+        }
+        recovery.record(new Recovery(path, Optional.empty(), 0, discarded, isolated, detail));
+        return new RecoveredDocument<>(Outcome.QUARANTINED, null, detail);
+    }
+
+    private <T> Candidate<T> readCandidate(InputStream input, int maxBytes,
+        ToIntFunction<NBTTagCompound> count, DocumentReader<T> reader) throws IOException {
+        NBTTagCompound root;
+        try {
+            var document = JsonDocuments.parseObject(bounded(input, maxBytes));
+            for (var entry : document.entrySet()) {
+                if (entry.getKey().endsWith(":9") && !entry.getValue().isJsonObject()
+                    && !entry.getValue().isJsonArray()) {
+                    throw new MalformedJsonDocumentException("Expected a list at " + entry.getKey());
+                }
+            }
+            root = codec.toNbt(document, new NBTTagCompound(), true);
+        } catch (MalformedJsonDocumentException malformed) {
+            return new Candidate<>(null, malformed.entryCount(), malformed.getMessage());
+        }
+        int entries = count.applyAsInt(root);
+        OptionalInt entryCount = entries < 0 ? OptionalInt.empty() : OptionalInt.of(entries);
+        try {
+            return new Candidate<>(Objects.requireNonNull(reader.read(root)), entryCount, null);
+        } catch (MalformedJsonDocumentException malformed) {
+            return new Candidate<>(null, entryCount, malformed.getMessage());
+        }
+    }
+
+    private static InputStream bounded(InputStream input, int maxBytes) throws IOException {
+        if (maxBytes == 0) return input;
+        byte[] bytes = input.readNBytes(maxBytes + 1);
+        if (bytes.length > maxBytes) {
+            throw new OversizedJsonDocumentException("document exceeds " + maxBytes + " bytes");
+        }
+        return new ByteArrayInputStream(bytes);
     }
 
     /**
@@ -135,6 +260,44 @@ public final class JsonDocumentStore {
         ABSENT,
         LOADED,
         QUARANTINED
+    }
+
+    @FunctionalInterface
+    public interface DocumentReader<T> {
+        T read(NBTTagCompound root) throws IOException;
+    }
+
+    public record RecoveredDocument<T>(Outcome outcome, T value, String issue) {}
+
+    public static final class RecoveryPlan<T> {
+        private final String path;
+        private final Candidate<T> primary;
+        private final Candidate<T> backup;
+
+        private RecoveryPlan(String path, Candidate<T> primary, Candidate<T> backup) {
+            this.path = path;
+            this.primary = primary;
+            this.backup = backup;
+        }
+
+        public boolean requiresRecovery() {
+            return primary.problem() != null || backup.problem() != null || restoresBackup();
+        }
+
+        public boolean restoresBackup() {
+            return backup.value() != null;
+        }
+    }
+
+    private record Candidate<T>(T value, OptionalInt entryCount, String problem) {
+        static <T> Candidate<T> absent() {
+            return new Candidate<>(null, OptionalInt.empty(), null);
+        }
+
+        String description() {
+            if (value != null) return "valid";
+            return problem == null ? "missing" : problem;
+        }
     }
 
     /** Load outcome plus the resulting root; the root is empty unless {@link Outcome#LOADED}. */

@@ -2,6 +2,7 @@ package com.github.postyizhan.betterquesting.storage;
 
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonSchemaFields;
+import com.github.postyizhan.betterquesting.core.storage.json.MalformedJsonDocumentException;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.NbtUuid.UuidValueType;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
@@ -82,88 +83,49 @@ public final class QuestDatabasePersistence {
         preservedEmbeddedQuestSettings = null;
         lastMigrationReport = Optional.empty();
         clearDatabases();
-        JsonDocumentStore.LoadResult result;
-        try {
-            result = store.load(PATH, true);
-        } catch (IOException | RuntimeException failure) {
-            clearDatabases();
-            throw failure;
-        }
+        var result = store.loadRecovering(PATH, root -> JsonDocumentStore.countRecords(root, "questDatabase"),
+            root -> readDatabase(root, onStageComplete));
+        if (result.outcome() == JsonDocumentStore.Outcome.QUARANTINED) return result.outcome();
 
-        if (result.outcome() != JsonDocumentStore.Outcome.LOADED) {
-            clearDatabases();
-            writesDisabled = result.outcome() != JsonDocumentStore.Outcome.ABSENT;
-            if (result.outcome() == JsonDocumentStore.Outcome.ABSENT && migrationReport != null) {
-                try {
-                    lastMigrationReport = migrationReport.recordUnresolvedTaskFactories(quests);
-                    if (lastMigrationReport.isPresent()
-                        && lastMigrationReport.orElseThrow().status() == MigrationReport.Status.BLOCKED) {
-                        sessionBlocked = true;
-                        writesDisabled = true;
-                        return JsonDocumentStore.Outcome.QUARANTINED;
-                    }
-                } catch (IOException | RuntimeException failure) {
-                    clearDatabases();
-                    writesDisabled = true;
-                    throw failure;
-                }
-            }
-            return result.outcome();
-        }
-        onStageComplete.accept(LoadStage.DOCUMENT_READ);
-        if (!JsonSchemaFields.isCompatibleMitePortFormat(result.root())) {
-            clearDatabases();
-            writesDisabled = true;
-            store.quarantine(PATH);
-            return JsonDocumentStore.Outcome.QUARANTINED;
-        }
-
-        if (!validDatabaseRoot(result.root())) {
-            clearDatabases();
-            writesDisabled = true;
-            store.quarantine(PATH);
-            return JsonDocumentStore.Outcome.QUARANTINED;
-        }
-        onStageComplete.accept(LoadStage.ROOT_VALIDATED);
-
-        QuestDatabase loadedQuests;
-        QuestLineDatabase loadedQuestLines = new QuestLineDatabase();
-        NBTBase loadedEmbeddedQuestSettings = result.root().hasKey("questSettings")
-            ? result.root().getTag("questSettings").copy()
-            : null;
-        try {
-            loadedQuests = QuestDatabase.readDefinitions(NbtCompat.getListOrEmpty(result.root(), "questDatabase"));
-            loadedQuestLines.readFromNBT(NbtCompat.getListOrEmpty(result.root(), "questLines"), false);
-        } catch (RuntimeException failure) {
-            clearDatabases();
-            throw failure;
-        }
-        if (!readRetiredQuests(result.root(), loadedQuests)) {
-            store.quarantine(PATH);
-            return JsonDocumentStore.Outcome.QUARANTINED;
-        }
+        LoadedDatabase loaded = result.value();
         if (migrationReport != null) {
-            try {
-                lastMigrationReport = migrationReport.recordUnresolvedTaskFactories(loadedQuests);
-                if (lastMigrationReport.isPresent()
-                    && lastMigrationReport.orElseThrow().status() == MigrationReport.Status.BLOCKED) {
-                    sessionBlocked = true;
-                    clearDatabases();
-                    writesDisabled = true;
-                    return JsonDocumentStore.Outcome.QUARANTINED;
-                }
-            } catch (IOException | RuntimeException failure) {
-                clearDatabases();
-                writesDisabled = true;
-                throw failure;
+            lastMigrationReport = migrationReport.recordUnresolvedTaskFactories(
+                loaded == null ? quests : loaded.quests());
+            if (lastMigrationReport.isPresent()
+                && lastMigrationReport.orElseThrow().status() == MigrationReport.Status.BLOCKED) {
+                sessionBlocked = true;
+                return JsonDocumentStore.Outcome.QUARANTINED;
             }
         }
-        replaceDatabases(loadedQuests, loadedQuestLines);
-        preservedEmbeddedQuestSettings = loadedEmbeddedQuestSettings;
-        if (result.root().hasKey(EDIT_REVISION)) editRevision = result.root().getLong(EDIT_REVISION);
+        if (loaded != null) {
+            replaceDatabases(loaded.quests(), loaded.lines());
+            preservedEmbeddedQuestSettings = loaded.settings();
+            editRevision = loaded.revision();
+        }
         writesDisabled = false;
         return result.outcome();
     }
+
+    private LoadedDatabase readDatabase(NBTTagCompound root, Consumer<LoadStage> onStageComplete)
+        throws MalformedJsonDocumentException {
+        onStageComplete.accept(LoadStage.DOCUMENT_READ);
+        if (!JsonSchemaFields.isCompatibleMitePortFormat(root) || !validDatabaseRoot(root)) {
+            throw new MalformedJsonDocumentException("Invalid quest database root or schema");
+        }
+        onStageComplete.accept(LoadStage.ROOT_VALIDATED);
+        NBTTagList definitions = root.getTagList("questDatabase");
+        NBTTagList lines = root.getTagList("questLines");
+        QuestDatabase loadedQuests = QuestDatabase.readDefinitions(definitions);
+        QuestLineDatabase loadedQuestLines = new QuestLineDatabase();
+        loadedQuestLines.readFromNBT(lines, false);
+        if (!readRetiredQuests(root, loadedQuests)) {
+            throw new MalformedJsonDocumentException("Invalid retired quest records");
+        }
+        NBTBase settings = root.hasKey("questSettings") ? root.getTag("questSettings").copy() : null;
+        return new LoadedDatabase(loadedQuests, loadedQuestLines, settings, root.getLong(EDIT_REVISION));
+    }
+
+    private record LoadedDatabase(QuestDatabase quests, QuestLineDatabase lines, NBTBase settings, long revision) {}
 
     enum LoadStage { DOCUMENT_READ, ROOT_VALIDATED }
 

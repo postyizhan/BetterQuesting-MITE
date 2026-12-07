@@ -111,7 +111,9 @@ public final class QuestClaimPersistence {
     }
 
     public void discard(UUID playerId, UUID questId) throws IOException {
-        storage.delete(pathFor(playerId, questId));
+        String path = pathFor(playerId, questId);
+        storage.delete(path + ".bak");
+        storage.delete(path);
     }
 
     /** Serializes competing payouts for the same claim. */

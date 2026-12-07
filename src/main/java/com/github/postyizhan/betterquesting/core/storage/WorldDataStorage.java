@@ -92,7 +92,7 @@ public final class WorldDataStorage {
 
     /**
      * Lists regular files with the requested suffix, excluding names containing {@code .DS_Store}
-     * or {@code malformed_}. Upstream applied the suffix while enumerating and those two contains
+     * or {@code malformed_}, and recovery evidence. Upstream applied the suffix while enumerating and those two contains
      * checks while reading; this port deliberately merges both stages here because it has no
      * matching read-side skip. Name filters run before the regular-file stat. Unlike upstream,
      * stat failures are treated as non-regular entries and therefore omitted without logging.
@@ -106,7 +106,8 @@ public final class WorldDataStorage {
                     String name = path.getFileName().toString();
                     return name.endsWith(suffix)
                         && !name.contains(".DS_Store")
-                        && !name.contains("malformed_");
+                        && !name.contains("malformed_")
+                        && !name.contains(".corrupt-");
                 })
                 .filter(Files::isRegularFile)
                 .map(path -> path.getFileName().toString())
@@ -198,10 +199,6 @@ public final class WorldDataStorage {
         atomicFiles.write(resolve(relativePath), writer);
     }
 
-    void writeRequiringAtomicMove(String relativePath, AtomicFileStorage.OutputWriter writer) throws IOException {
-        atomicFiles.writeRequiringAtomicMove(resolve(relativePath), writer);
-    }
-
     /**
      * Replaces a file only if {@code validator} accepts the finished temporary file. Format
      * knowledge stays with the caller; this class never inspects the payload.
@@ -213,6 +210,14 @@ public final class WorldDataStorage {
 
     public Optional<Path> backup(String relativePath) throws IOException {
         return atomicFiles.backup(resolve(relativePath));
+    }
+
+    String isolate(String relativePath) throws IOException {
+        return root.relativize(atomicFiles.isolate(resolve(relativePath))).toString().replace('\\', '/');
+    }
+
+    void restoreBackup(String relativePath) throws IOException {
+        atomicFiles.restoreBackup(resolve(relativePath));
     }
 
     private void throwIfStorageLayoutIsNotDirectory(Path path) throws IOException {

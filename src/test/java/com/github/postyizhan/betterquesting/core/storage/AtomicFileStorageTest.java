@@ -48,14 +48,20 @@ class AtomicFileStorageTest {
     }
 
     @Test
-    void overwritesFileWithoutImplicitBackup() throws IOException {
+    void rotatesThePreviousVersionIntoOneBackup() throws IOException {
         Path target = temporaryDirectory.resolve("QuestDatabase.json");
+        Path backup = temporaryDirectory.resolve("QuestDatabase.json.bak");
+        AtomicFileStorage storage = storage();
         Files.writeString(target, "old");
 
-        storage().write(target, output -> output.write("new".getBytes(StandardCharsets.UTF_8)));
+        storage.write(target, output -> output.write("new".getBytes(StandardCharsets.UTF_8)));
 
         assertEquals("new", Files.readString(target));
-        assertEquals(List.of("QuestDatabase.json"), fileNames(temporaryDirectory));
+        assertEquals("old", Files.readString(backup));
+        storage.write(target, output -> output.write("latest".getBytes(StandardCharsets.UTF_8)));
+        assertEquals("latest", Files.readString(target));
+        assertEquals("new", Files.readString(backup));
+        assertEquals(List.of("QuestDatabase.json", "QuestDatabase.json.bak"), fileNames(temporaryDirectory));
     }
 
     @Test
@@ -112,50 +118,44 @@ class AtomicFileStorageTest {
     }
 
     @Test
-    void fallsBackWhenAtomicMoveIsUnsupported() throws IOException {
-        AtomicBoolean fallbackUsed = new AtomicBoolean();
-        AtomicFileStorage.NioMoveStrategy delegate = new AtomicFileStorage.NioMoveStrategy();
-        AtomicFileStorage.MoveStrategy moves = new AtomicFileStorage.MoveStrategy() {
-            @Override
-            public void moveAtomically(Path source, Path target) throws IOException {
-                throw new AtomicMoveNotSupportedException(source.toString(), target.toString(), "injected");
-            }
-
-            @Override
-            public void moveNonAtomically(Path source, Path target) throws IOException {
-                fallbackUsed.set(true);
-                delegate.moveNonAtomically(source, target);
-            }
+    void unsupportedAtomicMovePreservesBothPreviousVersions() throws IOException {
+        AtomicFileStorage.MoveStrategy moves = (source, target) -> {
+            throw new AtomicMoveNotSupportedException(source.toString(), target.toString(), "injected");
         };
         AtomicFileStorage storage = new AtomicFileStorage(Clock.fixed(FIXED_TIME, ZoneOffset.UTC), moves);
-        Path target = temporaryDirectory.resolve("LifeDatabase.json");
+        Path target = Files.writeString(temporaryDirectory.resolve("LifeDatabase.json"), "current");
+        Path backup = Files.writeString(temporaryDirectory.resolve("LifeDatabase.json.bak"), "previous");
 
-        storage.write(target, output -> output.write("fallback".getBytes(StandardCharsets.UTF_8)));
-
-        assertTrue(fallbackUsed.get());
-        assertEquals("fallback", Files.readString(target));
+        assertThrows(AtomicMoveNotSupportedException.class, () -> storage.write(target, output -> output.write(1)));
+        assertEquals("current", Files.readString(target));
+        assertEquals("previous", Files.readString(backup));
+        assertEquals(List.of("LifeDatabase.json", "LifeDatabase.json.bak"), fileNames(temporaryDirectory));
     }
 
     @Test
-    void requiredAtomicMoveFailurePreservesThePreviousRecord() throws IOException {
-        var moves = new AtomicFileStorage.MoveStrategy() {
-            @Override
-            public void moveAtomically(Path source, Path target) throws IOException {
-                throw new AtomicMoveNotSupportedException(source.toString(), target.toString(), "injected");
+    void interruptionAfterStagingKeepsTheOldPrimaryReadable() throws IOException {
+        Path target = Files.writeString(temporaryDirectory.resolve("QuestDatabase.json"), "current");
+        Path backup = temporaryDirectory.resolve("QuestDatabase.json.bak");
+        AtomicFileStorage.NioMoveStrategy delegate = new AtomicFileStorage.NioMoveStrategy();
+        AtomicFileStorage.MoveStrategy moves = (source, destination) -> {
+            if (!destination.equals(target)) {
+                delegate.moveAtomically(source, destination);
+                return;
             }
 
-            @Override
-            public void moveNonAtomically(Path source, Path target) {
-                throw new AssertionError("a claim checkpoint must not use a non-atomic move");
-            }
+            assertEquals("QuestDatabase.json.tmp", source.getFileName().toString());
+            assertEquals("staged", Files.readString(source));
+            assertEquals("current", Files.readString(destination));
+            assertEquals("current", Files.readString(backup));
+            throw new IOException("interrupted before primary rename");
         };
         var storage = new AtomicFileStorage(Clock.fixed(FIXED_TIME, ZoneOffset.UTC), moves);
-        Path target = Files.writeString(temporaryDirectory.resolve("quest.claim"), "previous");
 
-        assertThrows(AtomicMoveNotSupportedException.class,
-            () -> storage.writeRequiringAtomicMove(target, output -> output.write(2)));
-        assertEquals("previous", Files.readString(target));
-        assertFalse(Files.exists(temporaryDirectory.resolve("quest.claim.tmp")));
+        assertEquals("interrupted before primary rename", assertThrows(IOException.class, () ->
+            storage.write(target, output -> output.write("staged".getBytes(StandardCharsets.UTF_8)))).getMessage());
+        assertEquals("current", Files.readString(target));
+        assertEquals("current", Files.readString(backup));
+        assertEquals(List.of("QuestDatabase.json", "QuestDatabase.json.bak"), fileNames(temporaryDirectory));
     }
 
     @Test

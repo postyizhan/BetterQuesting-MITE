@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import static com.github.postyizhan.betterquesting.core.storage.StorageRecoveryAssertions.assertIsolated;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -228,7 +229,7 @@ final class HardcoreLifeWiringTest {
     }
 
     @Test
-    void corruptLifePolicyDisablesMutationsAndPreservesOriginalFile() throws IOException {
+    void corruptLifePolicyDisablesMutationsAndPreservesEvidence() throws IOException {
         Path file = dir.resolve(LifeDatabasePersistence.PATH);
         String text = """
             {"format:8":"3.1.0","mitePortFormat:8":"1",
@@ -238,7 +239,7 @@ final class HardcoreLifeWiringTest {
         var lifecycle = new LifeDatabaseLifecycle(new DirectoryWorldStorage(dir), new LifeDatabase(), "test");
         assertEquals(JsonDocumentStore.Outcome.QUARANTINED, lifecycle.onServerStarted());
         assertThrows(IOException.class, () -> lifecycle.recordDeath(ALICE));
-        assertEquals(text, Files.readString(file));
+        assertIsolated(file, text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     private LivesAdminCommand.Result run(LifeDatabaseLifecycle lifecycle, String... args) throws IOException {

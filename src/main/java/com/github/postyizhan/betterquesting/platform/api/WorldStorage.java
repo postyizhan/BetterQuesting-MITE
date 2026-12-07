@@ -63,8 +63,8 @@ public interface WorldStorage {
     void appendLine(String relativePath, String line) throws IOException;
 
     /**
-     * Replaces a file without an implicit backup, matching upstream's normal save path. Call
-     * {@link #backup(String)} explicitly at version-upgrade or malformed-input recovery points.
+     * Atomically replaces a file after rotating its current contents into a single sibling
+     * {@code .bak}. Explicit migration evidence is available through {@link #backup(String)}.
      */
     void writeAtomically(String relativePath, OutputWriter writer) throws IOException;
 
@@ -85,6 +85,16 @@ public interface WorldStorage {
         throws IOException;
 
     Optional<Path> backup(String relativePath) throws IOException;
+
+    /** Moves a rejected file to a unique sibling named {@code <name>.corrupt-<timestamp>}. */
+    default String isolate(String relativePath) throws IOException {
+        throw new IOException("World storage does not support isolation");
+    }
+
+    /** Copies the validated rolling backup to the primary path without rotating either version. */
+    default void restoreBackup(String relativePath) throws IOException {
+        throw new IOException("World storage does not support backup restoration");
+    }
 
     void flush() throws IOException;
 

@@ -14,6 +14,7 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Reader;
 import java.io.Writer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -47,7 +48,7 @@ public final class JsonDocuments {
      *     object
      */
     public static JsonObject parseObject(InputStream input) throws IOException {
-        Reader reader = new InputStreamReader(input, StandardCharsets.UTF_8);
+        Reader reader = new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder());
         JsonElement parsed;
         try {
             parsed = new JsonParser().parse(reader);
@@ -55,8 +56,11 @@ public final class JsonDocuments {
             // Gson wraps the underlying IOException; unwrap it so IO problems are not reported as
             // malformed content.
             Throwable cause = ioFailure.getCause();
-            if (cause instanceof IOException) {
-                throw (IOException) cause;
+            if (cause instanceof CharacterCodingException encoding) {
+                throw new MalformedJsonDocumentException("Malformed UTF-8 document", encoding);
+            }
+            if (cause instanceof IOException io) {
+                throw io;
             }
             throw ioFailure;
         } catch (JsonSyntaxException syntaxFailure) {

@@ -7,7 +7,6 @@ import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
 import com.github.postyizhan.betterquesting.api.util.NbtUuid.UuidValueType;
 import com.github.postyizhan.betterquesting.api.util.UuidConverter;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
-import com.github.postyizhan.betterquesting.core.storage.json.JsonDocuments;
 import com.github.postyizhan.betterquesting.core.storage.json.MalformedJsonDocumentException;
 import com.github.postyizhan.betterquesting.core.storage.json.NbtJsonCodec;
 import com.github.postyizhan.betterquesting.core.storage.json.OversizedJsonDocumentException;
@@ -27,7 +26,6 @@ import com.github.postyizhan.betterquesting.standard.tasks.TaskScoreboard;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskXP;
 import com.github.postyizhan.betterquesting.standard.tasks.base.TaskBase;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -38,6 +36,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
@@ -50,6 +49,8 @@ public final class QuestProgressPersistence {
     private static final String TASK_PROGRESS_FORMAT = "miteTaskProgressFormat";
     private static final String NATIVE_TASK_PROGRESS_VERSION = "1";
     private static final String COMMAND_PROGRESS_VERSION = "2";
+    private static final java.util.regex.Pattern STORAGE_SIDECAR = java.util.regex.Pattern.compile(
+        "(\\.bak(\\.tmp)?|\\.tmp|(\\.bak)?\\.corrupt-\\d{8}-\\d{6}-\\d{3}(-\\d+)?)");
 
     private final QuestDatabase quests;
     private final JsonDocumentStore store;
@@ -88,7 +89,8 @@ public final class QuestProgressPersistence {
         legacyMigrationActive = false;
         legacyManifestDirty.clear();
         Optional<LegacyMigrationReport> legacyMigration = Optional.empty();
-        LegacyMigrationReport legacy = migrateLegacy();
+        Set<UUID> retiredQuests = quests.retiredQuestIds();
+        LegacyMigrationReport legacy = recoverLegacyProgress(retiredQuests);
         if (legacy.status() != MigrationStatus.ABSENT) {
             legacyMigration = Optional.of(legacy);
             if (legacy.status() != MigrationStatus.MIGRATED) {
@@ -104,13 +106,18 @@ public final class QuestProgressPersistence {
             legacyMigrationActive = true;
         }
 
-        List<String> files = new ArrayList<>(storage.list(DIRECTORY, ".json"));
+        Set<String> files = new TreeSet<>(storage.list(DIRECTORY, ".json"));
+        if (!legacyMigrationActive) {
+            for (String backup : storage.list(DIRECTORY, ".json.bak")) {
+                String file = backup.substring(0, backup.length() - ".bak".length());
+                if (parseCanonicalFileUuid(file).isPresent()) files.add(file);
+            }
+        }
         List<StagedPlayer> staged = new ArrayList<>();
         List<String> issues = new ArrayList<>();
         boolean oversized = false;
         boolean invalid = false;
         boolean blocked = false;
-        Set<UUID> retiredQuests = quests.retiredQuestIds();
         for (String file : files) {
             Optional<UUID> pathUuid = parseCanonicalFileUuid(file);
             if (pathUuid.isEmpty()) {
@@ -119,27 +126,24 @@ public final class QuestProgressPersistence {
                 continue;
             }
             UUID uuid = pathUuid.orElseThrow();
-            ReadResult read = readDocument(DIRECTORY + "/" + file);
-            if (!read.loaded()) {
-                issues.add(read.issue());
-                oversized |= read.oversized();
-                invalid |= !read.oversized();
-                continue;
-            }
-            discardRetiredQuestProgress(read.root(), retiredQuests);
-            ValidationResult validation = validatePlayerRoot(read.root(), uuid);
-            if (validation.status() == ValidationStatus.INVALID) {
-                issues.add(DIRECTORY + "/" + file + ": " + validation.issue());
-                quarantine(DIRECTORY + "/" + file);
-                invalid = true;
-                continue;
-            }
-            if (validation.status() == ValidationStatus.BLOCKED) {
-                issues.add(DIRECTORY + "/" + file + ": " + validation.issue());
+            String path = DIRECTORY + "/" + file;
+            try {
+                var result = store.loadRecovering(path, Math.toIntExact(MAX_DOCUMENT_BYTES),
+                    root -> JsonDocumentStore.countRecords(root, "questProgress"),
+                    root -> readPlayerProgress(root, uuid, retiredQuests));
+                if (result.outcome() == JsonDocumentStore.Outcome.QUARANTINED) {
+                    issues.add(result.issue());
+                    invalid = true;
+                } else if (result.value() != null) {
+                    staged.add(new StagedPlayer(uuid, result.value()));
+                }
+            } catch (OversizedJsonDocumentException tooLarge) {
+                issues.add(path + ": " + tooLarge.getMessage());
+                oversized = true;
+            } catch (BlockedProgressException unsafe) {
+                issues.add(path + ": " + unsafe.getMessage());
                 blocked = true;
-                continue;
             }
-            staged.add(new StagedPlayer(uuid, read.root()));
         }
         if (!issues.isEmpty()) {
             LoadStatus status = oversized ? LoadStatus.OVERSIZED
@@ -160,6 +164,63 @@ public final class QuestProgressPersistence {
         List<UUID> loaded = staged.stream().map(StagedPlayer::uuid).toList();
         return new LoadReport(loaded.isEmpty() ? LoadStatus.ABSENT : LoadStatus.LOADED,
             loaded, List.of(), legacyMigration);
+    }
+
+    private NBTTagCompound readPlayerProgress(NBTTagCompound root, UUID uuid, Set<UUID> retiredQuests)
+        throws IOException {
+        discardRetiredQuestProgress(root, retiredQuests);
+        ValidationResult validation = validatePlayerRoot(root, uuid);
+        if (validation.status() == ValidationStatus.INVALID) {
+            throw new MalformedJsonDocumentException(validation.issue());
+        }
+        if (validation.status() == ValidationStatus.BLOCKED) {
+            throw new BlockedProgressException(validation.issue());
+        }
+        return root;
+    }
+
+    private Optional<LegacyQuestProgressImporter.OutputRecovery> planOutputRecovery(UUID uuid, Set<UUID> retired)
+        throws IOException {
+        try {
+            var plan = store.prepareRecovery(pathFor(uuid), Math.toIntExact(MAX_DOCUMENT_BYTES),
+                root -> JsonDocumentStore.countRecords(root, "questProgress"),
+                root -> readPlayerProgress(root, uuid, retired));
+            if (plan.requiresRecovery()) {
+                return Optional.of(new LegacyQuestProgressImporter.OutputRecovery(plan.restoresBackup(),
+                    () -> store.applyRecovery(plan)));
+            }
+            return Optional.empty();
+        } catch (BlockedProgressException | OversizedJsonDocumentException unsafe) {
+            return Optional.empty();
+        }
+    }
+
+    private LegacyMigrationReport recoverLegacyProgress(Set<UUID> retiredQuests) throws IOException {
+        LegacyQuestProgressImporter.RecoverOutputs outputs = uuid -> planOutputRecovery(uuid, retiredQuests);
+        LegacyMigrationReport legacy = importLegacy(true, outputs);
+        if (legacy.status() == MigrationStatus.ABSENT) {
+            if (!storage.exists(LEGACY_PATH + ".bak") || !storage.list(DIRECTORY, ".json").isEmpty()
+                || !storage.list(DIRECTORY, ".json.bak").isEmpty()) {
+                return legacy;
+            }
+        } else if (legacy.status() != MigrationStatus.QUARANTINED) {
+            return legacy;
+        }
+
+        try {
+            var result = store.recoverWithReader(LEGACY_PATH, legacyImporter()::validateRecoverySource);
+            if (result.outcome() == JsonDocumentStore.Outcome.QUARANTINED) {
+                return new LegacyMigrationReport(MigrationStatus.QUARANTINED, List.of(), Optional.empty(),
+                    true, List.of(result.issue()));
+            }
+        } catch (OversizedJsonDocumentException oversized) {
+            return new LegacyMigrationReport(MigrationStatus.OVERSIZED, List.of(), Optional.empty(),
+                true, List.of(oversized.getMessage()));
+        } catch (LegacyQuestProgressImporter.UnsupportedSource unsafe) {
+            return new LegacyMigrationReport(MigrationStatus.BLOCKED, List.of(), Optional.empty(),
+                true, List.of(unsafe.getMessage()));
+        }
+        return importLegacy(true, outputs);
     }
 
     /** A committed deletion may reach disk before the next player save. Keep all other IDs subject to validation. */
@@ -286,8 +347,9 @@ public final class QuestProgressPersistence {
             importer = legacyImporter();
             importer.requireRefreshableState(legacyManifestDirty);
         }
-        boolean deleted = storage.delete(pathFor(uuid));
-        if (deleted) legacyManifestDirty.put(uuid,
+        boolean deletedBackup = storage.delete(pathFor(uuid) + ".bak");
+        boolean deleted = storage.delete(pathFor(uuid)) || deletedBackup;
+        if (importer != null && deleted) legacyManifestDirty.put(uuid,
             LegacyQuestProgressImporter.deletedOutput());
         if (importer != null && !legacyManifestDirty.isEmpty()) {
             importer.refreshCompleteMarker(legacyManifestDirty);
@@ -307,21 +369,22 @@ public final class QuestProgressPersistence {
 
     /** Converts completion-only legacy data while retaining UUIDs exactly as stored. */
     public synchronized LegacyMigrationReport migrateLegacy() throws IOException {
-        return importLegacy(true);
+        return importLegacy(true, null);
     }
 
     /** Parses and reports legacy data without attempting conversion or creating a timestamped backup. */
     public synchronized LegacyMigrationReport analyzeLegacy() throws IOException {
-        return importLegacy(false);
+        return importLegacy(false, null);
     }
 
-    private LegacyMigrationReport importLegacy(boolean migrate) throws IOException {
+    private LegacyMigrationReport importLegacy(boolean migrate, LegacyQuestProgressImporter.RecoverOutputs recovery)
+        throws IOException {
         java.nio.file.Path root = storage.getDataDirectory().orElse(null);
         if (root == null) {
             return new LegacyMigrationReport(MigrationStatus.ABSENT, List.of(), Optional.empty(),
                 true, List.of());
         }
-        LegacyQuestProgressImporter.Result result = legacyImporter(root).run(migrate);
+        LegacyQuestProgressImporter.Result result = legacyImporter(root).run(migrate, recovery);
         MigrationStatus status = switch (result.status()) {
             case ABSENT -> MigrationStatus.ABSENT;
             case MIGRATED -> MigrationStatus.MIGRATED;
@@ -348,40 +411,7 @@ public final class QuestProgressPersistence {
         return DIRECTORY + "/" + Objects.requireNonNull(uuid, "uuid") + ".json";
     }
 
-    private ReadResult readDocument(String path) throws IOException {
-        try {
-            Optional<NBTTagCompound> root = storage.read(path, input -> {
-                byte[] bytes = readBounded(input);
-                try {
-                    return codec.toNbt(JsonDocuments.parseObject(
-                        new java.io.ByteArrayInputStream(bytes)), new NBTTagCompound(), true);
-                } catch (MalformedJsonDocumentException malformed) {
-                    throw malformed;
-                }
-            });
-            if (root.isEmpty()) return ReadResult.missing(path);
-            return ReadResult.loaded(root.orElseThrow());
-        } catch (OversizedJsonDocumentException oversized) {
-            return ReadResult.oversized(path + ": " + oversized.getMessage());
-        } catch (MalformedJsonDocumentException malformed) {
-            quarantine(path);
-            return ReadResult.failed(path + ": malformed JSON");
-        }
-    }
-
-    private byte[] readBounded(InputStream input) throws IOException {
-        byte[] bytes = input.readNBytes((int) MAX_DOCUMENT_BYTES + 1);
-        if (bytes.length > MAX_DOCUMENT_BYTES) {
-            throw new OversizedJsonDocumentException("document exceeds " + MAX_DOCUMENT_BYTES + " bytes");
-        }
-        return bytes;
-    }
-
-    private void quarantine(String path) throws IOException {
-        store.quarantine(path);
-    }
-
-    private static Optional<UUID> parseCanonicalFileUuid(String file) {
+    static Optional<UUID> parseCanonicalFileUuid(String file) {
         if (file == null || !file.endsWith(".json")) return Optional.empty();
         String value = file.substring(0, file.length() - ".json".length());
         try {
@@ -390,6 +420,12 @@ public final class QuestProgressPersistence {
         } catch (IllegalArgumentException failure) {
             return Optional.empty();
         }
+    }
+
+    static boolean isStorageSidecar(String file) {
+        int extension = file.indexOf(".json");
+        return extension >= 0 && parseCanonicalFileUuid(file.substring(0, extension + 5)).isPresent()
+            && STORAGE_SIDECAR.matcher(file.substring(extension + 5)).matches();
     }
 
     private static ValidationResult validateProgressRoot(NBTTagCompound root) {
@@ -714,11 +750,10 @@ public final class QuestProgressPersistence {
     private record StagedPlayer(UUID uuid, NBTTagCompound root) {
     }
 
-    private record ReadResult(boolean loaded, NBTTagCompound root, String issue, boolean oversized) {
-        static ReadResult loaded(NBTTagCompound root) { return new ReadResult(true, root, null, false); }
-        static ReadResult missing(String path) { return new ReadResult(false, null, "missing file: " + path, false); }
-        static ReadResult failed(String issue) { return new ReadResult(false, null, issue, false); }
-        static ReadResult oversized(String issue) { return new ReadResult(false, null, issue, true); }
+    private static final class BlockedProgressException extends IOException {
+        BlockedProgressException(String issue) {
+            super(issue);
+        }
     }
 
     public enum LoadStatus { ABSENT, LOADED, QUARANTINED, BLOCKED, OVERSIZED }

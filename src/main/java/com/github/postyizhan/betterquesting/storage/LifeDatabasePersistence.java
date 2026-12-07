@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.storage;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonSchemaFields;
+import com.github.postyizhan.betterquesting.core.storage.json.MalformedJsonDocumentException;
 import java.io.IOException;
 import java.util.Objects;
 import java.util.function.Function;
@@ -24,35 +25,29 @@ public final class LifeDatabasePersistence {
     public synchronized JsonDocumentStore.Outcome load() throws IOException {
         writesDisabled = true;
         lives.reset();
-        JsonDocumentStore.LoadResult result;
-        try {
-            result = store.load(PATH, true);
-        } catch (IOException | RuntimeException failure) {
-            lives.reset();
-            throw failure;
-        }
-        if (result.outcome() != JsonDocumentStore.Outcome.LOADED) {
-            writesDisabled = result.outcome() != JsonDocumentStore.Outcome.ABSENT;
-            return result.outcome();
-        }
-        if (!JsonSchemaFields.isCompatibleMitePortFormat(result.root()) || !validRoot(result.root())) {
-            store.quarantine(PATH);
-            return JsonDocumentStore.Outcome.QUARANTINED;
-        }
-
-        LifeDatabase loaded = new LifeDatabase();
-        try {
-            loaded.readFromNBT(result.root().getCompoundTag("lifeDatabase"), false);
-        } catch (IllegalArgumentException malformed) {
-            store.quarantine(PATH);
-            return JsonDocumentStore.Outcome.QUARANTINED;
-        } catch (RuntimeException failure) {
-            lives.reset();
-            throw failure;
-        }
-        lives.replaceWith(loaded);
-        writesDisabled = false;
+        var result = store.loadRecovering(PATH, root -> NbtCompat.getTagId(root, "lifeDatabase") == 10
+            ? JsonDocumentStore.countRecords(root.getCompoundTag("lifeDatabase"), "playerLives") : -1,
+            LifeDatabasePersistence::readLives);
+        if (result.value() != null) lives.replaceWith(result.value());
+        writesDisabled = result.outcome() == JsonDocumentStore.Outcome.QUARANTINED;
         return result.outcome();
+    }
+
+    private static LifeDatabase readLives(NBTTagCompound root) throws MalformedJsonDocumentException {
+        if (!JsonSchemaFields.isCompatibleMitePortFormat(root) || NbtCompat.getTagId(root, "lifeDatabase") != 10) {
+            throw new MalformedJsonDocumentException("Invalid life database root or schema");
+        }
+        LifeDatabase loaded = new LifeDatabase();
+        NBTTagCompound data = root.getCompoundTag("lifeDatabase");
+        if (data.hasKey("playerLives") && NbtCompat.getTagId(data, "playerLives") != 9) {
+            throw new MalformedJsonDocumentException("Expected a playerLives list");
+        }
+        try {
+            loaded.readFromNBT(data, false);
+        } catch (IllegalArgumentException malformed) {
+            throw new MalformedJsonDocumentException("Invalid life database records", malformed);
+        }
+        return loaded;
     }
 
     public synchronized void save(String build) throws IOException {
@@ -81,9 +76,5 @@ public final class LifeDatabasePersistence {
 
     public synchronized boolean isWritesDisabled() {
         return writesDisabled;
-    }
-
-    private static boolean validRoot(NBTTagCompound root) {
-        return root.hasKey("lifeDatabase") && NbtCompat.getTagId(root, "lifeDatabase") == 10;
     }
 }

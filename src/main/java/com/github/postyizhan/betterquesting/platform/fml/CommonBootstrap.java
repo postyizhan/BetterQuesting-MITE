@@ -3,6 +3,7 @@ package com.github.postyizhan.betterquesting.platform.fml;
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.compat.questbook.QuestBookCompat;
 import com.github.postyizhan.betterquesting.core.BetterQuestingConstants;
+import com.github.postyizhan.betterquesting.core.storage.StorageRecoveryReport;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.network.loot.LootSyncTransportPackets.Catalog;
 import com.github.postyizhan.betterquesting.network.probe.ProbePackets;
@@ -13,6 +14,7 @@ import com.github.postyizhan.betterquesting.network.sync.LoginSettingsSnapshot;
 import com.github.postyizhan.betterquesting.platform.api.DirtyPlayerSink;
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentityResolution;
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentityService;
+import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
 import com.github.postyizhan.betterquesting.questing.party.PartyManager;
@@ -121,16 +123,18 @@ public final class CommonBootstrap {
             @Override
             public void onServerStarted(MinecraftServer server) {
                 BetterQuestingMod.LOGGER.info("Dedicated/integrated server start probe observed");
+                StorageRecoveryReport recovery = new StorageRecoveryReport();
                 loadIdentityMappings(server);
-                loadQuestSettings(server);
-                loadQuestDatabases(server);
-                loadQuestProgress(server);
+                loadQuestSettings(server, recovery);
+                loadQuestDatabases(server, recovery);
+                loadQuestProgress(server, recovery);
                 RewardClaimServerWiring.resetAttempts();
                 PartySyncServerWiring.resetRequests();
                 InviteSyncServerWiring.resetConnections();
-                loadParties(server);
-                loadNameCache(server);
-                loadLifeDatabase(server);
+                loadParties(server, recovery);
+                loadNameCache(server, recovery);
+                loadLifeDatabase(server, recovery);
+                logStorageRecovery(MiteWorldStorage.resolve(server), recovery);
                 loadQuestLoot(server);
                 MiteQuestEvents.onServerStarted(server);
             }
@@ -435,7 +439,7 @@ public final class CommonBootstrap {
         };
     }
 
-    private static void loadParties(MinecraftServer server) {
+    private static void loadParties(MinecraftServer server, StorageRecoveryReport recovery) {
         try {
             MiteWorldStorage storage = MiteWorldStorage.resolve(server);
             if (!storage.isAvailable()) {
@@ -443,11 +447,11 @@ public final class CommonBootstrap {
                     + storage.getDisabledReason().orElse("unknown reason"));
             }
             PartyManagerLifecycle lifecycle = new PartyManagerLifecycle(
-                storage, PartyManager.INSTANCE, currentBuild());
-            lifecycle.onServerStarted();
+                storage, PartyManager.INSTANCE, currentBuild(), recovery);
+            JsonDocumentStore.Outcome outcome = lifecycle.onServerStarted();
             partyManagerServer = server;
             partyManagerLifecycle = lifecycle;
-            BetterQuestingMod.LOGGER.info("Loaded BetterQuesting QuestingParties.json");
+            logIdentityDatabaseLoad(outcome, "QuestingParties.json", "party database");
         } catch (IOException | RuntimeException failure) {
             partyManagerServer = null;
             partyManagerLifecycle = null;
@@ -458,7 +462,7 @@ public final class CommonBootstrap {
         }
     }
 
-    private static void loadQuestDatabases(MinecraftServer server) {
+    private static void loadQuestDatabases(MinecraftServer server, StorageRecoveryReport recovery) {
         if (server == questDatabaseFailedServer && questDatabaseFailedLifecycle != null
             && questDatabaseFailedLifecycle.isSessionBlocked()) {
             QuestDatabase.INSTANCE.clear();
@@ -478,7 +482,7 @@ public final class CommonBootstrap {
             }
             if (lifecycle == null) {
                 lifecycle = new QuestDatabaseLifecycle(
-                    storage, QuestDatabase.INSTANCE, QuestLineDatabase.INSTANCE, currentBuild());
+                    storage, QuestDatabase.INSTANCE, QuestLineDatabase.INSTANCE, currentBuild(), recovery);
             }
             questDatabaseFailedLifecycle = lifecycle;
             JsonDocumentStore.Outcome outcome = lifecycle.onServerStarted();
@@ -536,7 +540,7 @@ public final class CommonBootstrap {
         });
     }
 
-    private static void loadQuestProgress(MinecraftServer server) {
+    private static void loadQuestProgress(MinecraftServer server, StorageRecoveryReport recovery) {
         if (server != questDatabaseServer || questDatabaseLifecycle == null) {
             QuestDatabase.INSTANCE.setDirtyPlayerSink(DirtyPlayerSink.NO_OP);
             BetterQuestingMod.LOGGER.warn(
@@ -549,7 +553,7 @@ public final class CommonBootstrap {
                 throw new IOException("BetterQuesting quest progress storage is unavailable: "
                     + storage.getDisabledReason().orElse("unknown reason"));
             }
-            QuestProgressLifecycle lifecycle = new QuestProgressLifecycle(storage, QuestDatabase.INSTANCE);
+            QuestProgressLifecycle lifecycle = new QuestProgressLifecycle(storage, QuestDatabase.INSTANCE, recovery);
             QuestProgressPersistence.LoadReport report = lifecycle.onServerStarted();
             questProgressServer = server;
             questProgressLifecycle = lifecycle;
@@ -634,14 +638,14 @@ public final class CommonBootstrap {
         return outcome;
     }
 
-    private static void loadNameCache(MinecraftServer server) {
+    private static void loadNameCache(MinecraftServer server, StorageRecoveryReport recovery) {
         try {
             MiteWorldStorage storage = MiteWorldStorage.resolve(server);
             if (!storage.isAvailable()) {
                 throw new IOException("BetterQuesting name cache storage is unavailable: "
                     + storage.getDisabledReason().orElse("unknown reason"));
             }
-            NameCacheLifecycle lifecycle = new NameCacheLifecycle(storage, NameCache.INSTANCE, currentBuild());
+            NameCacheLifecycle lifecycle = new NameCacheLifecycle(storage, NameCache.INSTANCE, currentBuild(), recovery);
             JsonDocumentStore.Outcome outcome = loadNameCacheFrom(server, lifecycle);
             logIdentityDatabaseLoad(outcome, "NameCache.json", "name cache");
         } catch (IOException | RuntimeException failure) {
@@ -652,7 +656,7 @@ public final class CommonBootstrap {
         }
     }
 
-    private static void loadLifeDatabase(MinecraftServer server) {
+    private static void loadLifeDatabase(MinecraftServer server, StorageRecoveryReport recovery) {
         try {
             MiteWorldStorage storage = MiteWorldStorage.resolve(server);
             if (!storage.isAvailable()) {
@@ -660,7 +664,7 @@ public final class CommonBootstrap {
                     + storage.getDisabledReason().orElse("unknown reason"));
             }
             LifeDatabaseLifecycle lifecycle = new LifeDatabaseLifecycle(
-                storage, LifeDatabase.INSTANCE, currentBuild());
+                storage, LifeDatabase.INSTANCE, currentBuild(), recovery);
             JsonDocumentStore.Outcome outcome = lifecycle.onServerStarted();
             lifeDatabaseServer = server;
             lifeDatabaseLifecycle = lifecycle;
@@ -708,7 +712,30 @@ public final class CommonBootstrap {
     record LoadLog(boolean warning, String message) {
     }
 
-    private static void loadQuestSettings(MinecraftServer server) {
+    static void logStorageRecovery(WorldStorage storage, StorageRecoveryReport report) {
+        for (var recovery : report.recoveries()) {
+            Object discarded = recovery.discardedEntries().isPresent()
+                ? recovery.discardedEntries().getAsInt() : "unknown";
+            BetterQuestingMod.LOGGER.warn(
+                "BetterQuesting storage recovery for {} used {}, loaded entries={}, discarded entries={}, "
+                    + "isolated files={}, {}",
+                recovery.path(), recovery.source().orElse("empty/default data"), recovery.loadedEntries(),
+                discarded, recovery.isolated(), recovery.detail());
+        }
+        var summary = report.summary();
+        BetterQuestingMod.LOGGER.info(
+            "BetterQuesting storage recovery summary: restored files={}, isolated files={}, "
+                + "discarded entries={}, files with unknown entry count={}",
+            summary.restoredFiles(), summary.isolatedFiles(), summary.discardedEntries(),
+            summary.filesWithUnknownEntryCount());
+        try {
+            report.save(storage);
+        } catch (IOException | RuntimeException failure) {
+            BetterQuestingMod.LOGGER.error("Could not write {}", StorageRecoveryReport.PATH, failure);
+        }
+    }
+
+    private static void loadQuestSettings(MinecraftServer server, StorageRecoveryReport recovery) {
         try {
             MiteWorldStorage storage = MiteWorldStorage.resolve(server);
             if (!storage.isAvailable()) {
@@ -716,7 +743,7 @@ public final class CommonBootstrap {
                     + storage.getDisabledReason().orElse("unknown reason"));
             }
             QuestSettingsLifecycle lifecycle = new QuestSettingsLifecycle(
-                storage, QuestSettings.INSTANCE, currentBuild());
+                storage, QuestSettings.INSTANCE, currentBuild(), recovery);
             JsonDocumentStore.Outcome outcome = lifecycle.onServerStarted();
             questSettingsServer = server;
             questSettingsLifecycle = lifecycle;

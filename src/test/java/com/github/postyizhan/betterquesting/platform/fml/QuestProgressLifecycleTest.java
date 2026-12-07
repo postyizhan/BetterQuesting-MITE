@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import static com.github.postyizhan.betterquesting.core.storage.StorageRecoveryAssertions.assertIsolated;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -168,7 +169,7 @@ class QuestProgressLifecycleTest {
         lifecycle.onServerStopping();
 
         assertTrue(lifecycle.dirtyPlayersSnapshot().isEmpty());
-        assertEquals("{\"broken\":", Files.readString(malformed));
+        assertIsolated(malformed, "{\"broken\":".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         assertFalse(Files.exists(dataDirectory.resolve(QuestProgressPersistence.pathFor(BOB))));
     }
 

@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import com.github.postyizhan.betterquesting.core.storage.StorageRecoveryReport;
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.api.properties.IPropertyType;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
@@ -22,11 +23,16 @@ public final class QuestSettingsLifecycle {
     private boolean snapshotFallbackLogged;
 
     public QuestSettingsLifecycle(WorldStorage storage, QuestSettings settings, String build) {
+        this(storage, settings, build, new StorageRecoveryReport());
+    }
+
+    QuestSettingsLifecycle(WorldStorage storage, QuestSettings settings, String build,
+        StorageRecoveryReport recovery) {
         this.storage = Objects.requireNonNull(storage, "storage");
         this.settings = Objects.requireNonNull(settings, "settings");
         this.persistence = new QuestSettingsPersistence(
             settings,
-            new JsonDocumentStore(storage));
+            new JsonDocumentStore(storage, recovery));
         this.build = build;
     }
 

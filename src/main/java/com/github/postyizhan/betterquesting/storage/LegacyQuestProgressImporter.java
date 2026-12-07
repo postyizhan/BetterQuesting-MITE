@@ -2,6 +2,8 @@ package com.github.postyizhan.betterquesting.storage;
 
 import com.github.postyizhan.betterquesting.api.util.UuidConverter;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocuments;
+import com.github.postyizhan.betterquesting.core.storage.json.MalformedJsonDocumentException;
+import com.github.postyizhan.betterquesting.core.storage.json.OversizedJsonDocumentException;
 import com.github.postyizhan.betterquesting.core.storage.json.NbtJsonCodec;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.google.gson.JsonArray;
@@ -84,6 +86,10 @@ final class LegacyQuestProgressImporter {
     }
 
     Result run(boolean migrate) throws IOException {
+        return run(migrate, null);
+    }
+
+    Result run(boolean migrate, RecoverOutputs recovery) throws IOException {
         Optional<RootSnapshot> optionalRoot = canonicalRoot();
         if (optionalRoot.isEmpty()) return Result.absent();
         RootSnapshot root = optionalRoot.orElseThrow();
@@ -124,6 +130,9 @@ final class LegacyQuestProgressImporter {
             return Result.blocked(validation.users(), validation.issue());
         }
         if (validation.status() == ValidationStatus.INVALID) {
+            if (layout.hasMigrationState()) {
+                return Result.blocked(validation.users(), "preserved legacy source is invalid: " + validation.issue());
+            }
             return Result.quarantined(validation.users(), validation.issue());
         }
 
@@ -134,7 +143,7 @@ final class LegacyQuestProgressImporter {
             return Result.blocked(validation.users(), unsafe.getMessage());
         }
 
-        State state = validateState(root, layout, plan);
+        State state = validateState(root, layout, plan, recovery);
         if (state.status() == StateStatus.BLOCKED) {
             return Result.blocked(validation.users(), state.issue());
         }
@@ -151,13 +160,47 @@ final class LegacyQuestProgressImporter {
 
         execute(root, plan, state.status() == StateStatus.PREPARED);
         Layout completedLayout = inspectLayout(root);
-        State completed = validateState(root, completedLayout, plan);
+        State completed = validateState(root, completedLayout, plan, null);
         if (completed.status() != StateStatus.COMPLETE) {
             throw new IOException("Legacy progress migration did not reach a validated complete state: "
                 + completed.issue());
         }
         return Result.migrated(validation.users(), plan.backupPath(),
             "source retained; exact backup and split outputs are protected by durable digest markers");
+    }
+
+    /** Validates a source candidate before installing it for a new migration. */
+    int validateRecoverySource(java.io.InputStream input) throws IOException {
+        byte[] bytes = input.readNBytes(Math.toIntExact(QuestProgressPersistence.MAX_DOCUMENT_BYTES) + 1);
+        if (bytes.length > QuestProgressPersistence.MAX_DOCUMENT_BYTES) {
+            throw new OversizedJsonDocumentException("Legacy source exceeds " + QuestProgressPersistence.MAX_DOCUMENT_BYTES
+                + " bytes");
+        }
+        final JsonObject document;
+        try {
+            document = StrictJson.parseObject(bytes, MAX_STRUCTURE_DEPTH);
+        } catch (ContentException malformed) {
+            throw new MalformedJsonDocumentException(malformed.getMessage(), malformed);
+        }
+        var rawRecords = document.get("questProgress:9");
+        int count = rawRecords != null && rawRecords.isJsonObject() ? rawRecords.getAsJsonObject().entrySet().size() : -1;
+        Validation validation = validateLegacy(document);
+        if (validation.status() == ValidationStatus.INVALID) {
+            throw new MalformedJsonDocumentException(validation.issue(), count);
+        }
+        if (validation.status() == ValidationStatus.BLOCKED) throw new UnsupportedSource(validation.issue());
+        try {
+            buildPlan(configuredRoot, bytes, document, validation);
+        } catch (ContentException unsafe) {
+            throw new UnsupportedSource(unsafe.getMessage());
+        }
+        return count;
+    }
+
+    static final class UnsupportedSource extends IOException {
+        UnsupportedSource(String message) {
+            super(message);
+        }
     }
 
     /** Validates the old complete manifest while allowing only known lifecycle-owned changes. */
@@ -308,7 +351,8 @@ final class LegacyQuestProgressImporter {
             List.copyOf(outputEntries));
     }
 
-    private State validateState(RootSnapshot root, Layout layout, Plan plan) throws IOException {
+    private State validateState(RootSnapshot root, Layout layout, Plan plan, RecoverOutputs recovery)
+        throws IOException {
         if (layout.completeExists() && !layout.preparedExists()) {
             return State.blocked("complete marker exists without its prepared marker");
         }
@@ -344,6 +388,9 @@ final class LegacyQuestProgressImporter {
             }
             if (!matches(root, root.path().resolve(COMPLETE_MARKER_PATH), expectedComplete,
                 MAX_MARKER_BYTES, "complete marker")) {
+                if (recovery != null && recoverCorruptOutputs(root, layout, plan, recovery)) {
+                    return State.complete();
+                }
                 return State.blocked("complete marker does not match every current player output digest");
             }
             return State.complete();
@@ -359,6 +406,60 @@ final class LegacyQuestProgressImporter {
             io.syncDirectory(root.path());
         }
         return State.prepared();
+    }
+
+    private boolean recoverCorruptOutputs(RootSnapshot root, Layout layout, Plan plan,
+        RecoverOutputs recovery) throws IOException {
+        final Map<UUID, ManifestOutput> before;
+        final Map<UUID, ManifestOutput> after;
+        try {
+            before = manifestByUuid(readCompleteMarker(root, plan.sourceBytes()));
+            after = manifestByUuid(currentOutputs(root, layout));
+        } catch (ContentException invalidManifest) {
+            return false;
+        }
+
+        Set<UUID> players = new LinkedHashSet<>(before.keySet());
+        players.addAll(after.keySet());
+        List<OutputRecovery> actions = new ArrayList<>();
+        for (UUID uuid : players) {
+            ManifestOutput expected = before.get(uuid);
+            if (Objects.equals(expected, after.get(uuid))) continue;
+            Optional<OutputRecovery> prepared = recovery.plan(uuid);
+            if (prepared.isEmpty()) return false;
+            OutputRecovery action = prepared.orElseThrow();
+            if (action.restoresBackup()) {
+                if (expected == null) return false;
+                Path backup = root.path().resolve(expected.relativePath() + ".bak");
+                byte[] bytes = captureRegular(root, backup, QuestProgressPersistence.MAX_DOCUMENT_BYTES + 1,
+                    "player recovery backup").bytes();
+                if (bytes.length > QuestProgressPersistence.MAX_DOCUMENT_BYTES) return false;
+                after.put(uuid, new ManifestOutput(uuid, expected.relativePath(), bytes.length, sha256(bytes)));
+            } else {
+                after.remove(uuid);
+            }
+            actions.add(action);
+        }
+        if (actions.isEmpty()) return false;
+
+        // Publish the expected result first. After an interruption, an invalid primary or a
+        // missing primary with a usable backup will still be eligible on the next startup.
+        List<ManifestOutput> outputs = after.values().stream()
+            .sorted(Comparator.comparing(output -> output.uuid().toString())).toList();
+        try {
+            byte[] updated = marker("complete", plan.sourceBytes().length, sha256(plan.sourceBytes()), outputs);
+            if (!before.equals(after)) {
+                if (layout.completeTempExists()) {
+                    io.deleteIfExists(root.path().resolve(COMPLETE_MARKER_PATH + ".tmp"));
+                }
+                replaceCompleteMarker(root, updated);
+            }
+            for (OutputRecovery action : actions) action.apply().run();
+            return MessageDigest.isEqual(updated, currentCompleteMarker(root, inspectLayout(root),
+                plan.sourceBytes()));
+        } catch (ContentException invalidManifest) {
+            return false;
+        }
     }
 
     private void execute(RootSnapshot root, Plan plan, boolean recovering) throws IOException {
@@ -410,9 +511,11 @@ final class LegacyQuestProgressImporter {
             io.deleteIfExists(path);
             io.syncDirectory(path.getParent());
         }
-        writeNewFile(path, bytes, created);
-        io.syncDirectory(path.getParent());
-        root.revalidate();
+        Path temporary = path.resolveSibling(path.getFileName() + ".tmp");
+        if (recovering && validateOptionalRegular(temporary, "migration artifact temporary")) {
+            io.deleteIfExists(temporary);
+        }
+        publishMarker(root, path, bytes, created);
     }
 
     private void publishMarker(RootSnapshot root, Path marker, byte[] bytes, List<Path> created)
@@ -562,7 +665,8 @@ final class LegacyQuestProgressImporter {
         List<ManifestOutput> outputs = new ArrayList<>();
         for (Path path : layout.outputEntries()) {
             String file = path.getFileName().toString();
-            Optional<UUID> uuid = parseCanonicalFileUuid(file);
+            if (QuestProgressPersistence.isStorageSidecar(file)) continue;
+            Optional<UUID> uuid = QuestProgressPersistence.parseCanonicalFileUuid(file);
             if (uuid.isEmpty()) {
                 throw new ContentException("QuestProgress contains an unexpected output file: " + file);
             }
@@ -577,17 +681,6 @@ final class LegacyQuestProgressImporter {
         }
         outputs.sort(Comparator.comparing(output -> output.uuid().toString()));
         return List.copyOf(outputs);
-    }
-
-    private static Optional<UUID> parseCanonicalFileUuid(String file) {
-        if (!file.endsWith(".json")) return Optional.empty();
-        String value = file.substring(0, file.length() - ".json".length());
-        try {
-            UUID uuid = UUID.fromString(value);
-            return uuid.toString().equals(value) ? Optional.of(uuid) : Optional.empty();
-        } catch (IllegalArgumentException invalid) {
-            return Optional.empty();
-        }
     }
 
     private static int questIndex(JsonObject playerQuests) {
@@ -1163,6 +1256,18 @@ final class LegacyQuestProgressImporter {
     }
 
     enum Checkpoint { PREPARED, BACKUP, OUTPUT, COMPLETE }
+
+    @FunctionalInterface
+    interface RecoverOutputs {
+        Optional<OutputRecovery> plan(UUID uuid) throws IOException;
+    }
+
+    record OutputRecovery(boolean restoresBackup, RecoveryWrite apply) {}
+
+    @FunctionalInterface
+    interface RecoveryWrite {
+        void run() throws IOException;
+    }
 
     interface MigrationIo {
         FileChannel createNew(Path path) throws IOException;

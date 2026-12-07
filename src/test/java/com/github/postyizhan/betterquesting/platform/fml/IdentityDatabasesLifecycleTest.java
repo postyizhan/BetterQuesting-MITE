@@ -1,5 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import static com.github.postyizhan.betterquesting.core.storage.StorageRecoveryAssertions.assertIsolated;
+import static com.github.postyizhan.betterquesting.core.storage.StorageRecoveryAssertions.isolatedFiles;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -98,15 +100,17 @@ class IdentityDatabasesLifecycleTest {
             "{}"
         )) {
             byte[] original = document.getBytes(StandardCharsets.UTF_8);
-            Files.write(dataDirectory.resolve(dataset.path), original);
+            Path target = Files.write(dataDirectory.resolve(dataset.path), original);
             Lifecycle lifecycle = dataset.lifecycle(new FlushTrackingStorage(dataDirectory));
 
             assertEquals(JsonDocumentStore.Outcome.QUARANTINED, lifecycle.start());
+            Path isolated = assertIsolated(target, original);
             dataset.addData();
             lifecycle.save(false);
-            assertArrayEquals(original, Files.readAllBytes(dataDirectory.resolve(dataset.path)));
+            assertFalse(Files.exists(target));
             lifecycle.stop(false);
-            assertArrayEquals(original, Files.readAllBytes(dataDirectory.resolve(dataset.path)));
+            assertFalse(Files.exists(target));
+            assertArrayEquals(original, Files.readAllBytes(isolated));
             assertFalse(dataset.hasAnyData());
         }
     }
@@ -119,18 +123,18 @@ class IdentityDatabasesLifecycleTest {
         assertSame(io, assertThrows(IOException.class,
             () -> dataset.lifecycle(new FailingReadStorage(dataDirectory, io)).start()));
         assertFalse(dataset.hasAnyData());
-        assertFalse(Files.exists(dataDirectory.resolve(dataset.quarantinePath())));
+        assertTrue(isolatedFiles(dataDirectory.resolve(dataset.path)).isEmpty());
 
         IllegalStateException runtime = new IllegalStateException("injected runtime failure");
         assertSame(runtime, assertThrows(IllegalStateException.class,
             () -> dataset.lifecycle(new RuntimeReadStorage(dataDirectory, runtime)).start()));
         assertFalse(dataset.hasAnyData());
-        assertFalse(Files.exists(dataDirectory.resolve(dataset.quarantinePath())));
+        assertTrue(isolatedFiles(dataDirectory.resolve(dataset.path)).isEmpty());
     }
 
     @ParameterizedTest
     @MethodSource("datasets")
-    void quarantineCopyFailureLeavesDataClearedAndWritesDisabled(Dataset dataset) throws IOException {
+    void isolationFailureLeavesDataClearedAndWritesDisabled(Dataset dataset) throws IOException {
         byte[] original = dataset.futureDocument.getBytes(StandardCharsets.UTF_8);
         Files.write(dataDirectory.resolve(dataset.path), original);
         Lifecycle lifecycle = dataset.lifecycle(new FailingQuarantineStorage(dataDirectory));
@@ -327,9 +331,6 @@ class IdentityDatabasesLifecycleTest {
             assertEquals(4, restored.getLives(PLAYER));
         }
 
-        private String quarantinePath() {
-            return JsonDocumentStore.quarantineNameFor(path);
-        }
     }
 
     private interface Lifecycle {
@@ -356,6 +357,7 @@ class IdentityDatabasesLifecycleTest {
             return delegate.list(path, suffix);
         }
         @Override public boolean delete(String path) throws IOException { return delegate.delete(path); }
+        @Override public String isolate(String path) throws IOException { return delegate.isolate(path); }
         @Override public void appendLine(String path, String line) throws IOException {
             delegate.appendLine(path, line);
         }
@@ -400,9 +402,8 @@ class IdentityDatabasesLifecycleTest {
 
     private static final class FailingQuarantineStorage extends FlushTrackingStorage {
         private FailingQuarantineStorage(Path directory) { super(directory); }
-        @Override public void writeAtomically(String path, OutputWriter writer) throws IOException {
-            if (path.contains("malformed_")) throw new IOException("injected quarantine failure");
-            super.writeAtomically(path, writer);
+        @Override public String isolate(String path) throws IOException {
+            throw new IOException("injected quarantine failure");
         }
     }
 }
