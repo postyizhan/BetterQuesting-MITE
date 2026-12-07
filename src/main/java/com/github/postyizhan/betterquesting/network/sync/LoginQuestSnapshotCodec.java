@@ -1,5 +1,10 @@
 package com.github.postyizhan.betterquesting.network.sync;
 
+import static com.github.postyizhan.betterquesting.network.sync.LoginSnapshotValidation.TAG_COMPOUND;
+import static com.github.postyizhan.betterquesting.network.sync.LoginSnapshotValidation.canonicalUuid;
+import static com.github.postyizhan.betterquesting.network.sync.LoginSnapshotValidation.hasCompoundElementType;
+import static com.github.postyizhan.betterquesting.network.sync.LoginSnapshotValidation.hasExactFields;
+
 import com.github.postyizhan.betterquesting.api.enums.EnumLogic;
 import com.github.postyizhan.betterquesting.api.enums.EnumQuestVisibility;
 import com.github.postyizhan.betterquesting.api.questing.IQuest;
@@ -43,7 +48,6 @@ public final class LoginQuestSnapshotCodec {
     private static final int TAG_INT = 3;
     private static final int TAG_STRING = 8;
     private static final int TAG_LIST = 9;
-    private static final int TAG_COMPOUND = 10;
 
     public static final int MIN_ENCODED_BYTES = 18;
     public static final int MAX_ENCODED_BYTES = 8_388_544;
@@ -234,31 +238,6 @@ public final class LoginQuestSnapshotCodec {
 
     private static <T extends Enum<T>> T enumValue(Class<T> type, String value) {
         return Enum.valueOf(type, value);
-    }
-
-    private static boolean hasExactFields(NBTTagCompound compound, int count, String... names) {
-        if (compound.getName() == null || !compound.getName().isEmpty()
-            || compound.getTags().size() != count) {
-            return false;
-        }
-        for (String name : names) {
-            if (compound.getTag(name) == null) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static UUID canonicalUuid(String value) {
-        UUID id = UUID.fromString(value);
-        if (!id.toString().equals(value)) {
-            throw new IllegalArgumentException("UUID is not canonical");
-        }
-        return id;
-    }
-
-    private static boolean hasCompoundElementType(NBTTagList list) {
-        return list.tagCount() == 0 || list.tagAt(0).getId() == TAG_COMPOUND;
     }
 
     private static boolean isPayloadTag(int tagId) {

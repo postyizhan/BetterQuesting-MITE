@@ -539,6 +539,15 @@ public final class LoginSyncServerWiring {
         return PRODUCTION.connectionTokenOf(serverOwner, handler);
     }
 
+    static UUID currentPlayerConnectionToken(ServerPlayer player) {
+        NetServerHandler handler = player.playerNetServerHandler;
+        if (player.mcServer == null || handler == null || handler.playerEntity != player
+            || handler.isConnectionClosed()) {
+            return null;
+        }
+        return currentConnectionToken(player.mcServer, handler).orElse(null);
+    }
+
     static boolean supportsFeature(Object serverOwner, Object handler, long feature) {
         Binding binding = PRODUCTION.currentBinding(serverOwner, handler);
         return binding != null && binding.session.supportsFeature(feature);

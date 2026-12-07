@@ -1,5 +1,10 @@
 package com.github.postyizhan.betterquesting.network.sync;
 
+import static com.github.postyizhan.betterquesting.network.sync.LoginSnapshotValidation.TAG_COMPOUND;
+import static com.github.postyizhan.betterquesting.network.sync.LoginSnapshotValidation.canonicalUuid;
+import static com.github.postyizhan.betterquesting.network.sync.LoginSnapshotValidation.hasCompoundElementType;
+import static com.github.postyizhan.betterquesting.network.sync.LoginSnapshotValidation.hasExactFields;
+
 import com.github.postyizhan.betterquesting.api.enums.EnumQuestVisibility;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.network.BoundedNbtWireCodec;
@@ -30,7 +35,6 @@ public final class LoginChapterSnapshotCodec {
     private static final String QUEST_ID = "questId";
     private static final int TAG_STRING = 8;
     private static final int TAG_LIST = 9;
-    private static final int TAG_COMPOUND = 10;
     private static final int TAG_INT = 3;
 
     public static final int MIN_ENCODED_BYTES = 20;
@@ -205,31 +209,6 @@ public final class LoginChapterSnapshotCodec {
         } catch (RuntimeException invalid) {
             return Optional.empty();
         }
-    }
-
-    private static boolean hasExactFields(NBTTagCompound compound, int count, String... names) {
-        if (compound.getName() == null || !compound.getName().isEmpty()
-            || compound.getTags().size() != count) {
-            return false;
-        }
-        for (String name : names) {
-            if (compound.getTag(name) == null) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static UUID canonicalUuid(String value) {
-        UUID id = UUID.fromString(value);
-        if (!id.toString().equals(value)) {
-            throw new IllegalArgumentException("UUID is not canonical");
-        }
-        return id;
-    }
-
-    private static boolean hasCompoundElementType(NBTTagList list) {
-        return list.tagCount() == 0 || list.tagAt(0).getId() == TAG_COMPOUND;
     }
 
     private static boolean hasCanonicalListTypes(byte[] encoded) {

@@ -15,7 +15,6 @@ import java.util.function.Function;
 import java.util.function.LongSupplier;
 import moddedmite.rustedironcore.network.Network;
 import moddedmite.rustedironcore.network.Packet;
-import net.minecraft.NetServerHandler;
 import net.minecraft.ServerPlayer;
 
 /** Serves the read-only loot group list on the server tick thread. */
@@ -45,7 +44,8 @@ final class LootSyncServerWiring {
     static void registerReader() {
         LootSyncTransportPackets.registerServer((sender, request) -> {
             if (sender instanceof ServerPlayer player) {
-                PRODUCTION.receive(player.mcServer, player, player.getEntityName(), connectionToken(player), request);
+                PRODUCTION.receive(player.mcServer, player, player.getEntityName(),
+                    LoginSyncServerWiring.currentPlayerConnectionToken(player), request);
             }
         });
         BetterQuestingMod.LOGGER.info("BetterQuesting registered server channel {}", LootSyncTransportPackets.CHANNEL);
@@ -61,17 +61,8 @@ final class LootSyncServerWiring {
     }
 
     static void sendOnLogin(ServerPlayer player) {
-        UUID token = connectionToken(player);
+        UUID token = LoginSyncServerWiring.currentPlayerConnectionToken(player);
         if (token != null) PRODUCTION.sendOnLogin(player.mcServer, player, token);
-    }
-
-    private static UUID connectionToken(ServerPlayer player) {
-        NetServerHandler handler = player.playerNetServerHandler;
-        if (player.mcServer == null || handler == null || handler.playerEntity != player
-            || handler.isConnectionClosed()) {
-            return null;
-        }
-        return LoginSyncServerWiring.currentConnectionToken(player.mcServer, handler).orElse(null);
     }
 
     void sendOnLogin(Object server, Object player, UUID token) {

@@ -287,13 +287,6 @@ final class LegacyQuestProgressImporter {
         return new RefreshState(root, layout, source.bytes(), currentOutputs);
     }
 
-    void requireCompleteState() throws IOException {
-        Result result = run(false);
-        if (result.status() != Status.MIGRATED) {
-            throw new IOException("Legacy migration state is not complete: " + result.issues());
-        }
-    }
-
     private Optional<RootSnapshot> canonicalRoot() throws IOException {
         final BasicFileAttributes supplied;
         try {
