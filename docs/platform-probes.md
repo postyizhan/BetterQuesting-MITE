@@ -631,3 +631,29 @@ CB4BQ 定义了四个命令方块，例如 `BlockDLB` 在服务端右键时调�
 | OP | `ServerPlayer.canCommandSenderUseCommand` 在开发模式直接返回 true。使用 `ServerConfigurationManager.isPlayerOpped` 判定 OP，R196 中该方法返回常量 false。 |
 
 用 `javap -p -c -s -classpath "$mite_jar" net.minecraft.BlockCommandBlock net.minecraft.TileEntityCommandBlock net.minecraft.CommandHandler net.minecraft.ServerPlayer net.minecraft.ServerConfigurationManager` 核对。命令方块的两次原生红石触发和及时落盘已在 Mac 专服复现。 [handoff.md](handoff.md#132-命令方块的任务进度)
+
+## Mac GUI 鼠标事件注入
+
+用 `javap` 检查命名的 Loom intermediate jar、载体的 LWJGL 2.9.0 和 ManyLib 2.3.1。此次 MITE jar 为 `2090413589-v2`，SHA-256 为 `5d5e155127dbfbf6b11d75252f1169ba3ef509e09b075cda02f78d18c32560f4`。Mac 客户端报告 LWJGL `2.9.1`，其缓存中的 `lwjgl-2.9.1-nightly-20130708-debug3.jar` 也经 `javap` 核对，具有同样的缓冲区和 22 字节记录布局。Mac jar 的 SHA-256 为 `bcbde6d5b13a71516be42ffa0405cbf43f5e32a9136ea2ab21b8455443ff3074`。
+
+```sh
+cache="$HOME/.gradle/caches"
+mite_jar=$(find "$cache/fml-loom/minecraftMaven" -name '*.jar' -path '*/minecraft-merged-empty-intermediate/*' \
+  -printf '%T@ %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+lwjgl_jar=$(find "$cache/modules-2/files-2.1/org.lwjgl.lwjgl/lwjgl/2.9.0" -name 'lwjgl-2.9.0.jar' -print -quit)
+manylib_jar=$(find "$cache/modules-2/files-2.1/com.github.MinecraftIsTooEasy/ManyLib/2.3.1" -name 'ManyLib-2.3.1.jar' -print -quit)
+javap -p -c -s -classpath "$mite_jar" net.minecraft.Minecraft net.minecraft.GuiScreen
+javap -p -c -s -constants -classpath "$lwjgl_jar" org.lwjgl.input.Mouse org.lwjgl.opengl.MacOSXDisplay
+javap -p -c -s -classpath "$manylib_jar" fi.dy.masa.malilib.event.InputEventHandler fi.dy.masa.malilib.mixin.GuiScreenMixin
+```
+
+在 Mac 缓存中用同一条 `javap` 命令检查 `lwjgl-2.9.1-nightly-20130708-debug3.jar`，并对 `org.lwjgl.Sys` 确认 `getVersion()Ljava/lang/String;` 返回 `2.9.1`。
+
+| 入口 | 字节码所示行为 |
+|---|---|
+| MITE GUI 循环 | `Minecraft.runTick()V` 调 `sendInputToGui()V`，然后 `GuiScreen.handleInput()V` 在界面打开时由 `Mouse.next()Z` 驱动 `handleMouseInput()V`。 |
+| MITE 按钮分发 | `handleMouseInput()V` 无事件参数。它从 `Mouse.getEventX/Y()I` 取显示坐标，按 GUI 与显示宽高之比缩放并翻转 Y 轴，再用 `getEventButton()I`、`getEventButtonState()Z` 调用 protected `mouseClicked(III)V` 和 `mouseMovedOrUp(III)V`。 |
+| ManyLib | `InputEventHandler.onMouseClick(IIII)Z` 进入 `KeybindMulti.onKeyInputPre` 与热键判定。`GuiScreenMixin` 只有键盘转发。这个入口无法把鼠标按下或释放交给 BQ 面板。 |
+| LWJGL | `Mouse.setCursorPosition(II)V` 只设置坐标。`Mouse.read()V` 将 OS 后端读取的事件追加到私有 `readBuffer:Ljava/nio/ByteBuffer;`。`Mouse.next()Z` 从该缓冲区解析 `EVENT_SIZE = 22` 的记录，布局为按钮 byte、按下状态 byte、X/Y/滚轮 int、时间 long。未抓取鼠标时，X/Y 是绝对显示坐标。 |
+
+可在客户端线程向 `readBuffer` 追加成对记录，由原有 `Mouse.next()` 和界面分发循环消费。该入口依赖 LWJGL 2 的私有布局，取证代码只在显式任务中加载。注入点位于 macOS 原生事件采集之后。Mac 真机的点击与领取结果见交接记录。 [QuestClickEvidence.java](../src/guiEvidence/java/com/github/postyizhan/betterquesting/evidence/QuestClickEvidence.java) [handoff.md](handoff.md#12188-mac-真机点节点与领奖)
