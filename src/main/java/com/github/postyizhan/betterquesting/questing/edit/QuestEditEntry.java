@@ -38,7 +38,9 @@ import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
 
 /** Detached fields for an objective or reward in the quest book. */
-public record QuestEditEntry(ResourceKey type, String name, List<Field> fields, Definition definition) {
+public record QuestEditEntry(ResourceKey type, String name, List<Field> fields, Definition definition, int sourceIndex) {
+    static final String SOURCE_INDEX = "sourceIndex";
+    static final int NEW_ENTRY = -1;
     private static final Set<String> EDITABLE_REWARDS = Set.of("item", "xp", "command", "scoreboard", "choice", "loot_group");
 
     public QuestEditEntry {
@@ -46,13 +48,14 @@ public record QuestEditEntry(ResourceKey type, String name, List<Field> fields, 
         Objects.requireNonNull(definition, "definition");
     }
 
-    public static QuestEditEntry task(ITask task) {
-        return task(task, false);
+    public static QuestEditEntry task(ITask task, int sourceIndex) {
+        return task(task, sourceIndex, false);
     }
 
-    private static QuestEditEntry task(ITask task, boolean adding) {
+    private static QuestEditEntry task(ITask task, int sourceIndex, boolean adding) {
         List<Field> fields = new ArrayList<>();
-        Kind targetId = adding ? Kind.REQUIRED_TARGET_ID : Kind.TARGET_ID;
+        boolean editable = adding || sourceIndex >= 0;
+        Kind targetId = editable ? Kind.REQUIRED_TARGET_ID : Kind.TARGET_ID;
         fields.add(new Field(Kind.REQUIREMENT, task instanceof TaskOptionalRetrieval));
         if (task instanceof TaskHunt hunt) {
             target(fields, targetId, hunt.idName, hunt.targetTags);
@@ -77,32 +80,33 @@ public record QuestEditEntry(ResourceKey type, String name, List<Field> fields, 
                 fields.add(new Field(Kind.QUANTITY, block.amount));
             });
         } else if (task instanceof TaskRetrieval retrieval) {
-            itemTargets(fields, retrieval.requiredItems, adding);
+            itemTargets(fields, retrieval.requiredItems, adding, editable);
         } else if (task instanceof TaskCrafting crafting) {
-            itemTargets(fields, crafting.requiredItems, adding);
+            itemTargets(fields, crafting.requiredItems, adding, editable);
         } else if (task instanceof TaskXP xp) {
             fields.add(new Field(Kind.XP, xp.amount));
             fields.add(new Field(Kind.XP_UNIT, xp.levels));
         } else if (task instanceof TaskScoreboard score) {
-            fields.add(new Field(adding ? Kind.SCORE_NAME : Kind.TARGET_ID, score.scoreName));
+            fields.add(new Field(editable ? Kind.SCORE_NAME : Kind.TARGET_ID, score.scoreName));
             fields.add(new Field(Kind.SCORE_VALUE, score.target));
         } else if (task instanceof TaskLocation location) {
             fields.add(new Field(Kind.TARGET_ID, location.name));
             fields.add(new Field(Kind.LOCATION, location.dim + " / " + location.x + ", " + location.y + ", " + location.z));
         }
         return new QuestEditEntry(task.getFactoryID(), task.getUnlocalisedName(), fields,
-            new Definition(task.writeToNBT(new NBTTagCompound())));
+            new Definition(task.writeToNBT(new NBTTagCompound())), sourceIndex);
     }
 
-    private static void itemTargets(List<Field> fields, List<ItemTypeSpec> items, boolean adding) {
+    private static void itemTargets(List<Field> fields, List<ItemTypeSpec> items, boolean adding, boolean editable) {
         if (adding) {
             itemFields(fields, items.isEmpty() ? List.of(new ItemTypeSpec()) : items);
             return;
         }
         if (items.isEmpty()) target(fields, Kind.TARGET_ID, "", null);
         for (ItemTypeSpec item : items) {
-            itemTarget(fields, item);
-            if (item != null) fields.add(new Field(Kind.QUANTITY, item.amount));
+            if (item == null) continue;
+            target(fields, editable ? Kind.ITEM_ID : Kind.TARGET_ID, item.itemId, item.tags);
+            fields.add(new Field(Kind.QUANTITY, item.amount));
         }
     }
 
@@ -115,11 +119,11 @@ public record QuestEditEntry(ResourceKey type, String name, List<Field> fields, 
         fields.add(new Field(Kind.NBT_SUMMARY, tags == null ? 0 : NbtCompat.sortedKeys(tags).size()));
     }
 
-    public static QuestEditEntry reward(IReward reward) {
-        return reward(reward, false);
+    public static QuestEditEntry reward(IReward reward, int sourceIndex) {
+        return reward(reward, sourceIndex, false);
     }
 
-    private static QuestEditEntry reward(IReward reward, boolean adding) {
+    private static QuestEditEntry reward(IReward reward, int sourceIndex, boolean adding) {
         List<Field> fields = new ArrayList<>();
         NBTTagCompound config = reward.writeToNBT(new NBTTagCompound());
         if (reward instanceof RewardXP xp) {
@@ -139,7 +143,8 @@ public record QuestEditEntry(ResourceKey type, String name, List<Field> fields, 
             fields.add(new Field(Kind.LOOT_GROUP, loot.groupId()));
             fields.add(new Field(Kind.LOOT_ROLLS, config.getInteger("rolls")));
         }
-        return new QuestEditEntry(reward.getFactoryID(), reward.getUnlocalisedName(), fields, new Definition(config));
+        return new QuestEditEntry(reward.getFactoryID(), reward.getUnlocalisedName(), fields, new Definition(config),
+            sourceIndex);
     }
 
     private static void rewardItems(List<Field> fields, List<ItemTypeSpec> items, boolean adding) {
@@ -170,23 +175,23 @@ public record QuestEditEntry(ResourceKey type, String name, List<Field> fields, 
     public static QuestEditEntry newEntry(ResourceKey type, boolean reward, boolean adding) {
         if (reward) {
             IReward entry = RewardRegistry.INSTANCE.createNew(type);
-            return entry == null ? null : reward(entry, adding);
+            return entry == null ? null : reward(entry, NEW_ENTRY, adding);
         }
         ITask entry = TaskRegistry.INSTANCE.createNew(type);
-        return entry == null ? null : task(entry, adding);
+        return entry == null ? null : task(entry, NEW_ENTRY, adding);
     }
 
     public QuestEditEntry withFields(List<Field> values) {
-        return new QuestEditEntry(type, name, values, definition);
+        return new QuestEditEntry(type, name, values, definition, sourceIndex);
     }
 
-    /** Captures validated creation fields using the same config writers as the quest database. */
-    public QuestEditEntry configureNew(boolean reward) {
+    /** Applies validated form fields to the detached definition. */
+    public QuestEditEntry configure(boolean reward) {
         if (fields.stream().noneMatch(field -> field.kind().limits() != null || field.kind() == Kind.LOOT_GROUP)) {
             return this;
         }
         NBTTagCompound config = reward ? configureReward() : configureTask();
-        return new QuestEditEntry(type, name, fields, new Definition(config));
+        return new QuestEditEntry(type, name, fields, new Definition(config), sourceIndex);
     }
 
     private NBTTagCompound configureTask() {
@@ -247,15 +252,16 @@ public record QuestEditEntry(ResourceKey type, String name, List<Field> fields, 
     }
 
     private void applyItems(List<ItemTypeSpec> items) {
-        if (items.isEmpty()) items.add(new ItemTypeSpec());
         var ids = values(Kind.ITEM_ID);
+        if (ids.isEmpty()) return;
+        if (items.isEmpty()) items.add(new ItemTypeSpec());
         var counts = values(Kind.QUANTITY);
         var metadata = values(Kind.ITEM_META);
         for (int i = 0; i < items.size(); i++) {
             var item = items.get(i);
             item.itemId = ids.get(i);
             item.amount = Integer.parseInt(counts.get(i));
-            item.meta = Integer.parseInt(metadata.get(i));
+            if (!metadata.isEmpty()) item.meta = Integer.parseInt(metadata.get(i));
         }
     }
 
@@ -279,6 +285,7 @@ public record QuestEditEntry(ResourceKey type, String name, List<Field> fields, 
             NBTTagCompound config = entry.definition.copy();
             config.setString(reward ? "rewardID" : "taskID", entry.type().toString());
             config.setInteger("index", index);
+            config.setInteger(SOURCE_INDEX, entry.sourceIndex());
             table.appendTag(config);
         }
         return table;
@@ -287,7 +294,7 @@ public record QuestEditEntry(ResourceKey type, String name, List<Field> fields, 
     private record Definition(NBTTagCompound tag) {
         Definition {
             // Some definition writers attach their current target NBT by reference.
-            tag = (NBTTagCompound) tag.copy();
+            tag = NbtCompat.copyWithNormalizedLists(tag);
         }
 
         NBTTagCompound copy() { return (NBTTagCompound) tag.copy(); }

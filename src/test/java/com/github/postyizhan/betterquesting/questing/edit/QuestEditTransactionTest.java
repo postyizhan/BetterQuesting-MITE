@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuest.RequirementType;
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.NbtUuid.UuidValueType;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload.Action;
@@ -19,8 +20,14 @@ import com.github.postyizhan.betterquesting.questing.QuestLine;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Rejected;
+import com.github.postyizhan.betterquesting.questing.rewards.RewardRegistry;
+import com.github.postyizhan.betterquesting.questing.tasks.TaskRegistry;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardXP;
+import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardXP;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskHunt;
+import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskCheckbox;
+import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskHunt;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,6 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
 import net.minecraft.NBTTagString;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class QuestEditTransactionTest {
@@ -45,6 +53,15 @@ class QuestEditTransactionTest {
     private final QuestDatabase quests = new QuestDatabase();
     private final QuestLineDatabase lines = new QuestLineDatabase();
     private final AtomicInteger saves = new AtomicInteger();
+
+    @BeforeEach
+    void registerEntryFactories() {
+        for (var factory : List.of(FactoryTaskCheckbox.INSTANCE, FactoryTaskHunt.INSTANCE)) {
+            if (TaskRegistry.INSTANCE.getFactory(factory.getRegistryName()) == null) TaskRegistry.INSTANCE.register(factory);
+        }
+        var reward = FactoryRewardXP.INSTANCE;
+        if (RewardRegistry.INSTANCE.getFactory(reward.getRegistryName()) == null) RewardRegistry.INSTANCE.register(reward);
+    }
 
     @Test
     void createResolvesForwardPrerequisitesAndAssignsMissingIdsBeforeOneSave() throws Exception {
@@ -78,6 +95,8 @@ class QuestEditTransactionTest {
         task.setComplete(PLAYER);
         first.setComplete(PLAYER, 400);
         NBTTagCompound config = first.writeToNBT(new NBTTagCompound());
+        NbtCompat.getCompoundAt(config.getTagList("tasks"), 0).setInteger("sourceIndex", 0);
+        NbtCompat.getCompoundAt(config.getTagList("rewards"), 0).setInteger("sourceIndex", 0);
         config.getCompoundTag("properties").getCompoundTag("betterquesting").setString("name", "Revised");
         NBTTagCompound parent = UuidValueType.QUEST.writeId(B);
         parent.setByte("type", RequirementType.HIDDEN.id());
@@ -259,6 +278,98 @@ class QuestEditTransactionTest {
         assertFalse(quests.isQuestRetired(A));
         assertTrue(dirty.isEmpty());
         assertEquals(1, saves.get());
+    }
+
+    @Test
+    void failedSaveRestoresOriginalTablesRetainedFieldsAndProgress() {
+        var quest = quests.createNew(A);
+        var task = new TaskHunt();
+        task.required = 5;
+        assertTrue(task.applyKill(PLAYER, "Zombie", true, "", new NBTTagCompound()));
+        var reward = new RewardXP();
+        reward.amount = 3;
+        quest.getTasks().add(9, task);
+        quest.getRewards().add(7, reward);
+        List<UUID> dirty = new ArrayList<>();
+        quests.setDirtyPlayerSink(dirty::add);
+        var changedTask = new TaskHunt();
+        changedTask.required = 8;
+        var changedReward = new RewardXP();
+        changedReward.amount = 11;
+        var request = QuestEditPayload.editEntries(A, "New name", null,
+            List.of(QuestEditEntry.task(new TaskCheckbox(), -1), QuestEditEntry.task(changedTask, 9)),
+            List.of(QuestEditEntry.reward(changedReward, 7)));
+
+        assertThrows(IOException.class, () -> QuestEditTransaction.apply(quests, lines, request, () -> {
+            assertSame(task, quests.get(A).getTasks().getValue(1));
+            assertSame(reward, quests.get(A).getRewards().getValue(0));
+            assertEquals(8, task.required);
+            assertEquals(11, reward.amount);
+            assertTrue(dirty.isEmpty());
+            throw new IOException("disk failure");
+        }));
+
+        assertSame(quest, quests.get(A));
+        assertEquals("New Quest", quest.getProperty(NativeProps.NAME));
+        assertSame(task, quest.getTasks().getValue(9));
+        assertEquals(1, quest.getTasks().size());
+        assertSame(reward, quest.getRewards().getValue(7));
+        assertEquals(5, task.required);
+        assertEquals(3, reward.amount);
+        assertEquals(1, task.getUsersProgress(PLAYER));
+        assertTrue(dirty.isEmpty());
+    }
+
+    @Test
+    void laterDefinitionReaderFailureRestoresAllAttemptedRetainedUpdates() {
+        var quest = quests.createNew(A);
+        var task = new TaskHunt();
+        task.required = 5;
+        assertTrue(task.applyKill(PLAYER, "Zombie", true, "", new NBTTagCompound()));
+        var failingTask = new TaskHunt() {
+            @Override
+            public void readFromNBT(NBTTagCompound definition) {
+                super.readFromNBT(definition);
+                if (required == 8) throw new IllegalArgumentException("invalid target");
+            }
+        };
+        failingTask.required = 6;
+        quest.getTasks().add(2, task);
+        quest.getTasks().add(4, failingTask);
+        var changed = new TaskHunt();
+        changed.required = 8;
+
+        assertRejected(Reason.INVALID_FIELD, QuestEditPayload.editEntries(A, null, null,
+            List.of(QuestEditEntry.task(changed, 2), QuestEditEntry.task(changed, 4)), null));
+
+        assertSame(quest, quests.get(A));
+        assertSame(task, quest.getTasks().getValue(2));
+        assertSame(failingTask, quest.getTasks().getValue(4));
+        assertEquals(5, task.required);
+        assertEquals(6, failingTask.required);
+        assertEquals(1, task.getUsersProgress(PLAYER));
+    }
+
+    @Test
+    void invalidPrerequisiteInALaterQuestDiscardsStagedEntryChanges() {
+        var original = quests.createNew(A);
+        var task = new TaskHunt();
+        task.required = 5;
+        original.getTasks().add(2, task);
+        var later = quests.createNew(B);
+        var changed = new TaskHunt();
+        changed.required = 8;
+        var patch = QuestEditPayload.editEntries(A, "Edited", null,
+            List.of(QuestEditEntry.task(changed, 2)), null).entries().get(0);
+
+        assertRejected(Reason.UNKNOWN_QUEST, edit(patch, new Entry(B, requirements(UNKNOWN))));
+
+        assertSame(original, quests.get(A));
+        assertSame(task, quests.get(A).getTasks().getValue(2));
+        assertEquals(5, task.required);
+        assertEquals("New Quest", original.getProperty(NativeProps.NAME));
+        assertSame(later, quests.get(B));
+        assertTrue(later.getRequirements().isEmpty());
     }
 
     @Test

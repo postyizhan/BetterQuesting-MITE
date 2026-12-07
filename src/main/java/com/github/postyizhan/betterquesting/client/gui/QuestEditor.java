@@ -92,23 +92,19 @@ final class QuestEditor {
     }
 
     private List<QuestEditEntry> replacementTable(boolean reward) {
-        return structuralChange(reward) ? entries.table(reward).stream().map(EntrySlot::value).toList() : null;
+        var table = entries.table(reward);
+        return table.equals(originalEntries.table(reward)) ? null : table.stream().map(EntrySlot::value).toList();
     }
 
-    boolean hasStructuralChanges() { return structuralChange(false) || structuralChange(true); }
+    boolean hasEntryChanges() { return !entries.equals(originalEntries); }
 
-    private boolean structuralChange(boolean reward) {
-        List<EntrySlot> table = entries.table(reward);
-        return table.size() != originalEntries.table(reward).size() || table.stream().anyMatch(EntrySlot::added);
-    }
-
-    private boolean hasLocalFieldChanges() {
-        return entries.table(false).stream().anyMatch(EntrySlot::localFieldChange)
-            || entries.table(true).stream().anyMatch(EntrySlot::localFieldChange);
+    private boolean requiresEntryDiscard() {
+        return entries.table(false).stream().anyMatch(slot -> !slot.canSubmit(slot.value()))
+            || entries.table(true).stream().anyMatch(slot -> !slot.canSubmit(slot.value()));
     }
 
     private boolean missingLootGroup() {
-        return entries.table(true).stream().filter(EntrySlot::added)
+        return entries.table(true).stream().filter(EntrySlot::changed)
             .flatMap(slot -> slot.value().fields().stream()).anyMatch(field ->
                 field.kind() == Kind.LOOT_GROUP && findLootGroup(field.value()) == null);
     }
@@ -116,14 +112,14 @@ final class QuestEditor {
     boolean editingEntry() { return entry != null || addingReward != null; }
 
     boolean changed() {
-        return editingEntry() || !entries.equals(originalEntries)
+        return editingEntry() || hasEntryChanges()
             || changed(title, base.title()) != null || changed(description, base.description()) != null;
     }
 
     boolean canSave() {
         refreshLootGroups();
         return editingEntry() ? entry != null && entryView == EntryView.FIELDS && valid
-            : valid && !hasLocalFieldChanges() && !missingLootGroup();
+            : valid && !requiresEntryDiscard() && !missingLootGroup();
     }
 
     private void refreshLootGroups() {
@@ -143,7 +139,7 @@ final class QuestEditor {
         if (historyNotice) return QuestEditHistory.LANG + "limit";
         if (typeUnavailable) return LANG + "entry_type_unavailable";
         if (editingEntry()) return LANG + "entry_local";
-        if (hasLocalFieldChanges()) return LANG + "entry_unsaved";
+        if (requiresEntryDiscard()) return LANG + "entry_unsaved";
         if (missingLootGroup()) return LANG + "entry_group_unavailable";
         return serverNotice == null ? QuestEditHistory.LANG + "save_clears" : LANG + serverNotice;
     }
@@ -161,9 +157,13 @@ final class QuestEditor {
         finishField();
         DraftState before = questState(null);
         QuestEditEntry next = entry.snapshot();
-        if (entry.slot.added()) next = next.configureNew(entry.reward);
+        QuestEditEntry original = entry.slot.original();
+        if (entry.slot.canSubmit(next)) {
+            if (original != null && next.fields().equals(original.fields())) next = original;
+            else if (entry.slot.added() || !next.equals(entry.slot.value())) next = next.configure(entry.reward);
+        }
         var table = new ArrayList<>(entries.table(entry.reward));
-        var slot = new EntrySlot(entry.slot.original(), next);
+        var slot = new EntrySlot(original, next);
         if (entry.index < 0) table.add(slot);
         else table.set(entry.index, slot);
         replaceTable(table, before);
@@ -514,10 +514,10 @@ final class QuestEditor {
             int position = index;
             EntrySlot slot = table.get(index);
             String name = translate.apply(slot.value().name());
-            if (slot.added() || slot.localFieldChange()) name += " *";
+            if (slot.changed()) name += " *";
             addAction(name, () -> openEntry(reward, position, slot));
         }
-        return true;
+        return table.size() < EditFieldLimits.MAX_ENTRIES_PER_TABLE;
     }
 
     private void buildEntry() {
@@ -644,7 +644,14 @@ final class QuestEditor {
 
     private record EntrySlot(QuestEditEntry original, QuestEditEntry value) {
         boolean added() { return original == null; }
-        boolean localFieldChange() { return !added() && !value.equals(original); }
+        boolean changed() { return !value.equals(original); }
+
+        boolean canSubmit(QuestEditEntry next) {
+            if (added()) return true;
+            if (!original.type().equals(next.type())) return false;
+            // Optional retrieval is a distinct task type. The requirement preview does not change the definition.
+            return next.fields().stream().filter(field -> field.kind() == Kind.REQUIREMENT).allMatch(original.fields()::contains);
+        }
     }
 
     private record EntryTables(List<EntrySlot> objectives, List<EntrySlot> rewards) {

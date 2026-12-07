@@ -4,6 +4,7 @@ import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import net.minecraft.NBTBase;
@@ -68,6 +69,12 @@ public abstract class TaskProgressableBase<T> extends TaskBase {
         } else {
             userProgress.remove(uuid);
         }
+    }
+
+    @Override
+    public void getUsersWithProgressData(Set<UUID> target) {
+        super.getUsersWithProgressData(target);
+        target.addAll(userProgress.keySet());
     }
 
     /**

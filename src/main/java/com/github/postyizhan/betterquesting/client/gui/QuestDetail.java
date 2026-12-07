@@ -3,14 +3,17 @@ package com.github.postyizhan.betterquesting.client.gui;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuest;
 import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
+import com.github.postyizhan.betterquesting.api.questing.tasks.ITask;
 import com.github.postyizhan.betterquesting.api.storage.DBEntry;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Snapshot;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditEntry;
+import com.github.postyizhan.betterquesting.questing.rewards.RewardStorage;
+import com.github.postyizhan.betterquesting.questing.tasks.TaskStorage;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardChoice;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardItem;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 
 /** Detached presentation of a quest definition, shared by the remote and integrated quest books. */
@@ -34,8 +37,13 @@ public record QuestDetail(String title, String description, List<UUID> prerequis
         this(title, description, List.of(), objectives, rewards);
     }
 
-    QuestDetail withText(String title, String description) {
-        return new QuestDetail(title, description, prerequisites, objectives, rewards, objectiveEntries, rewardEntries);
+    QuestDetail withSnapshot(Snapshot snapshot) {
+        var tables = snapshot.tables();
+        var tasks = new TaskStorage();
+        tasks.readFromNBT(tables.getTagList("tasks"), false);
+        var rewards = new RewardStorage();
+        rewards.readFromNBT(tables.getTagList("rewards"), false);
+        return capture(snapshot.title(), snapshot.description(), prerequisites, tasks.getEntries(), rewards.getEntries());
     }
 
     QuestDetail withPrerequisites(List<UUID> ids) {
@@ -54,14 +62,19 @@ public record QuestDetail(String title, String description, List<UUID> prerequis
     }
 
     public static QuestDetail capture(IQuest quest) {
-        var tasks = quest.getTasks().getEntries().stream().map(DBEntry::getValue).filter(Objects::nonNull).toList();
-        var rewards = quest.getRewards().getEntries().stream().filter(entry -> entry.getValue() != null).toList();
-        return new QuestDetail(quest.getProperty(NativeProps.NAME), quest.getProperty(NativeProps.DESC),
-            quest.getRequirements().stream().sorted().toList(),
-            tasks.stream().map(task -> task.getUnlocalisedName()).toList(),
+        return capture(quest.getProperty(NativeProps.NAME), quest.getProperty(NativeProps.DESC),
+            quest.getRequirements().stream().sorted().toList(), quest.getTasks().getEntries(), quest.getRewards().getEntries());
+    }
+
+    private static QuestDetail capture(String title, String description, List<UUID> prerequisites,
+        List<DBEntry<ITask>> taskEntries, List<DBEntry<IReward>> rewardEntries) {
+        var tasks = taskEntries.stream().filter(entry -> entry.getValue() != null).toList();
+        var rewards = rewardEntries.stream().filter(entry -> entry.getValue() != null).toList();
+        return new QuestDetail(title, description, prerequisites,
+            tasks.stream().map(entry -> entry.getValue().getUnlocalisedName()).toList(),
             rewards.stream().map(QuestDetail::captureReward).toList(),
-            tasks.stream().map(QuestEditEntry::task).toList(),
-            rewards.stream().map(entry -> QuestEditEntry.reward(entry.getValue())).toList());
+            tasks.stream().map(entry -> QuestEditEntry.task(entry.getValue(), entry.getID())).toList(),
+            rewards.stream().map(entry -> QuestEditEntry.reward(entry.getValue(), entry.getID())).toList());
     }
 
     private static Reward captureReward(DBEntry<IReward> entry) {

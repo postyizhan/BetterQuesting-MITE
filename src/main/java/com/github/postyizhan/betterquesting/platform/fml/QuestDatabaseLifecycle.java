@@ -122,11 +122,13 @@ public final class QuestDatabaseLifecycle {
         return persistence.editRevision();
     }
 
-    /** Reads the fields and revision on the same server tick as the edit or inspection. */
+    /** Reads the definition fields and revision on the same server tick as the edit or inspection. */
     Snapshot editSnapshot(UUID id) {
-        var quest = id == null || !availableForEdit ? null : quests.get(id);
-        return quest == null ? null : new Snapshot(editRevision(), quest.getProperty(NativeProps.NAME),
-            quest.getProperty(NativeProps.DESC));
+        synchronized (persistence) {
+            var quest = id == null || !availableForEdit ? null : quests.get(id);
+            return quest == null ? null : Snapshot.capture(editRevision(), quest.getProperty(NativeProps.NAME),
+                quest.getProperty(NativeProps.DESC), quest);
+        }
     }
 
     /** Captures the order and dependencies on the same server tick as the revision. */

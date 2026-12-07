@@ -43,6 +43,12 @@ public class TaskOptionalRetrieval extends TaskRetrieval {
     }
 
     @Override
+    public void getUsersWithProgressData(Set<UUID> target) {
+        super.getUsersWithProgressData(target);
+        target.addAll(skippedUsers);
+    }
+
+    @Override
     public NBTTagCompound writeProgressToNBT(NBTTagCompound nbt, List<UUID> users) {
         super.writeProgressToNBT(nbt, users);
         NBTTagList skipped = new NBTTagList();

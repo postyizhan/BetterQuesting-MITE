@@ -80,4 +80,24 @@ public final class NbtCompat {
         NBTBase tag = list.tagAt(index);
         return tag.getId() == 10 ? (NBTTagCompound) tag : null;
     }
+
+    /** Copies a definition for value comparisons across the wire. List element names and empty list types are discarded. */
+    public static NBTTagCompound copyWithNormalizedLists(NBTTagCompound nbt) {
+        NBTTagCompound copy = new NBTTagCompound(nbt.getName());
+        for (Object value : nbt.getTags()) {
+            NBTBase tag = (NBTBase) value;
+            copy.setTag(tag.getName(), copyWithNormalizedLists(tag));
+        }
+        return copy;
+    }
+
+    private static NBTBase copyWithNormalizedLists(NBTBase tag) {
+        if (tag instanceof NBTTagCompound compound) return copyWithNormalizedLists(compound);
+        if (!(tag instanceof NBTTagList list)) return tag.copy();
+        var copy = new NBTTagList(list.getName());
+        for (int i = 0; i < list.tagCount(); i++) {
+            copy.appendTag(copyWithNormalizedLists(list.tagAt(i)).setName(""));
+        }
+        return copy;
+    }
 }

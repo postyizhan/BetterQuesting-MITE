@@ -80,13 +80,12 @@ public class QuestDatabase extends UuidDatabase<IQuest> implements IQuestDatabas
         retiredQuestIds.clear();
     }
 
-    public void markDefinitionRemovalsDirty(Set<UUID> affectedPlayers) {
+    public void markDefinitionProgressDirty(Set<UUID> affectedPlayers) {
         if (affectedPlayers.isEmpty()) return;
         try {
             dirtyPlayers.markDirty(affectedPlayers);
         } catch (RuntimeException failure) {
-            // The edit is already saved. Retired IDs also cover stale progress at the next load.
-            LOGGER.warn("Could not mark quest deletion progress for saving", failure);
+            LOGGER.warn("Could not mark progress affected by a saved quest edit", failure);
         }
     }
 

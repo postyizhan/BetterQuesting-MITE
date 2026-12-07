@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最近批次**为代码健康度巡检，基于干净副本 `506d43e`。最近真机批次为基于 `e6b3c03` 的 Mac 点节点与领奖取证，字节码、截图、收发日志及两次变异见 §12.188。
+**最近批次**在干净副本 `07fdaae` 上接通目标和奖励的条目保存，见 §12.191。最近真机批次为基于 `e6b3c03` 的 Mac 点节点与领奖取证，字节码、截图、收发日志及两次变异见 §12.188。
 
 **早期交接记录**：HEAD 为 `feat(questing): 增加自动领奖的选择与批量领取`（本条 docs 提交之前共 233 个提交，含本条为 234）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），第十一次停在 1643/0 基线、漏掉 Hunt 计数边界收口（见 §12.24），第十二次停在 1647/0 基线、漏掉 NBT 标签匹配工具（见 §12.25），第十三次停在 1678/0 基线、漏掉 BlockBreak 任务（见 §12.26），第十四次停在 1771/0 基线、漏掉物品规格匹配（见 §12.27），第十五次停在 1831/0 基线、漏掉 InteractItem 任务（见 §12.28），第十六次停在 1918/0 基线、漏掉 InteractEntity 任务（见 §12.29），第十七次停在 2002/0 基线、漏掉 Retrieval 任务（见 §12.30），第十八次停在 2066/0 基线、漏掉 OptionalRetrieval（见 §12.31），第十九次停在 2114/0 基线、漏掉 Scoreboard 任务（见 §12.32），第二十次停在 2163/0 基线、漏掉 XP 任务（见 §12.33），第二十一次停在 2210/0 基线、漏掉物品与经验奖励（见 §12.34），第二十二次停在 2251/0 基线、漏掉命令与计分板奖励（见 §12.35），第二十三次停在 2297/0 基线、漏掉完成任务与选择奖励（见 §12.36），第二十四次停在 2368/0 基线、漏掉 Crafting 任务（见 §12.37），第二十五次停在 2453/0 基线、漏掉任务存储层往返锁（见 §12.38），第二十六次停在 2462/0 基线、漏掉奖励存储层往返锁（见 §12.39），第二十七次停在 2470/0 基线、漏掉进度 merge 语义锁（见 §12.40），第二十八次停在 2490/0 基线、漏掉 canSubmit（见 §12.41），第二十九次停在 2503/0 基线、漏掉解锁判定（见 §12.42），第三十次停在 2516/0 基线、漏掉状态机（见 §12.43），第三十一次停在 2537/0 基线、漏掉状态机分支覆盖（见 §12.44），第三十二次停在 2553/0 基线、漏掉任务逻辑求值（见 §12.45），第三十三次停在 2566/0 基线、漏掉 BlockBreak/Hunt 事件入口（见 §12.46），第三十四次停在 2587/0 基线、漏掉 Interact 事件入口（见 §12.47），第三十五次停在 2615/0 基线、漏掉物品流入入口（见 §12.48），第三十六次停在 2642/0 基线、漏掉 Scoreboard/XP 事件入口（见 §12.49），第三十七次停在 2657/0 基线、漏掉 Location/Meeting 事件入口（见 §12.50），第三十八次停在 2674/0 基线、漏掉经验曲线（见 §12.51），第三十九次停在 2716/0 基线、漏掉 tick 轮询分发（见 §12.52），第四十次停在 2739/0 基线、漏掉 tick 限流工具（见 §12.53），第四十一次停在 2759/0 基线、漏掉奖励领取接口（见 §12.54），第四十二次停在 2779/0 基线、漏掉四个奖励领取（见 §12.55），第四十三次停在 2810/0 基线、漏掉整单领取（见 §12.56），第四十四次停在 2829/0 基线、漏掉领取帧编解码（见 §12.57），第四十五次停在 2842/0 基线、漏掉领取分发（见 §12.58），第四十六次停在 2860/0 基线、漏掉领取限流（见 §12.59），第四十七次停在 2871/0 基线、漏掉领取服务端入口（见 §12.60），第四十八次停在 2889/0 基线、漏掉自动领奖选择（见 §12.61），第四十九次停在 2911/0 基线、漏掉队伍邀请簿（见 §12.62），第五十次停在 2952/0 基线、漏掉队伍权限门槛（见 §12.63），第五十一次停在 2963/0 基线、漏掉队伍共享进度同步（见 §12.64），第五十二次停在 2988/0 基线、漏掉命令路由（见 §12.65），第五十三次停在 3025/0 基线、漏掉并发编辑版本号（见 §12.66），第五十四次停在 3047/0 基线、漏掉复制任务进度（见 §12.67），第五十五次停在 3063/0 基线、漏掉复制进度测试的质量收紧与队伍踢人编排（见 §12.68、§12.69），第五十六次停在 3637/0 基线、漏掉队伍同步报文（见 §12.96），第五十七次停在 3693/0 基线、漏掉队伍邀请同步报文（见 §12.97），第五十八次停在 3752/0 基线、漏掉名称缓存同步报文（见 §12.98），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
@@ -20,7 +20,7 @@
 |---|---|
 | 客户端小功能 | 书签、外观选择、按键绑定存本地（`config/betterquesting-*.json`），不跨设备、不跨玩家同步。这是刻意选择，不是遗漏。 |
 | 主题贴图 | `panel_default.png`、`line_icons/*.png` 均为纯色占位贴图，走真实解码路径；美术资源待替换，不影响逻辑。 |
-| 编辑器 | 有节点增删改、连线、排序、任务线创建向导、图标选择、多选、批量操作和地图总览。任务详情支持描述格式码。目标与奖励可在客户端草稿中增删，现有服务端会拒绝对条目表的变更并触发草稿恢复。见 §12.178。 |
+| 编辑器 | 有节点增删改、连线、排序、任务线创建向导、图标选择、多选、批量操作和地图总览。任务详情支持描述格式码，也支持保存目标和奖励的增删及同类型字段修改。类型与必需状态预览仍留在本地草稿。见 §12.191。 |
 | 多人验证 | 并发的领奖、提交站、任务编辑、任务线排序已做 8–16 线程 × 20 轮取证；**未做**长时间多人在线压力（数小时、并行玩法混合）。 |
 | 玩家进度 | 单人/集成服读 `QuestDatabase`，远程读登录快照 + `quest_sync`；两者语义已分别验证，但「单人世界中其他玩家进度」不适用（单机无此场景）。 |
 | 兼容模块 | 任务书物品、可配置合成和命令方块 `/bq_cb` 已接。NEI/EMI 类展示集成待做。 |
@@ -28,6 +28,8 @@
 | 服务器运维 | 硬核生命、命令方块扩展、队伍共享奖励默认均为关闭，需显式开启。 |
 
 ## 当前真实基线
+
+目标和奖励保存批次从 **4826 / 0 / 0 / 0** 增至 **4854 / 0 / 0 / 0**，两次基线各汇总 468 份 JUnit XML。最终运行 `./gradlew --offline test --rerun-tasks --console=plain`。原有的 13 项未解析任务迁移测试全部通过。拒绝用例、进度重载和反转证据见 §12.191。
 
 代码健康度巡检的干净副本及三批清理后各做了一次离线全量重跑，每次 468 份 JUnit XML，均为 **4826 / 0 / 0 / 0**。删除了无引用的 `ScoreSyncCodec.TAG_COMPOUND` 与 `LegacyQuestProgressImporter.requireCompleteState()`，并合并画布坐标计算、登录快照校验、连接令牌检查和任务进度数组 NBT 读写。生产 Java 从 75065 行减到 75001 行。用 `javap -public` 核对原有类的公开签名一致。
 
@@ -4496,7 +4498,7 @@ TCP 依次收到 `REJECTED`、`CHOICE_REQUIRED`、查询态 `CHOICE_REQUIRED`、
 
 已加载的目标和奖励定义提供脱离数据库的条目字段。目标子编辑器从 `TaskRegistry` 取类型候选，支持必需或可选、适用类型的数量，以及只读目标 ID 和 NBT 顶层标签数。奖励有物品、XP、命令、计分板及选择五种表单。物品验证走领取使用的旧版 ID 查找，命令模板复用本进程 `bq.reward.commandAllowlist` 的前缀规则。专服的运行时白名单配置待同步。字段标签与错误均有中英文 lang 键。
 
-`QuestEditValidation.checkUnchangedTable` 要求任何随请求携带的 `tasks` 和 `rewards` 与服务端的现有表完全相同。该约束下，子编辑器的「保存草稿」将改动保留在当前编辑会话。主表单显示草稿标记与提示，用户可丢弃条目修改后保存任务文本。
+当时的 `QuestEditValidation.checkUnchangedTable` 要求随请求携带的 `tasks` 和 `rewards` 与服务端的现有表完全相同。子编辑器的「保存草稿」将改动保留在当前编辑会话。主表单显示草稿标记与提示，用户可丢弃条目修改后保存任务文本。后续保存接线见 §12.191。
 
 | 检查 | 无头断言 |
 |---|---|
@@ -5003,7 +5005,7 @@ Linux aarch64、Java 17 上用隔离专服执行真实服务端玩家的致死�
 
 新增通过子表单校验后加入父草稿。删除先显示单条确认，再从草稿移除。两者各记一步。任务保存时仅为有增删的表构造补丁，保留余下条目的完整 NBT 配置并按草稿顺序写入从零开始的连续索引。已存在条目的字段草稿仍按 §12.156 处理。必填字段旁显示错误并禁用草稿保存，所选战利品组消失时也会禁用任务保存。 [QuestEditor.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/QuestEditor.java) [QuestEditPayload.java](../src/main/java/com/github/postyizhan/betterquesting/network/quest/QuestEditPayload.java)
 
-`QuestEditValidation.checkUnchangedTable` 对变更后的目标或奖励表返回 `INVALID_FIELD`。客户端在拒绝回执后恢复初始条目并清空当前历史，保留已输入的标题和描述供重试。条目持久化待后续服务端切片。 [QuestEditValidation.java](../src/main/java/com/github/postyizhan/betterquesting/questing/edit/QuestEditValidation.java) [QuestDetailPanel.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/QuestDetailPanel.java)
+当时的 `QuestEditValidation.checkUnchangedTable` 对变更后的目标或奖励表返回 `INVALID_FIELD`。客户端在拒绝回执后恢复初始条目并清空当前历史，保留已输入的标题和描述供重试。条目持久化已在 §12.191 接线。 [QuestEditValidation.java](../src/main/java/com/github/postyizhan/betterquesting/questing/edit/QuestEditValidation.java) [QuestDetailPanel.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/QuestDetailPanel.java)
 
 | 验证 | 无头栅格与状态断言 |
 |---|---|
@@ -5271,6 +5273,28 @@ Claude 的两次 OK 探针均返回 `403 Insufficient account balance`，Gemini 
 默认入口 `bash src/guiEvidence/run.sh` 也在 Mac 复跑通过。批次 `20261207T025545Z-61973` 用时 146 秒，两张正常帧与两张原有变异帧的退出码依次为 `0 / 0 / 12 / 11`。
 
 载体全量离线重跑的最终四元组为 **4826 / 0 / 0 / 0**（468 份 XML）。默认 JAR 的条目检查排除了取证类和 fixture。macOS 原生采集和物理鼠标事件未验证。Claude 两次烟测返回 `403 Insufficient account balance`，Gemini 的 Antigravity 通路返回 `403 PERMISSION_DENIED`，异源审核待补。
+
+### 12.191 任务目标和奖励保存
+
+`quest_edit` 替换表里的 `index` 是从零起的连续新索引，`sourceIndex` 指向检视快照对应的旧存储索引，可引用稀疏旧表。新增条目写 `-1`，收到缺少 `sourceIndex` 的条目也按新增处理。目标和奖励各限 256 条。服务端检查列表、复合条目、已知类型、索引完整性以及旧索引与类型的对应关系。导入的 opaque placeholder 可以原样保留或删除。 [QuestEditEntry.java](../src/main/java/com/github/postyizhan/betterquesting/questing/edit/QuestEditEntry.java) [QuestEditValidation.java](../src/main/java/com/github/postyizhan/betterquesting/questing/edit/QuestEditValidation.java)
+
+检视和保存回执包含同版本的目标、奖励定义。客户端用检视回执建立条目草稿，用保存回执刷新详情，再通过现有 `quest_sync` 更新进度。丢弃草稿和撤销重做仍作用于本地草稿。 [QuestEditReply.java](../src/main/java/com/github/postyizhan/betterquesting/network/quest/QuestEditReply.java) [QuestDetailPanel.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/QuestDetailPanel.java)
+
+事务在临时表内保留原条目对象，只对新增条目调用工厂。整批通过校验后对原对象应用修改过的定义。读定义中途或写盘失败时恢复已修改的字段与原有任务库。重排或删除目标的进度拥有者进入正常存盘队列。端到端测试插入一条同类型目标后，旧目标的计数 `3` 从索引 `0` 移到 `1`，新增目标计数为 `0`。删除后旧目标回到索引 `0`，被删目标的计数未转移到它。两个阶段均经正常存盘和新库重载验证。`sourceIndex` 只随编辑请求传输，存档结构沿用原格式。 [QuestEditTransaction.java](../src/main/java/com/github/postyizhan/betterquesting/questing/edit/QuestEditTransaction.java) [QuestEditServerWiringTest.java](../src/test/java/com/github/postyizhan/betterquesting/platform/fml/QuestEditServerWiringTest.java) [QuestEditTransactionTest.java](../src/test/java/com/github/postyizhan/betterquesting/questing/edit/QuestEditTransactionTest.java)
+
+服务端有 19 个拒绝参数用例，分别覆盖表和条目形状、类型 ID、目的索引、旧索引、占位条目和表长。每个用例均核对 `INVALID_FIELD`、原对象、进度、版本和原存档字节。另用真实保存请求核对目标及奖励表均可接受 256 条。 [QuestEditServerWiringTest.java](../src/test/java/com/github/postyizhan/betterquesting/platform/fml/QuestEditServerWiringTest.java#L669)
+
+三次反转均通过离线定向测试核对 XML，恢复后用 `cmp` 比对源码原件。
+
+| 临时反转 | XML 四元组 | 失败断言 |
+|---|---|---|
+| 拒绝新增、移位和字段变更 | 2 / 2 / 0 / 0 | 插入和字段修改都收到 `FAILED`。 |
+| 对移位的保留条目调用工厂 | 2 / 1 / 0 / 0 | 插入后的原目标计数变为 `0`，期望 `3`。 |
+| 失败时跳过原对象的定义恢复 | 3 / 2 / 0 / 0 | 读定义失败和写盘失败后，原对象的目标数量仍为 `8`，期望 `5`。 |
+
+任务定义与各玩家进度文件各自落盘并轮转备份。强制退出或从备份恢复时，可能读到与新任务表不同步的旧索引。提交站按区块中的任务索引查找目标，条目搬移后，旧绑定可能需要重新设置。跨文件恢复和已保存的提交站绑定迁移分别需要独立的存储变更。 [QuestDatabasePersistence.java](../src/main/java/com/github/postyizhan/betterquesting/storage/QuestDatabasePersistence.java) [QuestProgressLifecycle.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/QuestProgressLifecycle.java) [TileSubmitStation.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/TileSubmitStation.java)
+
+异源审核待补。两次 Claude 探针均返回 `403 Insufficient account balance`，Antigravity Gemini 报告账户服务已停用。两条通路仅收到 OK 探针。
 
 ## 13. 阶段 10 可选兼容模块
 

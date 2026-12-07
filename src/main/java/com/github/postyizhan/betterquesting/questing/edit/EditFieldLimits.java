@@ -29,6 +29,7 @@ import java.util.regex.Pattern;
  * <p>This class is stateless and side-effect free.</p>
  */
 public final class EditFieldLimits {
+    public static final int MAX_ENTRIES_PER_TABLE = 256;
     public static final Limits QUEST_TITLE = new Limits(128, false);
     public static final Limits QUEST_DESCRIPTION = new Limits(4096, true);
     public static final Limits LINE_ICON = new Limits(256, false);

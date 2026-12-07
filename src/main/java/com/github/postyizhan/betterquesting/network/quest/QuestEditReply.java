@@ -1,6 +1,9 @@
 package com.github.postyizhan.betterquesting.network.quest;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.api.questing.IQuest;
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
+import com.github.postyizhan.betterquesting.network.BoundedNbtWireCodec;
 import com.github.postyizhan.betterquesting.network.PacketLimits;
 import com.github.postyizhan.betterquesting.network.fragment.BoundedFragmentAssembler;
 import com.github.postyizhan.betterquesting.network.fragment.BoundedFragmenter;
@@ -8,6 +11,7 @@ import com.github.postyizhan.betterquesting.network.fragment.FragmentAssemblyLim
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragmentCodec;
 import com.github.postyizhan.betterquesting.network.operation.MutationProtocol;
+import com.github.postyizhan.betterquesting.network.questsync.QuestSyncTransportPackets;
 import com.github.postyizhan.betterquesting.network.sync.LoginSyncProtocol;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
 import java.io.ByteArrayInputStream;
@@ -27,11 +31,13 @@ import moddedmite.rustedironcore.network.Packet;
 import moddedmite.rustedironcore.network.PacketByteBuf;
 import moddedmite.rustedironcore.network.PacketReader;
 import net.minecraft.EntityPlayer;
+import net.minecraft.NBTTagCompound;
+import net.minecraft.NBTTagList;
 import net.minecraft.ResourceLocation;
 
 /** Correlated S2C replies for the quest edit GUI on the existing quest edit channel. */
 public record QuestEditReply(UUID connectionToken, String operationId, Result result) {
-    private static final int MAGIC = 0x42514501; // BQE, version 1. Distinct from C2S mutation frames.
+    private static final int MAGIC = 0x42514502; // BQE, version 2. Distinct from C2S mutation frames.
     private static final int MAX_TEXT_BYTES = 0xffff; // The modified UTF limit used by saved NBT strings.
     private static final int MAX_REPLY_BYTES = LoginSyncProtocol.MAX_TRANSFER_BYTES;
     private static final int MAX_FRAGMENT_BYTES = PacketLimits.MAX_ENVELOPE_BYTES - QuestingFragmentCodec.HEADER_BYTES;
@@ -55,12 +61,39 @@ public record QuestEditReply(UUID connectionToken, String operationId, Result re
         LINE_READY, LINE_SAVED, LINE_REJECTED
     }
 
-    /** The raw strings and the database revision are captured together on the server tick thread. */
-    public record Snapshot(long revision, String title, String description) {
+    /** The entry tables and text are captured at the same database revision. */
+    public record Snapshot(long revision, String title, String description, NBTTagCompound tables) {
         public Snapshot {
             if (revision < 0) throw new IllegalArgumentException("Negative quest edit revision");
             Objects.requireNonNull(title, "title");
             Objects.requireNonNull(description, "description");
+            Objects.requireNonNull(tables, "tables");
+            if (NbtCompat.getTagId(tables, "tasks") != 9 || NbtCompat.getTagId(tables, "rewards") != 9) {
+                throw new IllegalArgumentException("Quest edit snapshot requires both entry tables");
+            }
+            tables = NbtCompat.copyWithNormalizedLists(tables);
+        }
+
+        public Snapshot(long revision, String title, String description) {
+            this(revision, title, description, entryTables(new NBTTagList(), new NBTTagList()));
+        }
+
+        public static Snapshot capture(long revision, String title, String description, IQuest quest) {
+            return new Snapshot(revision, title, description,
+                entryTables(quest.getTasks().writeToNBT(new NBTTagList(), null),
+                    quest.getRewards().writeToNBT(new NBTTagList(), null)));
+        }
+
+        private static NBTTagCompound entryTables(NBTTagList tasks, NBTTagList rewards) {
+            NBTTagCompound tables = new NBTTagCompound();
+            tables.setTag("tasks", tasks);
+            tables.setTag("rewards", rewards);
+            return tables;
+        }
+
+        @Override
+        public NBTTagCompound tables() {
+            return (NBTTagCompound) tables.copy();
         }
     }
 
@@ -164,6 +197,9 @@ public record QuestEditReply(UUID connectionToken, String operationId, Result re
                 out.writeLong(snapshot.revision());
                 out.writeUTF(snapshot.title());
                 out.writeUTF(snapshot.description());
+                byte[] tables = BoundedNbtWireCodec.encode(snapshot.tables, QuestSyncTransportPackets.PAYLOAD_LIMITS);
+                out.writeInt(tables.length);
+                out.write(tables);
             }
             switch (value.status()) {
                 case TREE_READY -> value.tree().write(out, MAX_REPLY_BYTES);
@@ -181,7 +217,7 @@ public record QuestEditReply(UUID connectionToken, String operationId, Result re
                 }
                 default -> { }
             }
-        } catch (IOException oversizedText) {
+        } catch (IOException | IllegalArgumentException oversizedSnapshot) {
             return null;
         }
         return bytes.size() <= MAX_REPLY_BYTES ? bytes.toByteArray() : null;
@@ -198,7 +234,7 @@ public record QuestEditReply(UUID connectionToken, String operationId, Result re
             if (code >= statuses.length) return Optional.empty();
             Status status = statuses[code];
             Result result = switch (status) {
-                case READY, SAVED -> new Result(status, new Snapshot(input.readLong(), input.readUTF(), input.readUTF()));
+                case READY, SAVED -> new Result(status, readSnapshot(input));
                 case TREE_READY -> Result.treeReady(QuestTreeSnapshot.read(input));
                 case TREE_SAVED -> Result.treeSaved(input.readLong());
                 case TREE_REJECTED -> Result.treeRejected(Reason.valueOf(input.readUTF()));
@@ -213,6 +249,17 @@ public record QuestEditReply(UUID connectionToken, String operationId, Result re
         } catch (IOException | IllegalArgumentException invalid) {
             return Optional.empty();
         }
+    }
+
+    private static Snapshot readSnapshot(DataInputStream input) throws IOException {
+        long revision = input.readLong();
+        String title = input.readUTF();
+        String description = input.readUTF();
+        int length = input.readInt();
+        if (length <= 0 || length > input.available()) throw new IOException("Invalid quest edit table length");
+        NBTTagCompound tables = BoundedNbtWireCodec.decode(input.readNBytes(length), QuestSyncTransportPackets.PAYLOAD_LIMITS)
+            .orElseThrow(() -> new IOException("Invalid quest edit table snapshot"));
+        return new Snapshot(revision, title, description, tables);
     }
 
     private record ReplyPacket(byte[] bytes, Consumer<EntityPlayer> receiver) implements Packet {

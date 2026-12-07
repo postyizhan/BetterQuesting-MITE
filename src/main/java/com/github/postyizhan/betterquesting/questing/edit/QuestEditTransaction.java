@@ -10,6 +10,7 @@ import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.questing.QuestLine;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
+import com.github.postyizhan.betterquesting.questing.edit.QuestEditValidation.EntryUpdate;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -29,7 +30,8 @@ public final class QuestEditTransaction {
     private final QuestDatabase quests;
     private final QuestLineDatabase lines;
     private final List<UUID> createdIds = new ArrayList<>();
-    private final Set<UUID> removedUsers = new HashSet<>();
+    private final Set<UUID> affectedProgressPlayers = new HashSet<>();
+    private final List<EntryUpdate> entryUpdates = new ArrayList<>();
 
     private QuestEditTransaction(QuestDatabase quests, QuestLineDatabase lines) {
         this.quests = quests.copyForDefinitionEdit();
@@ -57,16 +59,30 @@ public final class QuestEditTransaction {
                 stage.prepare(working);
                 createdIds = List.copyOf(working.createdIds);
                 QuestEditTransaction previous = new QuestEditTransaction(liveQuests, liveLines);
+                int attemptedUpdates = 0;
+                boolean publishing = false;
                 try {
+                    for (EntryUpdate update : working.entryUpdates) {
+                        attemptedUpdates++;
+                        update.apply();
+                    }
+                    publishing = true;
                     working.publish(liveQuests, liveLines);
                     save.write();
-                } catch (IOException | RuntimeException | Error failure) {
-                    previous.publish(liveQuests, liveLines);
+                } catch (Rejected | IOException | RuntimeException | Error failure) {
+                    for (int i = attemptedUpdates - 1; i >= 0; i--) {
+                        try {
+                            working.entryUpdates.get(i).restore();
+                        } catch (RuntimeException | Error restoreFailure) {
+                            failure.addSuppressed(restoreFailure);
+                        }
+                    }
+                    if (publishing) previous.publish(liveQuests, liveLines);
                     throw failure;
                 }
             }
         }
-        liveQuests.markDefinitionRemovalsDirty(working.removedUsers);
+        liveQuests.markDefinitionProgressDirty(working.affectedProgressPlayers);
         return createdIds;
     }
 
@@ -161,11 +177,16 @@ public final class QuestEditTransaction {
                 createdIds.add(id);
                 if (line != null && !line.containsKey(id)) line.createNew(id);
             } else {
-                edited = copyQuest(id);
+                edited = requireQuest(id);
             }
             NBTTagCompound config = entry.config();
             if (config != null) {
-                QuestEditValidation.applyConfig(edited, config);
+                // A new quest owns its entries, even when copied from a template. Apply those definitions now
+                // so a later quest in this batch can use it as a template.
+                List<EntryUpdate> updates = create ? new ArrayList<>() : entryUpdates;
+                edited = QuestEditValidation.applyConfig(edited, config, updates, affectedProgressPlayers);
+                if (create) for (EntryUpdate update : updates) update.apply();
+                quests.put(id, edited);
                 if (config.hasKey("preRequisites")) changedRequirements.add(id);
             } else if (!create) {
                 throw new Rejected(Reason.INVALID_FIELD);
@@ -177,7 +198,7 @@ public final class QuestEditTransaction {
     private void delete(List<UUID> ids) throws Rejected {
         Set<UUID> removing = requireKnownQuests(ids);
         for (UUID id : removing) {
-            if (quests.get(id) instanceof QuestInstance quest) quest.getUsersWithProgressData(removedUsers);
+            if (quests.get(id) instanceof QuestInstance quest) quest.getUsersWithProgressData(affectedProgressPlayers);
             quests.retireQuest(id);
         }
         for (Map.Entry<UUID, IQuest> entry : quests.entrySet()) {
@@ -244,12 +265,16 @@ public final class QuestEditTransaction {
     }
 
     private QuestInstance copyQuest(UUID id) throws Rejected {
+        QuestInstance copy = requireQuest(id).copyForDefinitionEdit();
+        quests.put(id, copy);
+        return copy;
+    }
+
+    private QuestInstance requireQuest(UUID id) throws Rejected {
         IQuest quest = quests.get(id);
         if (quest == null) throw new Rejected(Reason.UNKNOWN_QUEST);
         if (!(quest instanceof QuestInstance instance)) throw new Rejected(Reason.INVALID_FIELD);
-        QuestInstance copy = instance.copyForDefinitionEdit();
-        quests.put(id, copy);
-        return copy;
+        return instance;
     }
 
     private QuestLine copyLine(UUID id) throws Rejected {
