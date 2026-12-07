@@ -1,6 +1,9 @@
 package com.github.postyizhan.betterquesting.network.questsync;
 
+import com.github.postyizhan.betterquesting.api.placeholders.tasks.FactoryTaskPlaceholder;
 import com.github.postyizhan.betterquesting.api.questing.IQuest;
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
+import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.network.BoundedNbtWireCodec;
 import com.github.postyizhan.betterquesting.network.fragment.BoundedFragmentAssembler;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
@@ -42,6 +45,7 @@ public final class QuestSyncClientSession {
     private final BoundedFragmentAssembler assembler;
     private final Consumer<QuestSyncPayload> onAssembled;
     private final Map<UUID, Boolean> viewerCompletion = new HashMap<>();
+    private final Map<UUID, Set<Integer>> syncedTasks = new HashMap<>();
     private boolean hasAppliedProgress;
     private long definitionRevision;
 
@@ -149,20 +153,47 @@ public final class QuestSyncClientSession {
         QuestSyncApplier.apply(payload, database, integratedServer.getAsBoolean());
         if (!payload.merge()) {
             viewerCompletion.clear();
+            syncedTasks.clear();
         }
         boolean containsProgress = false;
         boolean definitionsChanged = !payload.merge();
         for (QuestSyncEntry entry : payload.entries()) {
             definitionsChanged |= entry.hasConfig();
-            if (entry.hasProgress() && database.containsKey(entry.questId())) {
+            // Applying a definition replaces its task instances and their progress.
+            if (entry.hasConfig()) syncedTasks.remove(entry.questId());
+            IQuest quest = database.get(entry.questId());
+            if (entry.hasProgress() && quest != null) {
                 containsProgress = true;
                 // A present key with no explicit marker means an older server sent progress.
                 viewerCompletion.put(entry.questId(), entry.viewerCompleted());
+                recordTaskProgress(entry, quest);
             }
         }
         hasAppliedProgress = containsProgress || (payload.merge() && hadProgress);
         if (definitionsChanged) definitionRevision++;
         return Outcome.APPLIED;
+    }
+
+    private void recordTaskProgress(QuestSyncEntry entry, IQuest quest) {
+        var tasks = NbtCompat.getListOrEmpty(entry.progress(), "tasks");
+        for (int i = 0; i < tasks.tagCount(); i++) {
+            var tag = NbtCompat.getCompoundAt(tasks, i);
+            if (tag == null || !NbtCompat.isNumeric(tag, "index")) continue;
+            int index = tag.getInteger("index");
+            var task = quest.getTasks().getValue(index);
+            if (task == null) continue;
+            ResourceKey type = ResourceKey.parse(tag.getString("taskID"));
+            if (task.getFactoryID().equals(type) || (FactoryTaskPlaceholder.INSTANCE.getRegistryName().equals(type)
+                && NbtCompat.getTagId(tag, "orig_prog") == 10)) {
+                syncedTasks.computeIfAbsent(entry.questId(), id -> new HashSet<>()).add(index);
+            }
+        }
+    }
+
+    /** Even an empty viewer record establishes progress for a received task slot. */
+    public boolean hasTaskProgress(UUID questId, int index) {
+        Set<Integer> indices = syncedTasks.get(questId);
+        return hasAppliedProgress && indices != null && indices.contains(index);
     }
 
     public long definitionRevision() {
@@ -207,6 +238,7 @@ public final class QuestSyncClientSession {
     public void close() {
         assembler.close();
         viewerCompletion.clear();
+        syncedTasks.clear();
         hasAppliedProgress = false;
     }
 

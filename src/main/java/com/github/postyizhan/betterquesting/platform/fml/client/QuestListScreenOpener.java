@@ -186,7 +186,8 @@ public final class QuestListScreenOpener {
             id -> QuestSyncClientWiring.currentDetail(handler, id),
             edits == null ? Optional::empty : edits::lastLineCatalog,
             edits == null ? Optional::empty : edits::latestTree,
-            () -> QuestSyncClientWiring.currentSearchDefinitions(handler));
+            () -> QuestSyncClientWiring.currentSearchDefinitions(handler),
+            id -> QuestSyncClientWiring.currentObjectives(handler, id, viewer));
         QuestLineSource database = new DatabaseQuestLineSource(QuestDatabase.INSTANCE, QuestLineDatabase.INSTANCE, viewer);
         QuestLineSource line = connected ? QuestLineSource.forConnection(integratedHost, snapshot, database) : Optional::empty;
         QuestBookmarks.Profile bookmarks = connected ? bookmarks(client, handler, integratedHost) : null;

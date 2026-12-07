@@ -2,12 +2,14 @@ package com.github.postyizhan.betterquesting.client.gui;
 
 import com.github.postyizhan.betterquesting.client.gui.QuestDetailText.Run;
 import com.github.postyizhan.betterquesting.client.gui.QuestEditInput.Clipboard;
+import com.github.postyizhan.betterquesting.client.gui.QuestObjective.Progress;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Snapshot;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Status;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
@@ -21,6 +23,8 @@ final class QuestDetailPanel {
     private static final String EDIT_LANG = "betterquesting.gui.quest_edit.";
     private static final int LINE_HEIGHT = QuestListCanvasModel.LINE_HEIGHT;
     private static final int BUTTON_HEIGHT = LINE_HEIGHT + 4;
+    private static final int PROGRESS_GAP = 3;
+    private static final int CHECK_WIDTH = 7;
     private static final String BOOKMARK_LANG = QuestBookmarksPage.LANG;
     private static final QuestDetailText.DescriptionCache DESCRIPTIONS = new QuestDetailText.DescriptionCache();
     private static final String[] STAR = {
@@ -59,6 +63,7 @@ final class QuestDetailPanel {
     private UUID selected;
     private QuestLineSource.Line line;
     private QuestDetail detail;
+    private List<QuestObjective> objectives;
     private boolean detailFailed;
     private boolean bookmarkSaveFailed;
     private ItemSlotRenderer slots;
@@ -116,6 +121,7 @@ final class QuestDetailPanel {
         selected = id;
         this.line = line;
         detail = null;
+        objectives = null;
         detailFailed = false;
         bookmarkSaveFailed = false;
         slots = null;
@@ -131,6 +137,8 @@ final class QuestDetailPanel {
     }
 
     void draw(CanvasRenderAdapter renderer, int mouseX, int mouseY) {
+        if (detail == null) update();
+        else if (draft == null) refreshObjectives();
         QuestClaimSession.State state = claimState();
         updateButtons(state);
         controls.move(mouseX, mouseY);
@@ -477,11 +485,20 @@ final class QuestDetailPanel {
         }
         if (detail != null) {
             choiceGroups = detail.rewards().stream().filter(reward -> reward.choiceSlot() >= 0).toList();
+            objectives = source.objectives(selected).orElse(null);
             buildRows();
             slots = new ItemSlotRenderer(target, bodyBounds, theme, itemAppearance);
             if (!detail.rewards().isEmpty() && claims != null) {
                 claims.refresh(selected);
             }
+        }
+    }
+
+    private void refreshObjectives() {
+        List<QuestObjective> next = source.objectives(selected).orElse(null);
+        if (!Objects.equals(objectives, next)) {
+            objectives = next;
+            buildRows();
         }
     }
 
@@ -497,8 +514,13 @@ final class QuestDetailPanel {
             detail.prerequisites().forEach(id -> addText(id.toString()));
         });
         addField(LANG + "objectives", () -> {
-            if (detail.objectives().isEmpty()) addValue("");
-            detail.objectives().forEach(name -> addText(translate.apply(name)));
+            if (objectives == null) {
+                if (detail.objectives().isEmpty()) addValue("");
+                detail.objectives().forEach(name -> addObjective(name, false, null));
+            } else {
+                if (objectives.isEmpty()) addValue("");
+                objectives.forEach(row -> addObjective(row.name(), row.optional(), row.progress()));
+            }
         });
         addField(LANG + "rewards", () -> {
             if (detail.rewards().isEmpty()) addValue("");
@@ -508,6 +530,40 @@ final class QuestDetailPanel {
             }
         });
         scroll = clampScroll(scroll);
+    }
+
+    private void addObjective(String nameKey, boolean optional, Progress progress) {
+        String name = translate.apply(nameKey);
+        if (optional) name += " (" + translate.apply(EDIT_LANG + "optional") + ")";
+        String value = progress == null ? translate.apply(LANG + "progress_unknown")
+            : progress.submitted() ? translate.apply(LANG + "progress_submitted")
+            : progress.current() + "/" + progress.required();
+        boolean complete = progress != null && progress.complete();
+        int width = bodyBounds.width();
+        int valueX = width - target.textWidth(value);
+        int checkX = complete ? valueX - PROGRESS_GAP - CHECK_WIDTH : -1;
+        int nameWidth = (complete ? checkX : valueX) - PROGRESS_GAP;
+        if (nameWidth > 0) {
+            var lines = QuestDetailText.wrapPlain(name, target, nameWidth, theme.titleText());
+            var first = lines.get(0);
+            if (first.isEmpty() || target.textWidth(first.get(0).text()) <= nameWidth) {
+                var row = new ArrayList<>(first);
+                row.add(new Run(valueX, value, theme.titleText(), CanvasDrawTarget.TextStyle.PLAIN));
+                addRow(LINE_HEIGHT, row, List.of(), checkX);
+                lines.subList(1, lines.size()).forEach(line -> addRow(LINE_HEIGHT, line, List.of()));
+                return;
+            }
+        }
+        addText(name);
+        if (complete && checkX < 0) {
+            addRow(LINE_HEIGHT, List.of(), List.of(), Math.max(0, width - CHECK_WIDTH));
+        }
+        for (var line : QuestDetailText.wrapPlain(value, target, width, theme.titleText())) {
+            if (line.isEmpty()) continue;
+            var run = line.get(0);
+            int x = Math.max(0, width - target.textWidth(run.text()));
+            addRow(LINE_HEIGHT, List.of(new Run(x, run.text(), run.argb(), run.style())), List.of(), checkX);
+        }
     }
 
     private void addField(String label, Runnable values) {
@@ -557,7 +613,11 @@ final class QuestDetailPanel {
     }
 
     private void addRow(int height, List<Run> runs, List<ItemSlotView.Entry> items) {
-        rows.add(new Row(contentHeight, height, runs, items));
+        addRow(height, runs, items, -1);
+    }
+
+    private void addRow(int height, List<Run> runs, List<ItemSlotView.Entry> items, int checkX) {
+        rows.add(new Row(contentHeight, height, runs, items, checkX));
         contentHeight += height;
     }
 
@@ -584,6 +644,7 @@ final class QuestDetailPanel {
                 for (Run run : row.runs()) {
                     target.drawText(bodyBounds.x() + run.offset(), y, run.text(), run.argb(), run.style());
                 }
+                if (row.checkX() >= 0) drawCheck(bodyBounds.x() + row.checkX(), y);
                 if (!row.items().isEmpty() && y <= CanvasRect.MAX_COORDINATE - theme.slotSize()) {
                     var area = new CanvasRect(bodyBounds.x(), y, bodyBounds.width(), theme.slotSize());
                     visibleSlots.addAll(ItemSlotView.grid(area, theme, row.items()));
@@ -596,7 +657,16 @@ final class QuestDetailPanel {
         }
     }
 
-    private record Row(int start, int height, List<Run> runs, List<ItemSlotView.Entry> items) {}
+    private void drawCheck(int x, int y) {
+        int color = theme.accentColor();
+        target.fillRectangle(x, y + 4, 1, 1, color);
+        target.fillRectangle(x + 1, y + 5, 1, 1, color);
+        for (int i = 0; i < CHECK_WIDTH - 2; i++) {
+            target.fillRectangle(x + 2 + i, y + 6 - i, 1, 1, color);
+        }
+    }
+
+    private record Row(int start, int height, List<Run> runs, List<ItemSlotView.Entry> items, int checkX) {}
 
     private record ActionButton(String id, CanvasRect bounds, String key, boolean enabled, int disabledColor) {
         BqButton create() {

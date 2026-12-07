@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.postyizhan.betterquesting.api.enums.EnumPartyStatus;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
+import com.github.postyizhan.betterquesting.client.gui.DatabaseQuestLineSource;
+import com.github.postyizhan.betterquesting.client.gui.QuestObjective.Progress;
 import com.github.postyizhan.betterquesting.core.storage.DirectoryWorldStorage;
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.Actor;
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.BlockBreak;
@@ -17,6 +19,7 @@ import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.Intera
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.Kill;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
+import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
 import com.github.postyizhan.betterquesting.questing.party.PartyManager;
 import com.github.postyizhan.betterquesting.standard.tasks.BlockTypeSpec;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
@@ -77,10 +80,13 @@ class QuestEventBridgeTest {
     @Test
     void matchingCoordinatesInAnotherDimensionOrTickCountSeparately() {
         TaskBlockBreak task = blockTask(quest(QUEST), 5);
+        var source = new DatabaseQuestLineSource(quests, new QuestLineDatabase(), PLAYER);
+        assertEquals(new Progress(0, 5, false, false), source.objectives(QUEST).orElseThrow().get(0).progress());
         bridge.onBlockBreak(breakAt(SURVIVOR, 32, POSITION), true);
         bridge.onBlockBreak(breakAt(SURVIVOR, 32, new BlockPosition(-1, 20, 64, 30)), true);
         bridge.onBlockBreak(breakAt(SURVIVOR, 33, POSITION), true);
         assertEquals(3, task.getUsersProgress(PLAYER)[0]);
+        assertEquals(new Progress(3, 5, false, false), source.objectives(QUEST).orElseThrow().get(0).progress());
     }
 
     @Test

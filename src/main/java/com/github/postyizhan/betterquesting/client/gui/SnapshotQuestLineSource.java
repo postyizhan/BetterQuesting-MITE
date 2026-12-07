@@ -24,6 +24,7 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
     private final Supplier<Optional<QuestLineCatalog>> catalog;
     private final Supplier<Optional<QuestTreeSnapshot>> tree;
     private final Supplier<Optional<Map<UUID, Definition>>> syncedQuests;
+    private final Function<UUID, Optional<List<QuestObjective>>> objectives;
 
     public SnapshotQuestLineSource(
         Supplier<Optional<LoginQuestSnapshot>> quests, Supplier<Optional<LoginChapterSnapshot>> chapters,
@@ -53,6 +54,15 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
         Supplier<Optional<QuestLineCatalog>> catalog, Supplier<Optional<QuestTreeSnapshot>> tree,
         Supplier<Optional<Map<UUID, Definition>>> syncedQuests
     ) {
+        this(quests, chapters, completed, details, catalog, tree, syncedQuests, id -> Optional.empty());
+    }
+
+    public SnapshotQuestLineSource(
+        Supplier<Optional<LoginQuestSnapshot>> quests, Supplier<Optional<LoginChapterSnapshot>> chapters,
+        Supplier<Set<UUID>> completed, Function<UUID, Optional<QuestDetail>> details,
+        Supplier<Optional<QuestLineCatalog>> catalog, Supplier<Optional<QuestTreeSnapshot>> tree,
+        Supplier<Optional<Map<UUID, Definition>>> syncedQuests, Function<UUID, Optional<List<QuestObjective>>> objectives
+    ) {
         this.quests = quests;
         this.chapters = chapters;
         this.completed = completed;
@@ -60,12 +70,18 @@ public final class SnapshotQuestLineSource implements QuestLineSource {
         this.catalog = catalog;
         this.tree = tree;
         this.syncedQuests = syncedQuests;
+        this.objectives = objectives;
     }
 
     @Override
     public Optional<QuestDetail> detail(UUID id) {
         return details.apply(id).map(detail -> tree.get().map(snapshot -> snapshot.quests().get(id))
             .map(node -> detail.withPrerequisites(node.parents().keySet().stream().sorted().toList())).orElse(detail));
+    }
+
+    @Override
+    public Optional<List<QuestObjective>> objectives(UUID id) {
+        return objectives.apply(id);
     }
 
     @Override

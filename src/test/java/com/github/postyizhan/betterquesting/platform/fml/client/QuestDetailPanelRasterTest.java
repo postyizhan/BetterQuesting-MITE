@@ -126,7 +126,7 @@ class QuestDetailPanelRasterTest {
         f.draw();
         assertTrue(f.raster.textCommands().size() > unselected);
         assertEquals(List.of("First quest", "Title", "First quest", "Description", "Find a diamond.", "Prerequisites",
-            "None", "Objectives", "Manual confirmation", "Rewards", "Items", "3"), f.detailText());
+            "None", "Objectives", "Manual confirmation", "—", "Rewards", "Items", "3"), f.detailText());
         assertEquals(SELECTION, f.raster.pixel(NODE_X, NODE_Y - 1));
         assertEquals(CLAIMED, f.raster.pixel(NODE_X, NODE_Y));
         assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));

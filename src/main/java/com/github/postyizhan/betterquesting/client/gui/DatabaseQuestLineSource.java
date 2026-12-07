@@ -35,6 +35,13 @@ public final class DatabaseQuestLineSource implements QuestLineSource {
     }
 
     @Override
+    public Optional<List<QuestObjective>> objectives(UUID id) {
+        synchronized (quests) {
+            return Optional.ofNullable(quests.get(id)).map(quest -> QuestObjective.capture(quest, viewer, index -> true));
+        }
+    }
+
+    @Override
     public SearchData searchData() {
         synchronized (quests) {
             synchronized (chapters) {

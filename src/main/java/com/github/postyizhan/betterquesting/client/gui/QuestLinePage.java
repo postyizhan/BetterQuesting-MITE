@@ -134,6 +134,11 @@ public final class QuestLinePage {
             }
 
             @Override
+            public Optional<List<QuestObjective>> objectives(UUID id) {
+                return source.objectives(id);
+            }
+
+            @Override
             public Optional<Map<UUID, BookmarkTarget>> bookmarkTargets(List<QuestBookmarks.Entry> entries) {
                 return source.bookmarkTargets(entries);
             }
