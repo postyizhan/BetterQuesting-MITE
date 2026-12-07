@@ -7,8 +7,8 @@ import java.util.Objects;
  * 不可变值对象：一条队伍同步回包（上游 {@code NetPartySync.sendSync} 构造的 payload，
  * 通道 {@code betterquesting:party_sync}）。
  *
- * <p>由两部分组成：{@code entries}（每个元素 = {@code partyID} + 不透明的
- * {@code config} compound）与 {@code merge} 旗标。</p>
+ * <p>回包由 {@code entries}（每个元素 = {@code partyID} + {@code config} compound）
+ * 与 {@code merge} 旗标组成。</p>
  *
  * <p><b>空 {@code entries} 是合法回包</b>（例如所有队伍都被删了，或请求的 ID 一个都
  * 查不到）。此时 {@code merge == false} 的回包会让客户端先清库、然后什么都不加

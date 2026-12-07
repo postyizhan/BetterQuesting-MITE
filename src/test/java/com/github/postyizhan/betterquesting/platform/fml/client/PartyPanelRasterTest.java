@@ -7,9 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.api.enums.EnumPartyStatus;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.party.IParty;
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.client.gui.BQTheme;
 import com.github.postyizhan.betterquesting.client.gui.CanvasRect;
 import com.github.postyizhan.betterquesting.client.gui.CanvasTextCommand;
@@ -17,13 +19,13 @@ import com.github.postyizhan.betterquesting.client.gui.PartyPanel;
 import com.github.postyizhan.betterquesting.client.gui.PartyPanel.InvitationAction;
 import com.github.postyizhan.betterquesting.client.gui.PartyPanel.Member;
 import com.github.postyizhan.betterquesting.client.gui.PartyPanel.Roster;
+import com.github.postyizhan.betterquesting.network.BoundedNbtWireCodec;
+import com.github.postyizhan.betterquesting.network.NbtLimits;
 import com.github.postyizhan.betterquesting.network.party.InviteSyncMessage;
 import com.github.postyizhan.betterquesting.network.party.InviteSyncTransportPackets;
 import com.github.postyizhan.betterquesting.network.party.InviteSyncTransportPackets.Request;
 import com.github.postyizhan.betterquesting.network.party.InviteSyncTransportPackets.Status;
-import com.github.postyizhan.betterquesting.network.party.PartySyncEntry;
-import com.github.postyizhan.betterquesting.network.party.PartySyncPayload;
-import com.github.postyizhan.betterquesting.network.party.PartySyncReply;
+import com.github.postyizhan.betterquesting.network.party.PartySyncPayloadCodec;
 import com.github.postyizhan.betterquesting.network.party.PartySyncRequest;
 import com.github.postyizhan.betterquesting.network.party.PartySyncSnapshot;
 import com.github.postyizhan.betterquesting.network.party.PartySyncTransportPackets;
@@ -45,10 +47,15 @@ import java.util.concurrent.atomic.AtomicLong;
 import moddedmite.rustedironcore.network.Packet;
 import moddedmite.rustedironcore.network.PacketByteBuf;
 import moddedmite.rustedironcore.network.PacketReader;
-import net.minecraft.NBTTagCompound;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class PartyPanelRasterTest {
     private static final int WIDTH = 380;
@@ -62,6 +69,9 @@ class PartyPanelRasterTest {
     private static final UUID LEADER = new UUID(0, 1);
     private static final UUID MEMBER = new UUID(0, 2);
     private static final UUID ADMIN = new UUID(0, 3);
+    private static final NbtLimits TEST_REPLY_LIMITS = new NbtLimits(12, 128, 32, 16, 256, 0, 0, 4096);
+
+    private enum MemberCountFault { MISSING_COUNTS, WRONG_COUNTS_TYPE, MISSING_MEMBER, WRONG_MEMBER_TYPE, NEGATIVE_COUNT }
     private static final String KEY = "betterquesting.gui.party.";
 
     @Test
@@ -108,8 +118,8 @@ class PartyPanelRasterTest {
         var ui = new Fixture(LEADER);
         ui.snapshot(1);
         ui.render();
-        ui.assertTextAt(COMPLETION_X, 95, "—", BQTheme.DEFAULT.titleText());
-        ui.assertTextAt(16, SUMMARY_Y, "You: — / Party average: —", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(COMPLETION_X, 95, "0 completed", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(16, SUMMARY_Y, "You: 0 completed / Party average: 0.0", BQTheme.DEFAULT.titleText());
 
         QuestDatabase quests = new QuestDatabase();
         for (int i = 1; i <= 12; i++) quests.createNew(new UUID(2, i)).setComplete(LEADER, 20);
@@ -117,33 +127,7 @@ class PartyPanelRasterTest {
         ui.render();
         ui.assertTextAt(COMPLETION_X, 95, "12 completed", BQTheme.DEFAULT.titleText());
         ui.assertTextAt(16, SUMMARY_Y, "You: 12 completed / Party average: 12.0", BQTheme.DEFAULT.titleText());
-    }
-
-    @Test
-    void legacyPositiveTeamSummaryLeavesIndividualCountsUnknown() throws Exception {
-        var ui = new Fixture(LEADER);
-        ui.party.setStatus(MEMBER, EnumPartyStatus.MEMBER);
-        ui.party.getProperties().setProperty(PartyInstance.SHARE_REWARDS, true);
-        ui.legacySnapshot(1, 2);
-        ui.render();
-
-        ui.assertTextAt(COMPLETION_X, 95, "—", BQTheme.DEFAULT.titleText());
-        ui.assertTextAt(COMPLETION_X, 113, "—", BQTheme.DEFAULT.titleText());
-        ui.assertTextAt(16, SUMMARY_Y, "You: — / Party average: —", BQTheme.DEFAULT.titleText());
-        ui.assertPartyTotal("Party total: 2");
-        assertFalse(ui.has("0 completed") || ui.has("2 completed"));
-        assertEquals(List.of("Miners", "Leave party"), ui.raster.textCommands().stream()
-            .filter(text -> text.y() >= PANEL.y() && text.y() < ROWS.y() - 14)
-            .map(CanvasTextCommand::text).toList());
-    }
-
-    @Test
-    void legacySoloSummaryStillProvidesAnExactPersonalCount() throws Exception {
-        var ui = new Fixture(LEADER);
-        ui.legacySnapshot(1, 4);
-        ui.render();
-        ui.assertTextAt(COMPLETION_X, 95, "4 completed", BQTheme.DEFAULT.titleText());
-        ui.assertPartyTotal("Party total: 4");
+        ui.assertPartyTotal("Party total: 12");
     }
 
     @ParameterizedTest
@@ -172,54 +156,94 @@ class PartyPanelRasterTest {
             "You: 1 completed / Party average: " + (sharedProgress ? "1.5" : "1.0"), BQTheme.DEFAULT.titleText());
         ui.assertPartyTotal("Party total: 3");
         assertTrue(ui.has(sharesRewards ? "Reward sharing on" : "Reward sharing off"));
+        assertEquals(List.of("Miners", "Leave party"), ui.raster.textCommands().stream()
+            .filter(text -> text.y() >= PANEL.y() && text.y() < ROWS.y() - 14)
+            .map(CanvasTextCommand::text).toList());
     }
 
-    @Test
-    void malformedIndividualCountsDoNotEraseAValidRosterAndTotal() throws Exception {
+    @ParameterizedTest
+    @EnumSource(MemberCountFault.class)
+    void invalidCompletionCountsAreRejectedOnceAndKeepThePreviousSnapshot(MemberCountFault fault) throws Exception {
         var ui = new Fixture(LEADER);
         ui.party.setStatus(MEMBER, EnumPartyStatus.MEMBER);
-        ui.party.setStatus(ADMIN, EnumPartyStatus.ADMIN);
-        var config = ui.party.writeToNBT(new NBTTagCompound());
-        config.setInteger("completedQuests", 3);
-        var counts = new NBTTagCompound();
-        counts.setInteger(LEADER.toString(), 1);
-        counts.setString(MEMBER.toString(), "2");
-        counts.setInteger(ADMIN.toString(), -1);
-        config.setTag("memberCompletedQuests", counts);
-        ui.receiveConfig(1, config);
+        var quests = new QuestDatabase();
+        quests.createNew(new UUID(2, 1)).setComplete(LEADER, 20);
+        ui.snapshot(1, quests);
+        quests.createNew(new UUID(2, 2)).setComplete(LEADER, 21);
+        assertTrue(ui.sync.send(PartySyncRequest.everything()));
+        byte[] valid = ui.snapshotBytes(2, quests);
+        var wire = BoundedNbtWireCodec.decode(valid, TEST_REPLY_LIMITS).orElseThrow();
+        var entries = wire.getTagList(PartySyncPayloadCodec.TAG_PARTY_LIST);
+        var config = NbtCompat.getCompoundAt(entries, 0).getCompoundTag(PartySyncPayloadCodec.TAG_PARTY_CONFIG);
+        String key = PartySyncSnapshot.MEMBER_COMPLETED_QUESTS;
+        var counts = config.getCompoundTag(key);
+        switch (fault) {
+            case MISSING_COUNTS -> config.removeTag(key);
+            case WRONG_COUNTS_TYPE -> config.setString(key, "invalid");
+            case MISSING_MEMBER -> counts.removeTag(MEMBER.toString());
+            case WRONG_MEMBER_TYPE -> counts.setString(MEMBER.toString(), "2");
+            case NEGATIVE_COUNT -> counts.setInteger(MEMBER.toString(), -1);
+        }
+
+        var warnings = new ArrayList<String>();
+        var logger = (Logger) BetterQuestingMod.LOGGER;
+        var capture = new AbstractAppender("party-sync decode warnings", null, null, true, Property.EMPTY_ARRAY) {
+            @Override
+            public void append(LogEvent event) {
+                if (event.getLevel() == Level.WARN) warnings.add(event.getMessage().getFormattedMessage());
+            }
+        };
+        capture.start();
+        logger.addAppender(capture);
+        try {
+            ui.receivePartySnapshot(BoundedNbtWireCodec.encode(wire, TEST_REPLY_LIMITS));
+        } finally {
+            logger.removeAppender(capture);
+            capture.stop();
+        }
+
         ui.render();
-
-        assertEquals(List.of("Zulu", "Alpha", "Bravo"), ui.rowNames());
+        assertEquals(List.of("Zulu", "Alpha"), ui.rowNames());
         ui.assertTextAt(COMPLETION_X, 95, "1 completed", BQTheme.DEFAULT.titleText());
-        ui.assertTextAt(COMPLETION_X, 113, "—", BQTheme.DEFAULT.titleText());
-        ui.assertTextAt(COMPLETION_X, 131, "—", BQTheme.DEFAULT.titleText());
-        ui.assertPartyTotal("Party total: 3");
+        ui.assertTextAt(COMPLETION_X, 113, "0 completed", BQTheme.DEFAULT.titleText());
+        ui.assertPartyTotal("Party total: 1");
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).contains(key));
+
+        ui.receivePartySnapshot(valid);
+        ui.render();
+        ui.assertTextAt(COMPLETION_X, 95, "2 completed", BQTheme.DEFAULT.titleText());
+        ui.assertPartyTotal("Party total: 2");
     }
 
     @Test
-    void offlineMemberKeepsLastConfirmedZeroWhenTheNewSnapshotIsAmbiguous() throws Exception {
+    void offlineMemberKeepsConfirmedZeroDuringRefreshAndShowsItAgainWhenOnline() throws Exception {
         var ui = new Fixture(LEADER);
         ui.party.setStatus(MEMBER, EnumPartyStatus.MEMBER);
-        ui.legacySnapshot(1, 0);
+        ui.snapshot(1);
         ui.render();
         ui.assertTextAt(COMPLETION_X, 113, "0 completed", BQTheme.DEFAULT.titleText());
         ui.assertTextAt(16, SUMMARY_Y, "You: 0 completed / Party average: 0.0", BQTheme.DEFAULT.titleText());
 
         ui.online = Map.of(LEADER, "Zulu");
+        assertTrue(ui.sync.send(PartySyncRequest.everything()));
         ui.render();
         ui.assertTextAt(127, 113, "Offline", BQTheme.DEFAULT.titleText());
         ui.assertTextAt(COMPLETION_X, 113, "Last 0", BQTheme.DEFAULT.titleText());
 
-        ui.refreshLegacy(2, 1);
+        var quests = new QuestDatabase();
+        quests.createNew(new UUID(2, 1)).setComplete(LEADER, 20);
+        ui.snapshot(2, quests);
         ui.render();
-        ui.assertTextAt(COMPLETION_X, 95, "—", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(COMPLETION_X, 95, "1 completed", BQTheme.DEFAULT.titleText());
         ui.assertTextAt(COMPLETION_X, 113, "Last 0", BQTheme.DEFAULT.titleText());
-        ui.assertTextAt(16, SUMMARY_Y, "You: — / Party average: —", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(16, SUMMARY_Y, "You: 1 completed / Party average: 1.0", BQTheme.DEFAULT.titleText());
 
         ui.online = Map.of(LEADER, "Zulu", MEMBER, "Alpha");
         ui.render();
         ui.assertTextAt(127, 113, "Online", BQTheme.DEFAULT.titleText());
-        ui.assertTextAt(COMPLETION_X, 113, "—", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(COMPLETION_X, 113, "0 completed", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(16, SUMMARY_Y, "You: 1 completed / Party average: 0.5", BQTheme.DEFAULT.titleText());
     }
 
     @Test
@@ -230,23 +254,28 @@ class PartyPanelRasterTest {
         QuestDatabase quests = new QuestDatabase();
         quests.createNew(new UUID(2, 1)).setComplete(MEMBER, 20);
         ui.snapshot(1, quests);
-        ui.refreshLegacy(2, 1);
+        ui.render();
+        ui.assertTextAt(COMPLETION_X, 113, "Last 1", BQTheme.DEFAULT.titleText());
         ui.render();
         ui.assertTextAt(COMPLETION_X, 113, "Last 1", BQTheme.DEFAULT.titleText());
 
         ui.party.kickUser(MEMBER);
-        ui.refresh(3, quests);
-        ui.party.setStatus(MEMBER, EnumPartyStatus.MEMBER);
-        ui.refreshLegacy(4, 1);
+        ui.refresh(2, quests);
         ui.render();
-        ui.assertTextAt(COMPLETION_X, 113, "—", BQTheme.DEFAULT.titleText());
+        assertEquals(List.of("Zulu"), ui.rowNames());
 
-        ui.refresh(5, new QuestDatabase());
-        ui.sync.close(ui.connection);
-        ui.sync.login(ui.connection, false);
-        ui.legacySnapshot(6, 1);
+        ui.party.setStatus(MEMBER, EnumPartyStatus.MEMBER);
+        ui.refresh(3, new QuestDatabase());
         ui.render();
-        ui.assertTextAt(COMPLETION_X, 113, "—", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(COMPLETION_X, 113, "Last 0", BQTheme.DEFAULT.titleText());
+
+        ui.sync.close(ui.connection);
+        assertNull(ui.roster());
+        ui.sync.login(ui.connection, false);
+        assertNull(ui.roster());
+        ui.snapshot(4, quests);
+        ui.render();
+        ui.assertTextAt(COMPLETION_X, 113, "Last 1", BQTheme.DEFAULT.titleText());
     }
 
     @Test
@@ -487,41 +516,29 @@ class PartyPanelRasterTest {
         }
 
         void snapshot(long id) {
-            snapshot(id, null);
+            snapshot(id, new QuestDatabase());
         }
 
         void snapshot(long id, QuestDatabase quests) {
-            receivePartySnapshot(id, PartySyncSnapshot.capture(parties, quests, viewer, PartySyncRequest.everything()));
+            receivePartySnapshot(snapshotBytes(id, quests));
         }
 
-        void legacySnapshot(long id, int total) {
-            var config = party.writeToNBT(new NBTTagCompound());
-            config.setInteger("completedQuests", total);
-            receiveConfig(id, config);
+        byte[] snapshotBytes(long id, QuestDatabase quests) {
+            var reply = PartySyncSnapshot.capture(parties, quests, viewer, PartySyncRequest.everything());
+            return PartySyncTransportPackets.reply(id, reply).toVanilla().data;
         }
 
-        void receiveConfig(long id, NBTTagCompound config) {
-            receivePartySnapshot(id, new PartySyncReply(PartySyncReply.Status.SNAPSHOT,
-                PartySyncPayload.of(List.of(new PartySyncEntry(PARTY, config)), false)));
-        }
-
-        private void receivePartySnapshot(long id, PartySyncReply reply) {
+        void receivePartySnapshot(byte[] data) {
             String channel = PartySyncTransportPackets.CHANNEL.toString();
             var saved = PacketReader.clientReaders.get(channel);
             try {
                 PartySyncTransportPackets.registerClient((player, packet) -> sync.accept(connection, packet));
-                byte[] data = PartySyncTransportPackets.reply(id, reply).toVanilla().data;
                 PacketReader.clientReaders.get(channel)
                     .readPacket(PacketByteBuf.in(new DataInputStream(new ByteArrayInputStream(data)))).apply(null);
             } finally {
                 if (saved == null) PacketReader.clientReaders.remove(channel);
                 else PacketReader.clientReaders.put(channel, saved);
             }
-        }
-
-        void refreshLegacy(long id, int total) {
-            assertTrue(sync.send(PartySyncRequest.everything()));
-            legacySnapshot(id, total);
         }
 
         void refresh(long id, QuestDatabase quests) {

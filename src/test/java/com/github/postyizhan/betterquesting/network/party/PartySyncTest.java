@@ -29,6 +29,7 @@ class PartySyncTest {
     private static NBTTagCompound config(String key, int value) {
         NBTTagCompound config = new NBTTagCompound();
         config.setInteger(key, value);
+        config.setTag(PartySyncSnapshot.MEMBER_COMPLETED_QUESTS, new NBTTagCompound());
         return config;
     }
 
@@ -500,6 +501,13 @@ class PartySyncTest {
                     () -> PartySyncPayloadCodec.encode(null));
 
             assertEquals("payload", error.getMessage());
+        }
+
+        @Test
+        void encodeRejectsMemberSnapshotWithoutCompletionCounts() {
+            var payload = PartySyncPayload.of(List.of(new PartySyncEntry(5, new NBTTagCompound())), false);
+
+            assertThrows(IllegalArgumentException.class, () -> PartySyncPayloadCodec.encode(payload));
         }
 
         @Test

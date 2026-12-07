@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.network.party;
 
+import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
 import net.minecraft.NBTTagCompound;
@@ -9,12 +10,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
- * {@link PartySyncPayload} 的 NBT 编解码，对齐上游 {@code NetPartySync.sendSync} /
- * {@code onClient} 的线上布局（通道 {@code betterquesting:party_sync}）。
+ * {@link PartySyncPayload} 的 NBT 编解码（通道 {@code betterquesting:party_sync}）。
+ * 成员快照携带 {@code memberCompletedQuests}，邀请预览只公开名称和到期时间。
  *
- * <p><b>相对上游的六处收紧，解码时整包拒绝（与 {@link #decode} 逐条对应）：</b></p>
+ * <p>解码时对信封结构有六处收紧，任一不符即整包拒绝。</p>
  * <ol>
  *   <li>{@code "merge"} 缺键或不是 byte；</li>
  *   <li>{@code "data"} 缺键或不是 list；</li>
@@ -42,6 +44,9 @@ public final class PartySyncPayloadCodec {
     public static final String TAG_MERGE = "merge";
 
     private static final int TAG_BYTE = 1;
+    private static final int TAG_INT = 3;
+    private static final int TAG_LONG = 4;
+    private static final int TAG_STRING = 8;
     private static final int TAG_LIST = 9;
     private static final int TAG_COMPOUND = 10;
 
@@ -50,7 +55,7 @@ public final class PartySyncPayloadCodec {
     }
 
     /**
-     * 序列化一条回包，与上游 {@code sendSync} 逐键一致。
+     * 序列化一条回包。
      *
      * <p>{@code "data"} 写成 NBTTagList，每个元素是新建的 compound，带
      * {@code partyID} 与 {@code config}。{@code "data"} 与 {@code "merge"} <b>总是写</b>，
@@ -59,16 +64,21 @@ public final class PartySyncPayloadCodec {
      * @param payload 待序列化的回包，非 null
      * @return 线上 compound
      * @throws NullPointerException {@code payload} 为 null
+     * @throws IllegalArgumentException 成员快照缺少有效的个人完成数
      */
     public static NBTTagCompound encode(PartySyncPayload payload) {
         Objects.requireNonNull(payload, "payload");
 
         NBTTagList list = new NBTTagList();
         for (PartySyncEntry entry : payload.entries()) {
+            NBTTagCompound config = entry.config();
+            if (!hasValidMemberCounts(config)) {
+                throw new IllegalArgumentException("Invalid memberCompletedQuests for party " + entry.partyId());
+            }
             NBTTagCompound element = new NBTTagCompound();
             element.setInteger(TAG_PARTY_ID, entry.partyId());
             // config() 已返回副本，直接放入，不做第二次拷贝
-            element.setTag(TAG_PARTY_CONFIG, entry.config());
+            element.setTag(TAG_PARTY_CONFIG, config);
             list.appendTag(element);
         }
 
@@ -88,7 +98,8 @@ public final class PartySyncPayloadCodec {
      *   <li>{@code "data"} 缺键或不是 9 号 list；</li>
      *   <li>任一元素不是 compound；</li>
      *   <li>任一元素缺 {@code "partyID"} 或它不是数值；</li>
-     *   <li>任一元素缺 {@code "config"} 或它不是 compound。</li>
+     *   <li>任一元素缺 {@code "config"} 或它不是 compound；</li>
+     *   <li>任一成员快照缺少有效的 {@code memberCompletedQuests}，记录一次 WARN。</li>
      * </ul>
      *
      * <p>空 {@code "data"} 列表是合法回包：{@code merge == true} 时客户端不清库、无变更，
@@ -128,13 +139,40 @@ public final class PartySyncPayloadCodec {
             if (NbtCompat.getTagId(element, TAG_PARTY_CONFIG) != TAG_COMPOUND) {
                 return Optional.empty();
             }
-            // 深拷贝：解码结果不与入参共享 NBT 状态
-            // isNumeric 已保证 getTag 非 null 且 id 在 1..6，readAsInt 不会抛 IllegalArgumentException
-            entries.add(new PartySyncEntry(
-                    NbtNumbers.readAsInt(element.getTag(TAG_PARTY_ID)),
-                    element.getCompoundTag(TAG_PARTY_CONFIG)));
+            int partyId = NbtNumbers.readAsInt(element.getTag(TAG_PARTY_ID));
+            NBTTagCompound config = element.getCompoundTag(TAG_PARTY_CONFIG);
+            if (!hasValidMemberCounts(config)) {
+                BetterQuestingMod.LOGGER.warn("BetterQuesting rejected party-sync snapshot for party {} with missing or invalid memberCompletedQuests",
+                    partyId);
+                return Optional.empty();
+            }
+            entries.add(new PartySyncEntry(partyId, config));
         }
 
         return Optional.of(PartySyncPayload.fromWire(entries, payload.getBoolean(TAG_MERGE)));
+    }
+
+    private static boolean hasValidMemberCounts(NBTTagCompound config) {
+        if (NbtCompat.getTagId(config, PartySyncSnapshot.INVITE_EXPIRY) == TAG_LONG && !config.hasKey("members")) {
+            return true;
+        }
+        String key = PartySyncSnapshot.MEMBER_COMPLETED_QUESTS;
+        if (NbtCompat.getTagId(config, key) != TAG_COMPOUND) return false;
+
+        NBTTagCompound counts = config.getCompoundTag(key);
+        NBTTagList members = NbtCompat.getListOrEmpty(config, "members");
+        for (int i = 0; i < members.tagCount(); i++) {
+            NBTTagCompound member = NbtCompat.getCompoundAt(members, i);
+            if (member == null || NbtCompat.getTagId(member, "uuid") != TAG_STRING) continue;
+            String memberId;
+            try {
+                memberId = UUID.fromString(member.getString("uuid")).toString();
+            } catch (IllegalArgumentException malformedUuid) {
+                // PartyInstance also skips roster rows whose UUID cannot be parsed.
+                continue;
+            }
+            if (NbtCompat.getTagId(counts, memberId) != TAG_INT || counts.getInteger(memberId) < 0) return false;
+        }
+        return true;
     }
 }
