@@ -77,9 +77,9 @@ public class QuestInstance implements IQuest {
         return quest;
     }
 
-    private QuestInstance(QuestInstance source) {
-        tasks = source.tasks;
-        rewards = source.rewards;
+    private QuestInstance(QuestInstance source, TaskStorage tasks, RewardStorage rewards) {
+        this.tasks = tasks;
+        this.rewards = rewards;
         completeUsers = source.completeUsers;
         commandProgress = source.commandProgress;
         dirtyPlayers = source.dirtyPlayers;
@@ -88,9 +88,14 @@ public class QuestInstance implements IQuest {
         prereqTypes.putAll(source.prereqTypes);
     }
 
-    /** Copies the fields that quest definition edits may change. Runtime progress and task/reward tables are shared. */
+    /** Copies quest properties and requirements, sharing the runtime state. */
     public QuestInstance copyForDefinitionEdit() {
-        return new QuestInstance(this);
+        return copyForDefinitionEdit(null, null);
+    }
+
+    /** Uses staged replacement tables where provided, sharing the other runtime state. */
+    public QuestInstance copyForDefinitionEdit(TaskStorage tasks, RewardStorage rewards) {
+        return new QuestInstance(this, tasks == null ? this.tasks : tasks, rewards == null ? this.rewards : rewards);
     }
 
     public NBTTagCompound writeProperties() {

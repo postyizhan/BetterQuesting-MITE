@@ -58,6 +58,10 @@ public abstract class TaskBase implements ITask {
         completeUsers.remove(uuid);
     }
 
+    public void getUsersWithProgressData(Set<UUID> target) {
+        target.addAll(completeUsers);
+    }
+
     /**
      * Writes completion as a string list under {@code completeUsers}; {@code users == null} writes
      * every player, otherwise only those in {@code users}. The tag is always written, even when

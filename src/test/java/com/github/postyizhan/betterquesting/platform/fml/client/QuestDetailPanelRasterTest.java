@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,6 +30,8 @@ import com.github.postyizhan.betterquesting.network.claim.RewardClaimStatus;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimTransportPackets;
 import com.github.postyizhan.betterquesting.network.loot.LootSyncCodec.Group;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload.Action;
+import com.github.postyizhan.betterquesting.network.quest.QuestEditPayload.Entry;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Result;
 import com.github.postyizhan.betterquesting.network.quest.QuestEditReply.Snapshot;
@@ -975,6 +978,7 @@ class QuestDetailPanelRasterTest {
         var expected = new TaskHunt().writeToNBT(new NBTTagCompound());
         expected.setString("taskID", "bq_standard:hunt");
         expected.setInteger("index", 0);
+        expected.setInteger("sourceIndex", -1);
         assertEquals(expected, NbtCompat.getCompoundAt(tasks, 0));
         assertFalse(config.hasKey("rewards"));
         assertEquals(0, f.quests.get(QUEST).getTasks().size());
@@ -1005,6 +1009,8 @@ class QuestDetailPanelRasterTest {
         assertEquals(2, tasks.tagCount());
         assertEquals(List.of(0, 1), List.of(NbtCompat.getCompoundAt(tasks, 0).getInteger("index"),
             NbtCompat.getCompoundAt(tasks, 1).getInteger("index")));
+        assertEquals(List.of(2, 11), List.of(NbtCompat.getCompoundAt(tasks, 0).getInteger("sourceIndex"),
+            NbtCompat.getCompoundAt(tasks, 1).getInteger("sourceIndex")));
         var decoded = new TaskStorage();
         decoded.readFromNBT(tasks, false);
         assertInstanceOf(TaskCheckbox.class, decoded.getValue(0));
@@ -1059,6 +1065,17 @@ class QuestDetailPanelRasterTest {
         assertEquals(0, config.getTagList("rewards").tagCount());
         assertFalse(config.hasKey("tasks"));
         assertEquals(1, f.quests.get(QUEST).getRewards().size());
+
+        var server = new QuestDatabase();
+        server.createNew(QUEST).readFromNBT(f.quests.get(QUEST).writeToNBT(new NBTTagCompound()));
+        var request = QuestEditRequest.decode(f.lastEditRequest()).orElseThrow();
+        QuestEditTransaction.apply(server, new QuestLineDatabase(), request.edit(), () -> {});
+        var saved = server.get(QUEST);
+        assertEquals(0, saved.getRewards().size());
+        f.replyEdit(new Result(Status.SAVED, Snapshot.capture(8, "First quest", "Find a diamond.", saved)));
+        f.draw();
+        assertFalse(f.text().contains("Items"));
+        assertFalse(f.text().contains("Claim rewards"));
     }
 
     @Test
@@ -1176,6 +1193,51 @@ class QuestDetailPanelRasterTest {
     }
 
     @Test
+    void existingObjectiveEditsUseTheInspectedIndicesAndRefreshFromTheSavedSnapshot() throws Exception {
+        var f = new Fixture("en_US", true);
+        f.allowEditing();
+        f.ready();
+        var server = new QuestDatabase();
+        var quest = server.createNew(QUEST);
+        var task = new TaskHunt();
+        task.idName = "Skeleton";
+        task.required = 7;
+        task.targetTags.setString("fixture", "kept");
+        quest.getTasks().add(11, task);
+        f.enterEdit(Snapshot.capture(7, "First quest", "Find a diamond.", quest));
+        f.draw();
+
+        assertEquals(List.of("Hunt creatures"), f.objectiveRows());
+        f.clickEditorAction("Hunt creatures");
+        f.clickEditorAction("Target ID");
+        f.replaceField("Spider");
+        f.clickEditorAction("Quantity");
+        f.replaceField("23");
+        f.clickClaim();
+        f.scrollEditor(-1000);
+        assertEquals(List.of("Hunt creatures *"), f.objectiveRows());
+        assertEquals(ACTIVE, f.raster.pixel(DETAIL_X, BUTTON_Y));
+        f.clickClaim();
+
+        var request = QuestEditRequest.decode(f.lastEditRequest()).orElseThrow();
+        var row = NbtCompat.getCompoundAt(request.edit().entries().get(0).config().getTagList("tasks"), 0);
+        assertEquals(11, row.getInteger("sourceIndex"));
+        QuestEditTransaction.apply(server, new QuestLineDatabase(), request.edit(), () -> {});
+        var saved = server.get(QUEST);
+        assertSame(task, saved.getTasks().getValue(0));
+        assertEquals("Spider", task.idName);
+        assertEquals(23, task.required);
+        assertEquals("kept", task.targetTags.getString("fixture"));
+
+        f.replyEdit(new Result(Status.SAVED, Snapshot.capture(8, "First quest", "Find a diamond.", saved)));
+        f.draw();
+        assertTrue(f.text().contains("Saved. Undo/redo cleared."));
+        assertTrue(f.text().contains("Hunt creatures"));
+        assertFalse(f.text().contains("Manual confirmation"));
+        assertEquals(List.of(QUEST), f.refreshed);
+    }
+
+    @Test
     void serverRejectionRestoresTheEntryDraftAndLeavesTextAvailableForRetry() throws Exception {
         var f = Fixture.editingWithThreeObjectives();
         var before = f.objectiveRows();
@@ -1186,8 +1248,11 @@ class QuestDetailPanelRasterTest {
         f.clickClaim();
 
         var request = QuestEditRequest.decode(f.lastEditRequest()).orElseThrow();
+        var rejectedConfig = request.edit().entries().get(0).config();
+        NbtCompat.getCompoundAt(rejectedConfig.getTagList("tasks"), 1).setInteger("sourceIndex", 99);
         var failure = assertThrows(QuestEditTransaction.Rejected.class, () -> QuestEditTransaction.apply(
-            f.quests, new QuestLineDatabase(), request.edit(), () -> {
+            f.quests, new QuestLineDatabase(),
+            new QuestEditPayload(Action.EDIT, List.of(new Entry(QUEST, rejectedConfig)), null, false), () -> {
                 throw new AssertionError("Rejected definition must never reach the writer");
             }));
         assertEquals(QuestEditTransaction.Reason.INVALID_FIELD, failure.reason());
@@ -1334,7 +1399,8 @@ class QuestDetailPanelRasterTest {
         f.clickClaim();
         f.draw();
         assertEquals("First quest", f.detailText().get(0));
-        f.replyEdit(new Result(Status.SAVED, new Snapshot(8, "Saved on server", "Server description")));
+        f.replyEdit(new Result(Status.SAVED, Snapshot.capture(8, "Saved on server", "Server description",
+            f.quests.get(QUEST))));
         f.shortcut(Keyboard.KEY_Z, null);
         f.draw();
         assertEquals("Saved on server", f.detailText().get(0));
@@ -1643,10 +1709,14 @@ class QuestDetailPanelRasterTest {
         }
 
         void enterEdit() {
+            enterEdit(Snapshot.capture(7, "First quest", "Find a diamond.", quests.get(QUEST)));
+        }
+
+        void enterEdit(Snapshot snapshot) {
             clickEdit();
             var request = lastEditRequest();
             assertEquals(QuestEditRequest.INSPECT_OPERATION_TYPE, request.operationType());
-            replyEdit(new Result(Status.READY, new Snapshot(7, "First quest", "Find a diamond.")));
+            replyEdit(new Result(Status.READY, snapshot));
         }
 
         void key(int code) {

@@ -3,14 +3,17 @@ package com.github.postyizhan.betterquesting.platform.fml;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.postyizhan.betterquesting.api.placeholders.tasks.TaskPlaceholder;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuest.RequirementType;
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.client.gui.SnapshotQuestLineSource;
 import com.github.postyizhan.betterquesting.core.storage.DirectoryWorldStorage;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
@@ -39,14 +42,18 @@ import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestLine;
 import com.github.postyizhan.betterquesting.questing.edit.EditFieldLimits;
+import com.github.postyizhan.betterquesting.questing.edit.QuestEditEntry;
 import com.github.postyizhan.betterquesting.questing.edit.QuestEditTransaction.Reason;
 import com.github.postyizhan.betterquesting.questing.rewards.RewardRegistry;
 import com.github.postyizhan.betterquesting.questing.tasks.TaskRegistry;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardItem;
+import com.github.postyizhan.betterquesting.standard.rewards.RewardXP;
 import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardItem;
+import com.github.postyizhan.betterquesting.standard.rewards.factory.FactoryRewardXP;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskHunt;
+import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskCheckbox;
 import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskHunt;
 import com.github.postyizhan.betterquesting.storage.QuestDatabasePersistence;
 import com.github.postyizhan.betterquesting.storage.QuestProgressPersistence;
@@ -59,6 +66,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -72,10 +80,13 @@ import moddedmite.rustedironcore.network.PacketReader;
 import moddedmite.rustedironcore.network.PacketSupplier;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
+import net.minecraft.NBTTagString;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class QuestEditServerWiringTest {
     private static final String CHANNEL = "betterquesting:quest_edit";
@@ -99,6 +110,11 @@ class QuestEditServerWiringTest {
     @BeforeEach
     void saveRegistration() {
         previous = PacketReader.serverReaders.remove(CHANNEL);
+        for (var factory : List.of(FactoryTaskCheckbox.INSTANCE, FactoryTaskHunt.INSTANCE)) {
+            if (TaskRegistry.INSTANCE.getFactory(factory.getRegistryName()) == null) TaskRegistry.INSTANCE.register(factory);
+        }
+        var reward = FactoryRewardXP.INSTANCE;
+        if (RewardRegistry.INSTANCE.getFactory(reward.getRegistryName()) == null) RewardRegistry.INSTANCE.register(reward);
     }
 
     @AfterEach
@@ -170,6 +186,7 @@ class QuestEditServerWiringTest {
         var task = new TaskCheckbox();
         quest.getTasks().add(0, task);
         var config = quest.writeToNBT(new NBTTagCompound());
+        NbtCompat.getCompoundAt(config.getTagList("tasks"), 0).setInteger("sourceIndex", 0);
         config.getCompoundTag("properties").getCompoundTag("betterquesting").setString("name", "Changed on server");
         register(world.database(), true, TOKEN);
 
@@ -448,7 +465,7 @@ class QuestEditServerWiringTest {
         deliver(edit.guiPacket(TOKEN, "edit-gui").orElseThrow());
         deliver(edit.guiPacket(TOKEN, "different-save").orElseThrow());
 
-        Result saved = new Result(Status.SAVED, new Snapshot(1, "Saved title", "Kept description"));
+        Result saved = new Result(Status.SAVED, Snapshot.capture(1, "Saved title", "Kept description", quest));
         assertEquals(List.of(saved, saved, new Result(Status.STALE)), results);
         assertEquals(1, world.database().editRevision());
         assertEquals(1, dedup.cachedOperationCount());
@@ -458,11 +475,281 @@ class QuestEditServerWiringTest {
     }
 
     @Test
-    void treeCopyUsesTheStoredDefinitionAndDetachesTasksRewardsAndProgress() throws Exception {
-        var taskFactory = FactoryTaskHunt.INSTANCE;
-        if (TaskRegistry.INSTANCE.getFactory(taskFactory.getRegistryName()) == null) {
-            TaskRegistry.INSTANCE.register(taskFactory);
+    void guiInsertionAndDeletionPreserveTaskIdentityAndReloadProgressAtTheNewIndex() throws IOException {
+        World world = world();
+        var progress = new QuestProgressLifecycle(world.storage(), world.quests());
+        progress.onServerStarted();
+        var quest = world.quests().createNew(A);
+        var kept = hunt("Skeleton", 12);
+        quest.getTasks().add(0, kept);
+        for (int i = 0; i < 3; i++) {
+            assertTrue(kept.applyKill(PLAYER, "Skeleton", true, "", new NBTTagCompound()));
         }
+        world.database().onWorldSave();
+        progress.markDirty(PLAYER);
+        progress.onWorldSave();
+        register(world.database(), true, TOKEN);
+
+        var insertion = QuestEditPayload.editEntries(A, null, null,
+            List.of(QuestEditEntry.task(hunt("Zombie", 8), -1), QuestEditEntry.task(kept, 0)), null);
+        deliver(new QuestEditRequest(0, insertion).guiPacket(TOKEN, "insert").orElseThrow());
+        var inserted = roundTripReply("insert", results.get(0));
+        assertEquals(Status.SAVED, inserted.status());
+        assertEquals(1, inserted.snapshot().revision());
+        var liveTasks = world.quests().get(A).getTasks();
+        var added = assertInstanceOf(TaskHunt.class, liveTasks.getValue(0));
+        assertEquals("Zombie", added.idName);
+        assertEquals(0, added.getUsersProgress(PLAYER));
+        assertEquals(3, assertInstanceOf(TaskHunt.class, liveTasks.getValue(1)).getUsersProgress(PLAYER));
+        assertSame(kept, liveTasks.getValue(1));
+        assertEquals(2, inserted.snapshot().tables().getTagList("tasks").tagCount());
+        assertEquals(Set.of(PLAYER), progress.dirtyPlayersSnapshot());
+        progress.onWorldSave();
+
+        var reloaded = loadWithProgress();
+        var reloadedTasks = reloaded.quests().get(A).getTasks();
+        assertEquals(2, reloadedTasks.size());
+        assertEquals("Zombie", ((TaskHunt) reloadedTasks.getValue(0)).idName);
+        assertEquals(0, ((TaskHunt) reloadedTasks.getValue(0)).getUsersProgress(PLAYER));
+        assertEquals("Skeleton", ((TaskHunt) reloadedTasks.getValue(1)).idName);
+        assertEquals(3, ((TaskHunt) reloadedTasks.getValue(1)).getUsersProgress(PLAYER));
+
+        UUID removedPlayer = new UUID(9, 9);
+        assertTrue(added.applyKill(removedPlayer, "Zombie", true, "", new NBTTagCompound()));
+        progress.markDirty(removedPlayer);
+        progress.onWorldSave();
+        var deletion = QuestEditPayload.editEntries(A, null, null, List.of(QuestEditEntry.task(kept, 1)), null);
+        deliver(new QuestEditRequest(1, deletion).guiPacket(TOKEN, "delete-entry").orElseThrow());
+        assertEquals(Status.SAVED, results.get(1).status());
+        assertEquals(2, results.get(1).snapshot().revision());
+        assertEquals(1, world.quests().get(A).getTasks().size());
+        assertSame(kept, world.quests().get(A).getTasks().getValue(0));
+        assertEquals(3, kept.getUsersProgress(PLAYER));
+        assertEquals(Set.of(PLAYER, removedPlayer), progress.dirtyPlayersSnapshot());
+        progress.onWorldSave();
+
+        reloadedTasks = loadWithProgress().quests().get(A).getTasks();
+        assertEquals(1, reloadedTasks.size());
+        var remaining = assertInstanceOf(TaskHunt.class, reloadedTasks.getValue(0));
+        assertEquals("Skeleton", remaining.idName);
+        assertEquals(3, remaining.getUsersProgress(PLAYER));
+        assertEquals(0, remaining.getUsersProgress(removedPlayer));
+        assertFalse(Files.readString(directory.resolve(QuestDatabasePersistence.PATH)).contains("sourceIndex"));
+    }
+
+    @Test
+    void guiUpdatesExistingTaskAndRewardDefinitionsOnTheOriginalObjects() throws IOException {
+        World world = world();
+        var quest = world.quests().createNew(A);
+        var keptTask = hunt("Skeleton", 8);
+        assertTrue(keptTask.applyKill(PLAYER, "Skeleton", true, "", new NBTTagCompound()));
+        quest.getTasks().add(0, keptTask);
+        var keptReward = new RewardXP();
+        quest.getRewards().add(7, keptReward);
+        quest.getRewards().add(10, new RewardXP());
+        var editedReward = new RewardXP();
+        editedReward.amount = 42;
+        var addedReward = new RewardXP();
+        addedReward.amount = 17;
+        var edit = QuestEditPayload.editEntries(A, null, null,
+            List.of(QuestEditEntry.task(hunt("Spider", 21), 0)),
+            List.of(QuestEditEntry.reward(addedReward, -1), QuestEditEntry.reward(editedReward, 7)));
+
+        register(world.database(), true, TOKEN);
+        deliver(new QuestEditRequest(0, edit).guiPacket(TOKEN, "update-entries").orElseThrow());
+
+        var saved = roundTripReply("update-entries", results.get(0));
+        assertEquals(Status.SAVED, saved.status());
+        assertEquals("Spider", NbtCompat.getCompoundAt(saved.snapshot().tables().getTagList("tasks"), 0)
+            .getString("target"));
+        var edited = world.quests().get(A);
+        assertSame(keptTask, edited.getTasks().getValue(0));
+        assertEquals(1, keptTask.getUsersProgress(PLAYER));
+        assertSame(keptReward, edited.getRewards().getValue(1));
+        assertEquals(42, keptReward.amount);
+        var reloaded = world().quests().get(A);
+        assertEquals("Spider", ((TaskHunt) reloaded.getTasks().getValue(0)).idName);
+        assertEquals(21, ((TaskHunt) reloaded.getTasks().getValue(0)).required);
+        assertEquals(2, reloaded.getRewards().size());
+        assertEquals(17, ((RewardXP) reloaded.getRewards().getValue(0)).amount);
+        assertEquals(42, ((RewardXP) reloaded.getRewards().getValue(1)).amount);
+    }
+
+    @Test
+    void missingSourceIndexCreatesAFreshEntryFromDefinitionFieldsOnly() throws IOException {
+        World world = world();
+        var original = hunt("Skeleton", 8);
+        assertTrue(original.applyKill(PLAYER, "Skeleton", true, "", new NBTTagCompound()));
+        world.quests().createNew(A).getTasks().add(0, original);
+        var edit = QuestEditPayload.editEntries(A, null, null, List.of(QuestEditEntry.task(original, 0)), null);
+        var config = edit.entries().get(0).config();
+        var row = NbtCompat.getCompoundAt(config.getTagList("tasks"), 0);
+        row.removeTag("sourceIndex");
+        original.writeProgressToNBT(row, List.of(PLAYER));
+
+        register(world.database(), true, TOKEN);
+        deliver(new QuestEditRequest(0, new QuestEditPayload(Action.EDIT, List.of(new Entry(A, config)), null, false))
+            .guiPacket(TOKEN, "no-source").orElseThrow());
+
+        assertEquals(Status.SAVED, results.get(0).status());
+        var added = assertInstanceOf(TaskHunt.class, world.quests().get(A).getTasks().getValue(0));
+        assertNotSame(original, added);
+        assertEquals(0, added.getUsersProgress(PLAYER));
+        assertEquals("Skeleton", added.idName);
+    }
+
+    @Test
+    void editingTheTableKeepsAnOpaqueImportedEntryAndItsProgress() throws IOException {
+        World world = world();
+        var task = new TaskPlaceholder();
+        var opaque = new NBTTagCompound();
+        opaque.setString("taskID", "missing_mod:goal");
+        opaque.setTag("unused", new NBTTagList());
+        task.setTaskConfigData(opaque);
+        var savedProgress = new NBTTagCompound();
+        savedProgress.setInteger("originalCounter", 3);
+        task.setTaskProgressData(savedProgress);
+        world.quests().createNew(A).getTasks().add(5, task);
+        var edit = QuestEditPayload.editEntries(A, null, null,
+            List.of(QuestEditEntry.task(task, 5), QuestEditEntry.task(new TaskCheckbox(), -1)), null);
+        register(world.database(), true, TOKEN);
+
+        deliver(new QuestEditRequest(0, edit).guiPacket(TOKEN, "keep-placeholder").orElseThrow());
+
+        assertEquals(Status.SAVED, results.get(0).status());
+        assertSame(task, world.quests().get(A).getTasks().getValue(0));
+        assertEquals(opaque, task.getTaskConfigData());
+        assertEquals(savedProgress, task.getTaskProgressData());
+        var reloaded = assertInstanceOf(TaskPlaceholder.class, world().quests().get(A).getTasks().getValue(0));
+        assertEquals("missing_mod:goal", reloaded.getTaskConfigData().getString("taskID"));
+
+        var config = QuestEditPayload.editEntries(A, null, null,
+            List.of(QuestEditEntry.task(task, 0)), null).entries().get(0).config();
+        NbtCompat.getCompoundAt(config.getTagList("tasks"), 0).getCompoundTag("orig_data").setInteger("added", 2);
+        var replacement = new QuestEditPayload(Action.EDIT, List.of(new Entry(A, config)), null, false);
+        deliver(new QuestEditRequest(1, replacement).treePacket(TOKEN, "rewrite-placeholder").orElseThrow());
+
+        assertEquals(Result.treeRejected(Reason.INVALID_FIELD), results.get(1));
+        assertEquals(1, world.database().editRevision());
+        assertEquals(opaque, task.getTaskConfigData());
+        assertEquals(savedProgress, task.getTaskProgressData());
+    }
+
+    @Test
+    void guiAcceptsExactlyTheEntryTableLimit() throws IOException {
+        World world = world();
+        world.quests().createNew(A);
+        int limit = EditFieldLimits.MAX_ENTRIES_PER_TABLE;
+        register(world.database(), true, TOKEN);
+        var tasks = QuestEditPayload.editEntries(A, null, null,
+            Collections.nCopies(limit, QuestEditEntry.task(new TaskCheckbox(), -1)), null);
+        var rewards = QuestEditPayload.editEntries(A, null, null, null,
+            Collections.nCopies(limit, QuestEditEntry.reward(new RewardXP(), -1)));
+
+        deliver(new QuestEditRequest(0, tasks).guiPacket(TOKEN, "task-limit").orElseThrow());
+        deliver(new QuestEditRequest(1, rewards).guiPacket(TOKEN, "reward-limit").orElseThrow());
+
+        assertEquals(List.of(Status.SAVED, Status.SAVED), results.stream().map(Result::status).toList());
+        var quest = world().quests().get(A);
+        assertEquals(limit, quest.getTasks().size());
+        assertEquals(limit, quest.getRewards().size());
+        assertInstanceOf(TaskCheckbox.class, quest.getTasks().getValue(limit - 1));
+        assertInstanceOf(RewardXP.class, quest.getRewards().getValue(limit - 1));
+    }
+
+    private enum InvalidEntryTable {
+        NON_LIST, NON_COMPOUND_ROW, UNKNOWN_TASK_ID, UNKNOWN_REWARD_ID, MISSING_TASK_ID, NON_STRING_TASK_ID,
+        MISSING_INDEX, NON_INT_INDEX,
+        INDEX_HOLE, DUPLICATE_INDEX, NEGATIVE_INDEX, NEGATIVE_SOURCE, MISSING_SOURCE_ENTRY, NON_INT_SOURCE,
+        DUPLICATE_SOURCE, SOURCE_TYPE_MISMATCH, NEW_PLACEHOLDER, TOO_MANY_TASKS, TOO_MANY_REWARDS
+    }
+
+    @ParameterizedTest
+    @EnumSource(InvalidEntryTable.class)
+    void invalidEntryTableRejectsTheWholeEditWithoutChangingLiveOrSavedDefinitions(InvalidEntryTable invalid)
+        throws IOException {
+        World world = world();
+        var quest = world.quests().createNew(A);
+        var kept = hunt("Skeleton", 8);
+        assertTrue(kept.applyKill(PLAYER, "Skeleton", true, "", new NBTTagCompound()));
+        var reward = new RewardXP();
+        quest.getTasks().add(0, kept);
+        quest.getRewards().add(0, reward);
+        world.database().onWorldSave();
+        var document = directory.resolve(QuestDatabasePersistence.PATH);
+        byte[] before = Files.readAllBytes(document);
+        var draft = QuestEditPayload.editEntries(A, "Edited", null,
+            List.of(QuestEditEntry.task(hunt("Spider", 4), 0), QuestEditEntry.task(hunt("Zombie", 1), -1)),
+            List.of(QuestEditEntry.reward(new RewardXP(), 0)));
+        NBTTagCompound config = draft.entries().get(0).config();
+        NBTTagCompound secondTask = NbtCompat.getCompoundAt(config.getTagList("tasks"), 1);
+        switch (invalid) {
+            case NON_LIST -> config.setString("tasks", "not a list");
+            case NON_COMPOUND_ROW -> {
+                var list = new NBTTagList();
+                list.appendTag(new NBTTagString("", "not a compound"));
+                config.setTag("tasks", list);
+            }
+            case UNKNOWN_TASK_ID -> secondTask.setString("taskID", "fixture:missing");
+            case UNKNOWN_REWARD_ID -> NbtCompat.getCompoundAt(config.getTagList("rewards"), 0)
+                .setString("rewardID", "fixture:missing");
+            case MISSING_TASK_ID -> secondTask.removeTag("taskID");
+            case NON_STRING_TASK_ID -> secondTask.setInteger("taskID", 1);
+            case MISSING_INDEX -> secondTask.removeTag("index");
+            case NON_INT_INDEX -> secondTask.setString("index", "1");
+            case INDEX_HOLE -> secondTask.setInteger("index", 2);
+            case DUPLICATE_INDEX -> secondTask.setInteger("index", 0);
+            case NEGATIVE_INDEX -> secondTask.setInteger("index", -1);
+            case NEGATIVE_SOURCE -> secondTask.setInteger("sourceIndex", -2);
+            case MISSING_SOURCE_ENTRY -> secondTask.setInteger("sourceIndex", 42);
+            case NON_INT_SOURCE -> secondTask.setString("sourceIndex", "-1");
+            case DUPLICATE_SOURCE -> secondTask.setInteger("sourceIndex", 0);
+            case SOURCE_TYPE_MISMATCH -> {
+                secondTask.setInteger("sourceIndex", 0);
+                NbtCompat.getCompoundAt(config.getTagList("tasks"), 0).setInteger("sourceIndex", -1);
+                secondTask.setString("taskID", new TaskCheckbox().getFactoryID().toString());
+            }
+            case NEW_PLACEHOLDER -> secondTask.setString("taskID", new TaskPlaceholder().getFactoryID().toString());
+            case TOO_MANY_TASKS -> config.setTag("tasks", QuestEditEntry.writeTable(
+                Collections.nCopies(EditFieldLimits.MAX_ENTRIES_PER_TABLE + 1,
+                    QuestEditEntry.task(new TaskCheckbox(), -1)), false));
+            case TOO_MANY_REWARDS -> config.setTag("rewards", QuestEditEntry.writeTable(
+                Collections.nCopies(EditFieldLimits.MAX_ENTRIES_PER_TABLE + 1,
+                    QuestEditEntry.reward(new RewardXP(), -1)), true));
+        }
+        var request = new QuestEditRequest(0, new QuestEditPayload(Action.EDIT, List.of(new Entry(A, config)), null, false));
+        register(world.database(), true, TOKEN);
+
+        deliver(request.treePacket(TOKEN, "invalid-table").orElseThrow());
+
+        assertEquals(List.of(Result.treeRejected(Reason.INVALID_FIELD)), results);
+        assertSame(quest, world.quests().get(A));
+        assertSame(kept, quest.getTasks().getValue(0));
+        assertSame(reward, quest.getRewards().getValue(0));
+        assertEquals("Skeleton", kept.idName);
+        assertEquals(8, kept.required);
+        assertEquals(1, kept.getUsersProgress(PLAYER));
+        assertEquals("New Quest", quest.getProperty(NativeProps.NAME));
+        assertEquals(0, world.database().editRevision());
+        assertArrayEquals(before, Files.readAllBytes(document));
+    }
+
+    private World loadWithProgress() throws IOException {
+        World restarted = world();
+        var report = new QuestProgressPersistence(restarted.quests(), restarted.storage()).load();
+        assertEquals(QuestProgressPersistence.LoadStatus.LOADED, report.status());
+        return restarted;
+    }
+
+    private static TaskHunt hunt(String target, int required) {
+        var task = new TaskHunt();
+        task.idName = target;
+        task.required = required;
+        return task;
+    }
+
+    @Test
+    void treeCopyUsesTheStoredDefinitionAndDetachesTasksRewardsAndProgress() throws Exception {
         var rewardFactory = FactoryRewardItem.INSTANCE;
         if (RewardRegistry.INSTANCE.getFactory(rewardFactory.getRegistryName()) == null) {
             RewardRegistry.INSTANCE.register(rewardFactory);

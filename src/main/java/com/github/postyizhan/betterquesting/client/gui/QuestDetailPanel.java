@@ -65,6 +65,7 @@ final class QuestDetailPanel {
     private QuestDetail detail;
     private List<QuestObjective> objectives;
     private boolean detailFailed;
+    private boolean awaitingObjectiveSync;
     private boolean bookmarkSaveFailed;
     private ItemSlotRenderer slots;
     private int contentHeight;
@@ -123,6 +124,7 @@ final class QuestDetailPanel {
         detail = null;
         objectives = null;
         detailFailed = false;
+        awaitingObjectiveSync = false;
         bookmarkSaveFailed = false;
         slots = null;
         rows.clear();
@@ -347,7 +349,7 @@ final class QuestDetailPanel {
             inspection = null;
             if (result.status() == Status.READY && edits.allowed()) {
                 Snapshot snapshot = result.snapshot();
-                detail = detail.withText(snapshot.title(), snapshot.description());
+                applySnapshot(snapshot);
                 scroll = 0;
                 editNotice = null;
                 draft = new QuestEditor(snapshot, detail, theme, viewport(editorNoticeHeight()), target, translate,
@@ -366,7 +368,7 @@ final class QuestDetailPanel {
         }
         QuestEditor submitted = draft;
         submitted.finishField();
-        boolean entryChanges = submitted.hasStructuralChanges();
+        boolean entryChanges = submitted.hasEntryChanges();
         saving = true;
         editNotice = "saving";
         edits.save(submitted.revision(), submitted.payload(selected), result -> {
@@ -375,7 +377,7 @@ final class QuestDetailPanel {
             switch (result.status()) {
                 case SAVED -> {
                     Snapshot snapshot = result.snapshot();
-                    detail = detail.withText(snapshot.title(), snapshot.description());
+                    applySnapshot(snapshot);
                     clearEdit();
                     editNotice = "saved";
                     buildRows();
@@ -495,10 +497,30 @@ final class QuestDetailPanel {
     }
 
     private void refreshObjectives() {
+        if (awaitingObjectiveSync) {
+            // The normal quest sync can arrive after the edit reply. Wait for its matching task definition.
+            if (source.detail(selected).filter(synced -> synced.objectiveEntries().equals(detail.objectiveEntries()))
+                .isEmpty()) return;
+            awaitingObjectiveSync = false;
+        }
         List<QuestObjective> next = source.objectives(selected).orElse(null);
         if (!Objects.equals(objectives, next)) {
             objectives = next;
             buildRows();
+        }
+    }
+
+    private void applySnapshot(Snapshot snapshot) {
+        QuestDetail updated = detail.withSnapshot(snapshot);
+        if (!detail.objectiveEntries().equals(updated.objectiveEntries())) {
+            awaitingObjectiveSync = true;
+            objectives = null;
+        }
+        boolean rewardsChanged = !detail.rewardEntries().equals(updated.rewardEntries());
+        detail = updated;
+        if (rewardsChanged) {
+            choiceGroups = detail.rewards().stream().filter(reward -> reward.choiceSlot() >= 0).toList();
+            if (!detail.rewards().isEmpty() && claims != null) claims.refresh(selected);
         }
     }
 

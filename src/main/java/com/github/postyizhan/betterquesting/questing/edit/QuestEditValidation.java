@@ -1,18 +1,32 @@
 package com.github.postyizhan.betterquesting.questing.edit;
 
+import com.github.postyizhan.betterquesting.api.placeholders.rewards.FactoryRewardPlaceholder;
+import com.github.postyizhan.betterquesting.api.placeholders.tasks.FactoryTaskPlaceholder;
 import com.github.postyizhan.betterquesting.api.properties.IPropertyType;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuest.RequirementType;
+import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
+import com.github.postyizhan.betterquesting.api.questing.tasks.ITask;
+import com.github.postyizhan.betterquesting.api.registry.IRegistry;
+import com.github.postyizhan.betterquesting.api.storage.IDatabase;
+import com.github.postyizhan.betterquesting.api.storage.INBTSaveLoad;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
 import com.github.postyizhan.betterquesting.api.util.NbtUuid.UuidValueType;
+import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
+import com.github.postyizhan.betterquesting.questing.rewards.RewardRegistry;
+import com.github.postyizhan.betterquesting.questing.rewards.RewardStorage;
+import com.github.postyizhan.betterquesting.questing.tasks.TaskRegistry;
+import com.github.postyizhan.betterquesting.questing.tasks.TaskStorage;
+import com.github.postyizhan.betterquesting.standard.tasks.base.TaskBase;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import net.minecraft.NBTBase;
@@ -38,12 +52,29 @@ final class QuestEditValidation {
 
     private QuestEditValidation() {}
 
-    static void applyConfig(QuestInstance quest, NBTTagCompound config) throws QuestEditTransaction.Rejected {
+    static QuestInstance applyConfig(QuestInstance original, NBTTagCompound config,
+        List<EntryUpdate> entryUpdates, Set<UUID> affectedPlayers) throws QuestEditTransaction.Rejected {
         for (String field : NbtCompat.sortedKeys(config)) {
             if (!CONFIG_FIELDS.contains(field)) throw invalidField();
         }
-        checkUnchangedTable(config, "tasks", () -> quest.getTasks().writeToNBT(new NBTTagList(), null));
-        checkUnchangedTable(config, "rewards", () -> quest.getRewards().writeToNBT(new NBTTagList(), null));
+        TaskStorage tasks = null;
+        if (config.hasKey("tasks")) {
+            tasks = new TaskStorage();
+            replaceTable(original.getTasks(), tasks, table(config, "tasks"), "taskID", TaskRegistry.INSTANCE,
+                ITask::getFactoryID, FactoryTaskPlaceholder.INSTANCE.getRegistryName(), entryUpdates);
+            for (var old : original.getTasks().getEntries()) {
+                if (old.getValue() instanceof TaskBase task && tasks.getValue(old.getID()) != task) {
+                    task.getUsersWithProgressData(affectedPlayers);
+                }
+            }
+        }
+        RewardStorage rewards = null;
+        if (config.hasKey("rewards")) {
+            rewards = new RewardStorage();
+            replaceTable(original.getRewards(), rewards, table(config, "rewards"), "rewardID", RewardRegistry.INSTANCE,
+                IReward::getFactoryID, FactoryRewardPlaceholder.INSTANCE.getRegistryName(), entryUpdates);
+        }
+        QuestInstance quest = original.copyForDefinitionEdit(tasks, rewards);
         if (config.hasKey("properties")) {
             if (NbtCompat.getTagId(config, "properties") != 10) throw invalidField();
             applyProperties(quest, config.getCompoundTag("properties"));
@@ -52,17 +83,77 @@ final class QuestEditValidation {
             if (NbtCompat.getTagId(config, "preRequisites") != 9) throw invalidField();
             replaceRequirements(quest, config.getTagList("preRequisites"));
         }
+        return quest;
     }
 
-    private static void checkUnchangedTable(NBTTagCompound config, String field,
-        Supplier<NBTTagList> currentTable) throws QuestEditTransaction.Rejected {
-        if (!config.hasKey(field)) return;
+    private static NBTTagList table(NBTTagCompound config, String field) throws QuestEditTransaction.Rejected {
         if (NbtCompat.getTagId(config, field) != 9) throw invalidField();
-        NBTTagList received = config.getTagList(field);
-        NBTTagList stored = currentTable.get();
-        if (received.tagCount() != stored.tagCount()) throw invalidField();
-        for (int index = 0; index < received.tagCount(); index++) {
-            if (!received.tagAt(index).equals(stored.tagAt(index))) throw invalidField();
+        NBTTagList table = config.getTagList(field);
+        if (table.tagCount() > EditFieldLimits.MAX_ENTRIES_PER_TABLE) throw invalidField();
+        return table;
+    }
+
+    private static <T extends INBTSaveLoad<NBTTagCompound>> void replaceTable(IDatabase<T> stored,
+        IDatabase<T> replacement, NBTTagList received, String typeField, IRegistry<?, T> registry,
+        Function<T, ResourceKey> typeOf, ResourceKey placeholderId, List<EntryUpdate> entryUpdates)
+        throws QuestEditTransaction.Rejected {
+        Set<Integer> sources = new HashSet<>();
+        for (int row = 0; row < received.tagCount(); row++) {
+            NBTTagCompound entry = NbtCompat.getCompoundAt(received, row);
+            if (entry == null || NbtCompat.getTagId(entry, typeField) != 8
+                || NbtCompat.getTagId(entry, "index") != 3) throw invalidField();
+            int index = entry.getInteger("index");
+            if (index < 0 || index >= received.tagCount() || replacement.getValue(index) != null) throw invalidField();
+            boolean hasSource = entry.hasKey(QuestEditEntry.SOURCE_INDEX);
+            if (hasSource && NbtCompat.getTagId(entry, QuestEditEntry.SOURCE_INDEX) != 3) throw invalidField();
+            int source = hasSource ? entry.getInteger(QuestEditEntry.SOURCE_INDEX) : QuestEditEntry.NEW_ENTRY;
+            if (source < QuestEditEntry.NEW_ENTRY) throw invalidField();
+
+            ResourceKey type = ResourceKey.parse(entry.getString(typeField));
+            boolean placeholder = placeholderId.equals(type);
+            if (!placeholder && registry.getFactory(type) == null) throw invalidField();
+            NBTTagCompound definition = NbtCompat.copyWithNormalizedLists(entry);
+            definition.removeTag(QuestEditEntry.SOURCE_INDEX);
+            definition.removeTag("index");
+            definition.removeTag(typeField);
+            T value;
+            if (source == QuestEditEntry.NEW_ENTRY) {
+                // Opaque imported definitions can be kept or removed. They have no editable factory fields.
+                if (placeholder) throw invalidField();
+                value = registry.createNew(type);
+                if (value == null || !type.equals(typeOf.apply(value))) throw invalidField();
+                readDefinition(value, definition);
+            } else {
+                value = stored.getValue(source);
+                if (value == null || !sources.add(source) || !type.equals(typeOf.apply(value))) throw invalidField();
+                NBTTagCompound previous = value.writeToNBT(new NBTTagCompound());
+                if (!definition.equals(NbtCompat.copyWithNormalizedLists(previous))) {
+                    if (placeholder) throw invalidField();
+                    entryUpdates.add(new EntryUpdate(value, (NBTTagCompound) previous.copy(), definition));
+                }
+            }
+            replacement.add(index, value);
+        }
+    }
+
+    private static void readDefinition(INBTSaveLoad<NBTTagCompound> entry, NBTTagCompound definition)
+        throws QuestEditTransaction.Rejected {
+        try {
+            entry.readFromNBT(definition);
+        } catch (RuntimeException invalidDefinition) {
+            var rejection = invalidField();
+            rejection.initCause(invalidDefinition);
+            throw rejection;
+        }
+    }
+
+    record EntryUpdate(INBTSaveLoad<NBTTagCompound> entry, NBTTagCompound before, NBTTagCompound after) {
+        void apply() throws QuestEditTransaction.Rejected {
+            readDefinition(entry, after);
+        }
+
+        void restore() {
+            entry.readFromNBT(before);
         }
     }
 
