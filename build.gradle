@@ -103,6 +103,10 @@ test {
     useJUnitPlatform()
 }
 
+if (providers.gradleProperty("bqEvidenceRun").isPresent()) {
+    apply from: "src/guiEvidence/launch.gradle"
+}
+
 java {
     // Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
     // if it is present.

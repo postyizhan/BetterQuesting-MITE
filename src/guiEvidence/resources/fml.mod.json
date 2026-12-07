@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "bq_gui_evidence",
+  "version": "1.0.0",
+  "environment": "client",
+  "depends": {
+    "betterquesting": "*"
+  },
+  "mixins": ["bq-gui-evidence.mixins.json"]
+}
