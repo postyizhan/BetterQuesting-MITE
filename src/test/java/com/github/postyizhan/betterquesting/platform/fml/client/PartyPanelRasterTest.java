@@ -21,10 +21,14 @@ import com.github.postyizhan.betterquesting.network.party.InviteSyncMessage;
 import com.github.postyizhan.betterquesting.network.party.InviteSyncTransportPackets;
 import com.github.postyizhan.betterquesting.network.party.InviteSyncTransportPackets.Request;
 import com.github.postyizhan.betterquesting.network.party.InviteSyncTransportPackets.Status;
+import com.github.postyizhan.betterquesting.network.party.PartySyncEntry;
+import com.github.postyizhan.betterquesting.network.party.PartySyncPayload;
+import com.github.postyizhan.betterquesting.network.party.PartySyncReply;
 import com.github.postyizhan.betterquesting.network.party.PartySyncRequest;
 import com.github.postyizhan.betterquesting.network.party.PartySyncSnapshot;
 import com.github.postyizhan.betterquesting.network.party.PartySyncTransportPackets;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.questing.party.PartyInstance;
 import com.github.postyizhan.betterquesting.questing.party.PartyInvitations;
 import com.github.postyizhan.betterquesting.questing.party.PartyManager;
@@ -41,6 +45,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import moddedmite.rustedironcore.network.Packet;
 import moddedmite.rustedironcore.network.PacketByteBuf;
 import moddedmite.rustedironcore.network.PacketReader;
+import net.minecraft.NBTTagCompound;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -79,14 +84,14 @@ class PartyPanelRasterTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
-        en_US | Completed | 12 completed | Last 7 | Offline | You: 12 completed / Party average: 12.0
-        zh_CN | 已完成 | 12 完成 | 上次 7 | 离线 | 你：12 完成 / 队伍平均：12.0
+        en_US | Personal | 12 completed | Last 7 | Offline | You: 12 completed / Party average: 12.0 | Party total: 15
+        zh_CN | 个人完成 | 12 完成 | 上次 7 | 离线 | 你：12 完成 / 队伍平均：12.0 | 队伍总计：15
         """)
     void paintsLocalizedCompletionColumnAndFooter(
-        String language, String header, String completion, String last, String offline, String summary
+        String language, String header, String completion, String last, String offline, String summary, String total
     ) throws Exception {
         var ui = new Fixture(LEADER, language);
-        ui.render(new Roster("Miners", true, false, List.of(
+        ui.render(new Roster("Miners", true, false, 15, List.of(
             new Member("Zulu", EnumPartyStatus.OWNER, true, 12, true),
             new Member("Alpha", EnumPartyStatus.MEMBER, false, 7, false))));
 
@@ -95,6 +100,7 @@ class PartyPanelRasterTest {
         ui.assertTextAt(COMPLETION_X, 113, last, BQTheme.DEFAULT.titleText());
         ui.assertTextAt(127, 113, offline, BQTheme.DEFAULT.titleText());
         ui.assertTextAt(16, SUMMARY_Y, summary, BQTheme.DEFAULT.titleText());
+        ui.assertPartyTotal(total);
     }
 
     @Test
@@ -114,19 +120,17 @@ class PartyPanelRasterTest {
     }
 
     @Test
-    void positiveTeamSummaryLeavesIndividualCountsUnknown() throws Exception {
+    void legacyPositiveTeamSummaryLeavesIndividualCountsUnknown() throws Exception {
         var ui = new Fixture(LEADER);
         ui.party.setStatus(MEMBER, EnumPartyStatus.MEMBER);
         ui.party.getProperties().setProperty(PartyInstance.SHARE_REWARDS, true);
-        QuestDatabase quests = new QuestDatabase();
-        quests.createNew(new UUID(2, 1)).setComplete(LEADER, 20);
-        quests.createNew(new UUID(2, 2)).setComplete(LEADER, 20);
-        ui.snapshot(1, quests);
+        ui.legacySnapshot(1, 2);
         ui.render();
 
         ui.assertTextAt(COMPLETION_X, 95, "—", BQTheme.DEFAULT.titleText());
         ui.assertTextAt(COMPLETION_X, 113, "—", BQTheme.DEFAULT.titleText());
         ui.assertTextAt(16, SUMMARY_Y, "You: — / Party average: —", BQTheme.DEFAULT.titleText());
+        ui.assertPartyTotal("Party total: 2");
         assertFalse(ui.has("0 completed") || ui.has("2 completed"));
         assertEquals(List.of("Miners", "Leave party"), ui.raster.textCommands().stream()
             .filter(text -> text.y() >= PANEL.y() && text.y() < ROWS.y() - 14)
@@ -134,11 +138,69 @@ class PartyPanelRasterTest {
     }
 
     @Test
+    void legacySoloSummaryStillProvidesAnExactPersonalCount() throws Exception {
+        var ui = new Fixture(LEADER);
+        ui.legacySnapshot(1, 4);
+        ui.render();
+        ui.assertTextAt(COMPLETION_X, 95, "4 completed", BQTheme.DEFAULT.titleText());
+        ui.assertPartyTotal("Party total: 4");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    void showsPersonalRecordsAndThePartyUnionWithAndWithoutSharedProgress(
+        boolean sharedProgress, boolean sharesRewards
+    ) throws Exception {
+        var ui = new Fixture(LEADER);
+        ui.party.setStatus(MEMBER, EnumPartyStatus.MEMBER);
+        ui.party.setStatus(ADMIN, EnumPartyStatus.ADMIN);
+        ui.party.getProperties().setProperty(PartyInstance.SHARE_REWARDS, sharesRewards);
+        var quests = new QuestDatabase();
+        var shared = (QuestInstance) quests.createNew(new UUID(2, 1));
+        shared.setComplete(LEADER, 20);
+        if (sharedProgress) shared.setPartyProgressComplete(MEMBER, 20);
+        quests.createNew(new UUID(2, 2)).setComplete(MEMBER, 21);
+        quests.createNew(new UUID(2, 3)).setComplete(ADMIN, 22);
+        ui.snapshot(1, quests);
+        ui.render();
+
+        ui.assertTextAt(COMPLETION_X, 77, "Personal", BQTheme.DEFAULT.accentColor());
+        ui.assertTextAt(COMPLETION_X, 95, "1 completed", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(COMPLETION_X, 113, sharedProgress ? "2 completed" : "1 completed", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(COMPLETION_X, 131, "Last 1", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(16, SUMMARY_Y,
+            "You: 1 completed / Party average: " + (sharedProgress ? "1.5" : "1.0"), BQTheme.DEFAULT.titleText());
+        ui.assertPartyTotal("Party total: 3");
+        assertTrue(ui.has(sharesRewards ? "Reward sharing on" : "Reward sharing off"));
+    }
+
+    @Test
+    void malformedIndividualCountsDoNotEraseAValidRosterAndTotal() throws Exception {
+        var ui = new Fixture(LEADER);
+        ui.party.setStatus(MEMBER, EnumPartyStatus.MEMBER);
+        ui.party.setStatus(ADMIN, EnumPartyStatus.ADMIN);
+        var config = ui.party.writeToNBT(new NBTTagCompound());
+        config.setInteger("completedQuests", 3);
+        var counts = new NBTTagCompound();
+        counts.setInteger(LEADER.toString(), 1);
+        counts.setString(MEMBER.toString(), "2");
+        counts.setInteger(ADMIN.toString(), -1);
+        config.setTag("memberCompletedQuests", counts);
+        ui.receiveConfig(1, config);
+        ui.render();
+
+        assertEquals(List.of("Zulu", "Alpha", "Bravo"), ui.rowNames());
+        ui.assertTextAt(COMPLETION_X, 95, "1 completed", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(COMPLETION_X, 113, "—", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(COMPLETION_X, 131, "—", BQTheme.DEFAULT.titleText());
+        ui.assertPartyTotal("Party total: 3");
+    }
+
+    @Test
     void offlineMemberKeepsLastConfirmedZeroWhenTheNewSnapshotIsAmbiguous() throws Exception {
         var ui = new Fixture(LEADER);
         ui.party.setStatus(MEMBER, EnumPartyStatus.MEMBER);
-        QuestDatabase quests = new QuestDatabase();
-        ui.snapshot(1, quests);
+        ui.legacySnapshot(1, 0);
         ui.render();
         ui.assertTextAt(COMPLETION_X, 113, "0 completed", BQTheme.DEFAULT.titleText());
         ui.assertTextAt(16, SUMMARY_Y, "You: 0 completed / Party average: 0.0", BQTheme.DEFAULT.titleText());
@@ -148,8 +210,7 @@ class PartyPanelRasterTest {
         ui.assertTextAt(127, 113, "Offline", BQTheme.DEFAULT.titleText());
         ui.assertTextAt(COMPLETION_X, 113, "Last 0", BQTheme.DEFAULT.titleText());
 
-        quests.createNew(new UUID(2, 1)).setComplete(LEADER, 20);
-        ui.refresh(2, quests);
+        ui.refreshLegacy(2, 1);
         ui.render();
         ui.assertTextAt(COMPLETION_X, 95, "—", BQTheme.DEFAULT.titleText());
         ui.assertTextAt(COMPLETION_X, 113, "Last 0", BQTheme.DEFAULT.titleText());
@@ -167,23 +228,23 @@ class PartyPanelRasterTest {
         ui.party.setStatus(MEMBER, EnumPartyStatus.MEMBER);
         ui.online = Map.of(LEADER, "Zulu");
         QuestDatabase quests = new QuestDatabase();
+        quests.createNew(new UUID(2, 1)).setComplete(MEMBER, 20);
         ui.snapshot(1, quests);
-        quests.createNew(new UUID(2, 1)).setComplete(LEADER, 20);
-        ui.refresh(2, quests);
+        ui.refreshLegacy(2, 1);
         ui.render();
-        ui.assertTextAt(COMPLETION_X, 113, "Last 0", BQTheme.DEFAULT.titleText());
+        ui.assertTextAt(COMPLETION_X, 113, "Last 1", BQTheme.DEFAULT.titleText());
 
         ui.party.kickUser(MEMBER);
         ui.refresh(3, quests);
         ui.party.setStatus(MEMBER, EnumPartyStatus.MEMBER);
-        ui.refresh(4, quests);
+        ui.refreshLegacy(4, 1);
         ui.render();
         ui.assertTextAt(COMPLETION_X, 113, "—", BQTheme.DEFAULT.titleText());
 
         ui.refresh(5, new QuestDatabase());
         ui.sync.close(ui.connection);
         ui.sync.login(ui.connection, false);
-        ui.snapshot(6, quests);
+        ui.legacySnapshot(6, 1);
         ui.render();
         ui.assertTextAt(COMPLETION_X, 113, "—", BQTheme.DEFAULT.titleText());
     }
@@ -430,8 +491,37 @@ class PartyPanelRasterTest {
         }
 
         void snapshot(long id, QuestDatabase quests) {
-            sync.accept(connection, new PartySyncTransportPackets.Reply(id,
-                PartySyncSnapshot.capture(parties, quests, viewer, PartySyncRequest.everything())));
+            receivePartySnapshot(id, PartySyncSnapshot.capture(parties, quests, viewer, PartySyncRequest.everything()));
+        }
+
+        void legacySnapshot(long id, int total) {
+            var config = party.writeToNBT(new NBTTagCompound());
+            config.setInteger("completedQuests", total);
+            receiveConfig(id, config);
+        }
+
+        void receiveConfig(long id, NBTTagCompound config) {
+            receivePartySnapshot(id, new PartySyncReply(PartySyncReply.Status.SNAPSHOT,
+                PartySyncPayload.of(List.of(new PartySyncEntry(PARTY, config)), false)));
+        }
+
+        private void receivePartySnapshot(long id, PartySyncReply reply) {
+            String channel = PartySyncTransportPackets.CHANNEL.toString();
+            var saved = PacketReader.clientReaders.get(channel);
+            try {
+                PartySyncTransportPackets.registerClient((player, packet) -> sync.accept(connection, packet));
+                byte[] data = PartySyncTransportPackets.reply(id, reply).toVanilla().data;
+                PacketReader.clientReaders.get(channel)
+                    .readPacket(PacketByteBuf.in(new DataInputStream(new ByteArrayInputStream(data)))).apply(null);
+            } finally {
+                if (saved == null) PacketReader.clientReaders.remove(channel);
+                else PacketReader.clientReaders.put(channel, saved);
+            }
+        }
+
+        void refreshLegacy(long id, int total) {
+            assertTrue(sync.send(PartySyncRequest.everything()));
+            legacySnapshot(id, total);
         }
 
         void refresh(long id, QuestDatabase quests) {
@@ -502,6 +592,11 @@ class PartyPanelRasterTest {
 
         boolean has(String label) {
             return raster.textCommands().stream().anyMatch(text -> text.text().equals(label));
+        }
+
+        void assertPartyTotal(String value) {
+            assertTextAt(PANEL.x() + PANEL.width() - 8 - raster.textWidth(value),
+                PANEL.y() + PANEL.height() - 31, value, BQTheme.DEFAULT.titleText());
         }
 
         void assertTextAt(int x, int y, String value, int color) {

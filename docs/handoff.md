@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最近批次**为队伍面板成员完成进度，基于干净副本 `07fcb2a`。现有快照可支持的显示和未完成项见 §12.184。
+**最近批次**为 `party_sync` 成员个人完成数，基于干净副本 `4ad81da`。协议、计时和变异证据见 §12.185。
 
 **早期交接记录**：HEAD 为 `feat(questing): 增加自动领奖的选择与批量领取`（本条 docs 提交之前共 233 个提交，含本条为 234）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），第十一次停在 1643/0 基线、漏掉 Hunt 计数边界收口（见 §12.24），第十二次停在 1647/0 基线、漏掉 NBT 标签匹配工具（见 §12.25），第十三次停在 1678/0 基线、漏掉 BlockBreak 任务（见 §12.26），第十四次停在 1771/0 基线、漏掉物品规格匹配（见 §12.27），第十五次停在 1831/0 基线、漏掉 InteractItem 任务（见 §12.28），第十六次停在 1918/0 基线、漏掉 InteractEntity 任务（见 §12.29），第十七次停在 2002/0 基线、漏掉 Retrieval 任务（见 §12.30），第十八次停在 2066/0 基线、漏掉 OptionalRetrieval（见 §12.31），第十九次停在 2114/0 基线、漏掉 Scoreboard 任务（见 §12.32），第二十次停在 2163/0 基线、漏掉 XP 任务（见 §12.33），第二十一次停在 2210/0 基线、漏掉物品与经验奖励（见 §12.34），第二十二次停在 2251/0 基线、漏掉命令与计分板奖励（见 §12.35），第二十三次停在 2297/0 基线、漏掉完成任务与选择奖励（见 §12.36），第二十四次停在 2368/0 基线、漏掉 Crafting 任务（见 §12.37），第二十五次停在 2453/0 基线、漏掉任务存储层往返锁（见 §12.38），第二十六次停在 2462/0 基线、漏掉奖励存储层往返锁（见 §12.39），第二十七次停在 2470/0 基线、漏掉进度 merge 语义锁（见 §12.40），第二十八次停在 2490/0 基线、漏掉 canSubmit（见 §12.41），第二十九次停在 2503/0 基线、漏掉解锁判定（见 §12.42），第三十次停在 2516/0 基线、漏掉状态机（见 §12.43），第三十一次停在 2537/0 基线、漏掉状态机分支覆盖（见 §12.44），第三十二次停在 2553/0 基线、漏掉任务逻辑求值（见 §12.45），第三十三次停在 2566/0 基线、漏掉 BlockBreak/Hunt 事件入口（见 §12.46），第三十四次停在 2587/0 基线、漏掉 Interact 事件入口（见 §12.47），第三十五次停在 2615/0 基线、漏掉物品流入入口（见 §12.48），第三十六次停在 2642/0 基线、漏掉 Scoreboard/XP 事件入口（见 §12.49），第三十七次停在 2657/0 基线、漏掉 Location/Meeting 事件入口（见 §12.50），第三十八次停在 2674/0 基线、漏掉经验曲线（见 §12.51），第三十九次停在 2716/0 基线、漏掉 tick 轮询分发（见 §12.52），第四十次停在 2739/0 基线、漏掉 tick 限流工具（见 §12.53），第四十一次停在 2759/0 基线、漏掉奖励领取接口（见 §12.54），第四十二次停在 2779/0 基线、漏掉四个奖励领取（见 §12.55），第四十三次停在 2810/0 基线、漏掉整单领取（见 §12.56），第四十四次停在 2829/0 基线、漏掉领取帧编解码（见 §12.57），第四十五次停在 2842/0 基线、漏掉领取分发（见 §12.58），第四十六次停在 2860/0 基线、漏掉领取限流（见 §12.59），第四十七次停在 2871/0 基线、漏掉领取服务端入口（见 §12.60），第四十八次停在 2889/0 基线、漏掉自动领奖选择（见 §12.61），第四十九次停在 2911/0 基线、漏掉队伍邀请簿（见 §12.62），第五十次停在 2952/0 基线、漏掉队伍权限门槛（见 §12.63），第五十一次停在 2963/0 基线、漏掉队伍共享进度同步（见 §12.64），第五十二次停在 2988/0 基线、漏掉命令路由（见 §12.65），第五十三次停在 3025/0 基线、漏掉并发编辑版本号（见 §12.66），第五十四次停在 3047/0 基线、漏掉复制任务进度（见 §12.67），第五十五次停在 3063/0 基线、漏掉复制进度测试的质量收紧与队伍踢人编排（见 §12.68、§12.69），第五十六次停在 3637/0 基线、漏掉队伍同步报文（见 §12.96），第五十七次停在 3693/0 基线、漏掉队伍邀请同步报文（见 §12.97），第五十八次停在 3752/0 基线、漏掉名称缓存同步报文（见 §12.98），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
@@ -28,6 +28,8 @@
 | 服务器运维 | 硬核生命、命令方块扩展、队伍共享奖励默认均为关闭，需显式开启。 |
 
 ## 当前真实基线
+
+队伍同步成员个人完成数从干净副本 `4ad81da` 的 **4814 / 0 / 0 / 0** 增至 **4823 / 0 / 0 / 0**。离线全量重跑汇总 468 份 JUnit XML。协议兼容、10 人计时和两次反转见 §12.185。
 
 队伍面板成员完成进度从干净副本 `07fcb2a` 的 **4802 / 0 / 0 / 0** 增至 **4814 / 0 / 0 / 0**。离线全量重跑汇总 468 份 JUnit XML。快照数据边界、栅格断言和三次反转见 §12.184。
 
@@ -5146,6 +5148,25 @@ GLM 5.4 通过已配置网关完成只读补审，报告未发现语义回归。
 恢复后执行离线全量重跑，468 份 JUnit XML 合计 **4814 / 0 / 0 / 0**，新增 7 个栅格用例和 5 个逻辑用例。 [PartyPanelRasterTest.java](../src/test/java/com/github/postyizhan/betterquesting/platform/fml/client/PartyPanelRasterTest.java) [PartyPanelProgressTest.java](../src/test/java/com/github/postyizhan/betterquesting/client/gui/PartyPanelProgressTest.java)
 
 图形客户端实机验收和异源审核待补。Claude 两次 OK 探针返回 `403 Insufficient account balance`，Antigravity Gemini 返回 `403 PERMISSION_DENIED`。
+
+### 12.185 队伍同步返回每名成员的个人完成数
+
+`betterquesting:party_sync` 的成员快照在 `data[].config` 增加可选的 NBT compound `memberCompletedQuests`。键为成员 UUID 的标准字符串，值为非负的 NBT int，无完成记录的成员明确回 `0`。现有 `completedQuests` 为队伍去重总数，`properties.betterquesting.party_share_rewards` 继续表示奖励共享。旧客户端沿用相同的信封并忽略新键。邀请预览只包含名称和到期时间，进度库不可用时省略两种完成摘要。若扩展后的回包超过既有上限，编码在同一限制下去掉个人摘要重试，复用已计算的队伍总数。基础快照仍超界时沿用 `TOO_LARGE`。 [PartySyncSnapshot.java](../src/main/java/com/github/postyizhan/betterquesting/network/party/PartySyncSnapshot.java#L58) [PartySyncTransportPackets.java](../src/main/java/com/github/postyizhan/betterquesting/network/party/PartySyncTransportPackets.java#L61)
+
+一次快照遍历任务库一次，对每个任务和队伍成员组合调用一次 `getCompletionInfo(uuid)`。每个存在的 UUID 记录计入对应个人数。每个至少有一条成员记录的任务给队伍总数加一。共享进度已写入该 UUID 的完成记录计入该成员。全局任务也要求该成员具有实际记录。在线行显示当前个人数，离线行显示最近确认值。多人旧回包只有正数总计时，未知的个人数保留「—」，页脚显示队伍总数。单人队伍可用总数作为个人值，零总数可确认各成员均为零。 [PartySyncClientWiring.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/PartySyncClientWiring.java#L197) [PartyPanel.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/PartyPanel.java#L155)
+
+定向对照的五个测试类汇总 **43 / 0 / 0 / 0**。栅格测试覆盖新旧回包、有无共享完成记录和奖励共享开关的四种组合，以及离线历史和中英文标签。10 人 × 2,000 项任务的快照断言 1 次任务库遍历、2,000 次任务访问、20,000 次完成记录查找。预热 16 次后取 11 次的中位数，定向测试为 **1.008 ms**，全量测试为 **0.916 ms**，断言中位数在 100 ms 以内。计时范围为快照构造。 [PartySyncSnapshotTest.java](../src/test/java/com/github/postyizhan/betterquesting/network/party/PartySyncSnapshotTest.java#L147) [PartyPanelRasterTest.java](../src/test/java/com/github/postyizhan/betterquesting/platform/fml/client/PartyPanelRasterTest.java#L123)
+
+每项变异用 `./gradlew --offline test --rerun-tasks --console=plain` 定向运行两个用例。核对 JUnit XML 与变异源码后恢复，两次均通过 `cmp` 和 SHA-256 校验。
+
+| 临时变异 | XML 四元组 | 唯一失败及通过的对照 |
+|---|---|---|
+| 保留队伍总数，省略 `memberCompletedQuests` | **2 / 1 / 0 / 0** | `wireReplyCarriesPerUuidCountsAndTheLegacyFields` 期望 compound 类型 10，收到缺失值 0。旧格式的「—」栅格用例通过。 |
+| 每名成员各扫一次任务库，保持原统计结果 | **2 / 1 / 0 / 0** | `tenMemberSnapshotScansQuestDatabaseOnce` 期望 1 次扫描，实际 10 次。线协议数值用例通过。 |
+
+恢复后执行 `./gradlew --offline clean test --rerun-tasks --console=plain`，468 份 JUnit XML 合计 **4823 / 0 / 0 / 0**，新增 9 个用例。
+
+GLM 5.4 只读补审未发现阻断项。指定异源审核待补。Claude 两次 OK 探针返回 `403 Insufficient account balance`，Antigravity Gemini 返回 `403 PERMISSION_DENIED`，已配置的两个 Gemini 网关型号返回 `404 model_not_found`。真实图形客户端和混合版本联机待实测。独立的队伍级进度共享开关待接入，当前 UI 测试使用服务端共享进度写入的记录。
 
 ## 13. 阶段 10 可选兼容模块
 

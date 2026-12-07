@@ -18,6 +18,7 @@ import net.minecraft.NBTTagCompound;
 public final class PartySyncSnapshot {
     public static final String INVITE_EXPIRY = "inviteExpiry";
     public static final String COMPLETED_QUESTS = "completedQuests";
+    public static final String MEMBER_COMPLETED_QUESTS = "memberCompletedQuests";
 
     private PartySyncSnapshot() {}
 
@@ -59,16 +60,32 @@ public final class PartySyncSnapshot {
         IParty party = member.getValue();
         NBTTagCompound config = party.writeToNBT(new NBTTagCompound());
         if (quests != null) {
-            List<UUID> members = party.getMembers();
-            int completed = 0;
-            for (var quest : quests.values()) {
-                // Global completion can be true for an unrelated player. Count member records only.
-                if (quest != null && members.stream().anyMatch(id -> quest.getCompletionInfo(id) != null)) {
-                    completed++;
-                }
-            }
-            config.setInteger(COMPLETED_QUESTS, completed);
+            addCompletionCounts(config, party.getMembers(), quests);
         }
         return new PartySyncEntry(member.getID(), config);
+    }
+
+    private static void addCompletionCounts(NBTTagCompound config, List<UUID> members, QuestDatabase quests) {
+        int[] memberCounts = new int[members.size()];
+        int partyTotal = 0;
+        for (var quest : quests.values()) {
+            if (quest == null) continue;
+            boolean completedByMember = false;
+            for (int i = 0; i < memberCounts.length; i++) {
+                // Global completion may be true without a record for this player.
+                if (quest.getCompletionInfo(members.get(i)) != null) {
+                    memberCounts[i]++;
+                    completedByMember = true;
+                }
+            }
+            if (completedByMember) partyTotal++;
+        }
+
+        NBTTagCompound counts = new NBTTagCompound();
+        for (int i = 0; i < memberCounts.length; i++) {
+            counts.setInteger(members.get(i).toString(), memberCounts[i]);
+        }
+        config.setInteger(COMPLETED_QUESTS, partyTotal);
+        config.setTag(MEMBER_COMPLETED_QUESTS, counts);
     }
 }
