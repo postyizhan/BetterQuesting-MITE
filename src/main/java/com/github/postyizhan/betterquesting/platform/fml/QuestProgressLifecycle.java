@@ -1,5 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import com.github.postyizhan.betterquesting.core.storage.StorageRecoveryReport;
+import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.platform.api.DirtyPlayerSink;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
@@ -34,9 +36,13 @@ public final class QuestProgressLifecycle implements DirtyPlayerSink {
     private boolean stopCallbackPending;
 
     public QuestProgressLifecycle(WorldStorage storage, QuestDatabase quests) {
+        this(storage, quests, new StorageRecoveryReport());
+    }
+
+    QuestProgressLifecycle(WorldStorage storage, QuestDatabase quests, StorageRecoveryReport recovery) {
         this.storage = Objects.requireNonNull(storage, "storage");
         this.quests = Objects.requireNonNull(quests, "quests");
-        this.persistence = new QuestProgressPersistence(quests, storage);
+        this.persistence = new QuestProgressPersistence(quests, new JsonDocumentStore(storage, recovery), storage);
         this.claims = new QuestClaimPersistence(storage);
         quests.setDirtyPlayerSink(this);
     }

@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最近批次**为详情面板逐目标进度，基于干净副本 `9c79b09`。见 §12.182。
+**最近批次**为存档损坏恢复与备份轮转，基于干净副本 `aec568b`。见 §4.3「存档损坏恢复与备份轮转」。
 
 **早期交接记录**：HEAD 为 `feat(questing): 增加自动领奖的选择与批量领取`（本条 docs 提交之前共 233 个提交，含本条为 234）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），第十一次停在 1643/0 基线、漏掉 Hunt 计数边界收口（见 §12.24），第十二次停在 1647/0 基线、漏掉 NBT 标签匹配工具（见 §12.25），第十三次停在 1678/0 基线、漏掉 BlockBreak 任务（见 §12.26），第十四次停在 1771/0 基线、漏掉物品规格匹配（见 §12.27），第十五次停在 1831/0 基线、漏掉 InteractItem 任务（见 §12.28），第十六次停在 1918/0 基线、漏掉 InteractEntity 任务（见 §12.29），第十七次停在 2002/0 基线、漏掉 Retrieval 任务（见 §12.30），第十八次停在 2066/0 基线、漏掉 OptionalRetrieval（见 §12.31），第十九次停在 2114/0 基线、漏掉 Scoreboard 任务（见 §12.32），第二十次停在 2163/0 基线、漏掉 XP 任务（见 §12.33），第二十一次停在 2210/0 基线、漏掉物品与经验奖励（见 §12.34），第二十二次停在 2251/0 基线、漏掉命令与计分板奖励（见 §12.35），第二十三次停在 2297/0 基线、漏掉完成任务与选择奖励（见 §12.36），第二十四次停在 2368/0 基线、漏掉 Crafting 任务（见 §12.37），第二十五次停在 2453/0 基线、漏掉任务存储层往返锁（见 §12.38），第二十六次停在 2462/0 基线、漏掉奖励存储层往返锁（见 §12.39），第二十七次停在 2470/0 基线、漏掉进度 merge 语义锁（见 §12.40），第二十八次停在 2490/0 基线、漏掉 canSubmit（见 §12.41），第二十九次停在 2503/0 基线、漏掉解锁判定（见 §12.42），第三十次停在 2516/0 基线、漏掉状态机（见 §12.43），第三十一次停在 2537/0 基线、漏掉状态机分支覆盖（见 §12.44），第三十二次停在 2553/0 基线、漏掉任务逻辑求值（见 §12.45），第三十三次停在 2566/0 基线、漏掉 BlockBreak/Hunt 事件入口（见 §12.46），第三十四次停在 2587/0 基线、漏掉 Interact 事件入口（见 §12.47），第三十五次停在 2615/0 基线、漏掉物品流入入口（见 §12.48），第三十六次停在 2642/0 基线、漏掉 Scoreboard/XP 事件入口（见 §12.49），第三十七次停在 2657/0 基线、漏掉 Location/Meeting 事件入口（见 §12.50），第三十八次停在 2674/0 基线、漏掉经验曲线（见 §12.51），第三十九次停在 2716/0 基线、漏掉 tick 轮询分发（见 §12.52），第四十次停在 2739/0 基线、漏掉 tick 限流工具（见 §12.53），第四十一次停在 2759/0 基线、漏掉奖励领取接口（见 §12.54），第四十二次停在 2779/0 基线、漏掉四个奖励领取（见 §12.55），第四十三次停在 2810/0 基线、漏掉整单领取（见 §12.56），第四十四次停在 2829/0 基线、漏掉领取帧编解码（见 §12.57），第四十五次停在 2842/0 基线、漏掉领取分发（见 §12.58），第四十六次停在 2860/0 基线、漏掉领取限流（见 §12.59），第四十七次停在 2871/0 基线、漏掉领取服务端入口（见 §12.60），第四十八次停在 2889/0 基线、漏掉自动领奖选择（见 §12.61），第四十九次停在 2911/0 基线、漏掉队伍邀请簿（见 §12.62），第五十次停在 2952/0 基线、漏掉队伍权限门槛（见 §12.63），第五十一次停在 2963/0 基线、漏掉队伍共享进度同步（见 §12.64），第五十二次停在 2988/0 基线、漏掉命令路由（见 §12.65），第五十三次停在 3025/0 基线、漏掉并发编辑版本号（见 §12.66），第五十四次停在 3047/0 基线、漏掉复制任务进度（见 §12.67），第五十五次停在 3063/0 基线、漏掉复制进度测试的质量收紧与队伍踢人编排（见 §12.68、§12.69），第五十六次停在 3637/0 基线、漏掉队伍同步报文（见 §12.96），第五十七次停在 3693/0 基线、漏掉队伍邀请同步报文（见 §12.97），第五十八次停在 3752/0 基线、漏掉名称缓存同步报文（见 §12.98），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
@@ -28,6 +28,8 @@
 | 服务器运维 | 硬核生命、命令方块扩展、队伍共享奖励默认均为关闭，需显式开启。 |
 
 ## 当前真实基线
+
+存档损坏恢复与备份轮转从干净副本 `aec568b` 的 **4794 / 0 / 0 / 0** 增至 **4802 / 0 / 0 / 0**。离线全量重跑汇总 467 份 JUnit XML。存档恢复、断点复测和三次反转见 §4.3。
 
 阶段 5 详情面板逐目标进度从干净副本 `9c79b09` 的 **4784 / 0 / 0 / 0** 增至 **4794 / 0 / 0 / 0**。离线全量重跑汇总 466 份 JUnit XML。两种进度来源、栅格断言和三次反转见 §12.182。
 
@@ -442,7 +444,7 @@ accessible method net/minecraft/SaveHandler getWorldDirectory ()Ljava/io/File;
 
 审核由 Claude 家族异源审核员完成。**注意这条是旧 harness 时期的记录**（当时主模型中途断连两次，回退链不覆盖运行中断连——教训已抽象进 §2「渠道级失败」，那些渠道名在当前工作流下不存在，不要照着调用）。两条都已修并被测试锁住：
 
-**H1 隐式备份**：初版 `write()` 每次都无条件生成带毫秒时间戳的 `.bak`，永不覆盖也不清理。已核对上游：`JsonHelper.WriteToFile2` 正常保存路径**完全没有备份**，只有 tmp → readback 校验 → move；备份只出现在解析失败（固定名 `malformed_<name>.json`）与版本升级两处。按 dirty-player 模型，每玩家每 autosave 周期新增一个完整副本会直接耗尽磁盘。现在 `write()` 不备份，`backup()` 是显式独立 API。反转验证：加回隐式备份恰好 1 个测试失败。
+**H1 隐式备份**：初版 `write()` 每次都无条件生成带毫秒时间戳的 `.bak`，永不覆盖也不清理。已核对上游：`JsonHelper.WriteToFile2` 正常保存路径**完全没有备份**，只有 tmp → readback 校验 → move；备份只出现在解析失败（固定名 `malformed_<name>.json`）与版本升级两处。按 dirty-player 模型，每玩家每 autosave 周期新增一个完整副本会直接耗尽磁盘。该批次将 `backup()` 改为显式独立 API。反转验证：加回按时间戳累积的备份恰好 1 个测试失败。当前滚动一份的策略见 §4.3。
 
 **H2 `flush()` 转发 vanilla**：初版转发 `ISaveHandler.flush()`。字节码证实 `AnvilSaveHandler.flush()` = `ThreadedFileIOBase.waitForFinish()` + `RegionFileCache.clearRegionFileReferences()`，即 BQ 一次 flush 会阻塞 vanilla 区块 IO 线程并关闭全部 region 文件句柄——BQ 无权代 vanilla 做这个决定。`SaveHandler.flush()` 本身是空方法体（`0: return`）。现在 `flush()` 只保证 BQ 自身语义，`saveHandler` 字段已删除（顺带解除对 `MinecraftServer` 对象图的强引用）。
 
@@ -641,9 +643,9 @@ streaming 路径也排序 key（上游 streaming 走 1.7.10 `HashMap` keySet 无
 
 自动转换只接受 tasks 为空且每条 quest 至少有一个 canonical UUID completion owner 的记录。重复 quest ID、同 quest 重复 completion UUID、case-variant UUID、dual quest ID、unknown quest、越界/非 integral 数值均拒绝。root/quest 层任何 opaque 字段以及 empty completion quest 都无法证明归属，故 `BLOCKED`；不会把它们复制给所有玩家。completion 内的 owned opaque 字段只有在其完整 typed NBT 形状可无损转换时才保留；byte/short/int/long、string、compound、formatted list、byte[] 和 int[] 有逐值范围检查，float/double 因不能证明十进制 JSON 到 binary NBT 的精确性而拒绝。已验证的 legacy numeric quest ID 会先用当前 `QuestDatabase` 已知映射解析，再只写 `questIDHigh:4`/`questIDLow:4`，生成文件不残留冲突的 `questID:3`。初次迁移最多生成 4096 个 player files、总计 64 MiB，marker 最多 1 MiB；每个 planned player document 先在 8 MiB bounded buffer 中完整序列化，等于 8 MiB 可发布，多 1 byte 即在创建 backup/output/marker 前 fail closed。
 
-固定 artifact 位于同一 data root：原件 `QuestProgress.json` 永久保留；exact-byte backup 为 `QuestProgress.json.legacy-migration.bak`；immutable prepared marker 为 `QuestProgress.legacy-migration.prepared`；current complete marker 为 `QuestProgress.legacy-migration.complete`；live split outputs 位于 `QuestProgress/<canonical-uuid>.json`。prepared marker 记录 source/backup digest 和初始 split plan，写入 temp 后 file fsync，再要求同文件系统 `ATOMIC_MOVE` 发布，最后在 provider 支持时 parent-directory fsync；不支持 atomic marker move 时迁移失败，不做 non-atomic fallback。backup 和每个 output 以 `CREATE_NEW` 写入、file fsync、parent-directory fsync；complete marker 最后用同样协议发布。这里仅声称 marker publication 使用 provider 明确支持的 atomic move，不声称多文件事务本身原子。
+固定 artifact 位于同一 data root。原件 `QuestProgress.json` 保留，原字节副本为 `QuestProgress.json.legacy-migration.bak`，prepared marker 为 `QuestProgress.legacy-migration.prepared`，complete marker 为 `QuestProgress.legacy-migration.complete`，live split outputs 位于 `QuestProgress/<canonical-uuid>.json`。prepared marker 记录 source/backup digest 和初始 split plan。迁移创建的 marker、backup 和 output 均先以 `CREATE_NEW` 写临时文件，再同步文件、在同一文件系统以 `ATOMIC_MOVE` 发布，最后在 provider 支持时同步父目录。complete marker 最后发布。
 
-startup 只有在 source 可重新严格识别、prepared marker 与 source 重建的初始 plan 完全一致、backup 与 source digest 一致、complete marker 与**当前每个 live output** 的 path/size/SHA-256 完全一致时才忽略保留的 source。complete 缺 prepared、marker/source/backup/output 缺失或不匹配、unexpected output、symlink/reparse/non-regular path 都 fail closed。仅有 valid prepared marker 的 partial transaction 会在 startup 恢复：exact artifact 复用，缺失或 digest 不符的 transaction-owned partial artifact 从仍验证通过的 source 重建，然后发布 complete。ordinary failure 尝试逆序清理；第一次 cleanup delete/sync 失败即停止删除更早的 recovery dependencies，suppressed exception 与 prepared marker/backup/source/尚存 outputs 一起保留。若 complete marker 的 rollback delete 失败，则不再删除它依赖的 outputs/backup；restart 要么完整验证该 complete state，要么确定性 fail closed。若断电只留下尚未发布的 prepared temp，无法证明该 collision 属于本次事务，startup 有意 `BLOCKED`，不自动删除。
+startup 忽略保留的 source 前，严格校验 source、prepared marker、原字节副本以及 complete marker 中每个 live output 的 path/size/SHA-256。完成迁移后，摘要变化的玩家文件只有通过下方的损坏恢复流程才能更新清单，仍可解析的外部改写继续 `BLOCKED`。仅有 valid prepared marker 的 partial transaction 会在 startup 恢复：exact artifact 复用，缺失或 digest 不符的 transaction-owned partial artifact 从仍验证通过的 source 重建，然后发布 complete。ordinary failure 尝试逆序清理；第一次 cleanup delete/sync 失败即停止删除更早的 recovery dependencies，suppressed exception 与 prepared marker/backup/source/尚存 outputs 一起保留。若 complete marker 的 rollback delete 失败，则不再删除它依赖的 outputs/backup；restart 要么完整验证该 complete state，要么确定性 fail closed。若断电只留下尚未发布的 prepared temp，无法证明该 collision 属于本次事务，startup 有意 `BLOCKED`，不自动删除。
 
 迁移完成后的正常 player save/delete 在无 dirty window 时复验 source/prepared/backup/current complete 与全部现有 output digest。写前先 bounded-serialize 并记录本 lifecycle 准备发布的 player digest；写后刷新会 canonical-parse 旧 complete marker，把每个 non-dirty live output 与旧 manifest 比较，并要求每个 dirty output 精确等于本 lifecycle 已知 save digest 或已知 delete。refresh 失败后的 retry 仍执行同一比较，故不能顺带认可其他玩家的外部修改、删除或新增；随后才 sync `QuestProgress/`，并以 file fsync + required atomic replace + root-directory sync 刷新 current complete marker。因此后续 restart 仍逐 output 验 digest。若进程在 live file 已变更而 complete marker 尚未刷新时终止，startup 有意 fail closed，不把无法区分的合法更新与篡改自动归类；只有同一仍存活 lifecycle 持有上述 known dirty state，才能安全 retry。原件和 exact backup 始终存在，故该窗口不丢 legacy source，但 lifecycle 消失后可能需要管理员确认。
 
@@ -654,6 +656,28 @@ startup 只有在 source 可重新严格识别、prepared marker 与 source 重�
 生产路径使用 Windows/macOS 默认 Java provider 均提供的普通 NIO API：立即把非符号链接 world root 解析为 canonical root，确认固定的直接子项 `QuestLoot.json` 仍受该 root 包含，以 `NOFOLLOW_LINKS` 读取属性并只接受 regular file。source channel 优先以 `READ + NOFOLLOW_LINKS` 打开；provider 不支持该 open option 时才退回 `READ`，并在打开前后按上述 trusted-local-host 模型复验 source/root identity。B4.6 的这套实际路径实现只在 macOS/Java 17 上做过运行测试；Windows 分支只使用可移植 API 并保留 provider fallback，但本轮未在 Windows 上运行，不能把旧的 Windows 追加写探针当成这条路径的运行证据。每次 lifecycle/start 只捕获一次 immutable bytes，最多读取 8 MiB + 1 byte；严格 UTF-8 decode 后，深度上限 128 的保守预检在进入 Gson 2.2.2 前识别双/单引号、三种 lenient comment。token 边界逐项对齐 Gson 2.2.2：`nextNonWhitespace` 只跳过 ASCII tab/LF/CR/space，unquoted literal 另把 form feed 当 delimiter；U+2003 等非 ASCII whitespace 仍属于 unquoted token，因此其后的 quote/backslash 会在 Gson 递归前按歧义 token 拒绝。正确引用字符串内的普通 Unicode 仍有效。
 
 缺失报告 `ABSENT`。上游 `groups:9` legacy envelope、当前 `mitePortFormat:8="1"` 和 future canonical positive integer 版本均报告 opaque `BLOCKED`，但仅在从捕获 bytes 生成 exact-byte `*.recognized.bak` 后返回。畸形、非 object、类型错误、词法歧义、非法 UTF-8 或深度超限仅在 exact-byte `*.corrupt.evidence` 成功后报告 `QUARANTINED`。两类副本都在 source 旁以 `CREATE_NEW` 直接预留最终名称并通过同一 channel 写入捕获 bytes，随后 file fsync，并在 provider 支持时 parent fsync；不再把 temp atomic-move 到已存在的 reservation，因此兼容 Windows 默认 provider。既有 source/backup/evidence 不被覆盖，碰撞使用数字 suffix，普通写入或 sync 失败会清理本次不完整目标，清理失败作为 suppressed exception 保留。这不是 atomic publication：最终路径从 `CREATE_NEW` 起可见，成功返回前其他观察者可能读到增长中的文件；进程崩溃或断电可能留下不完整目标，阶段 3 不做 power-loss recovery，后续重试会把残留视为碰撞并使用数字 suffix。副本失败时 lifecycle fail closed 且不缓存成功；同一 lifecycle 的后续 start 会在无成功缓存时重试，成功后只缓存/绑定一次。超过 8 MiB 报告 `OVERSIZED`，source 原样保留且不生成副本；阶段 3 没有任何 QuestLoot serialization/writeback 路径。重复同 owner start 返回已完成分析和同一副本，world delete/server stop 会清理绑定，跨 world rebind 会关闭旧 lifecycle。
+
+#### 存档损坏恢复与备份轮转
+
+`WorldStorage` 的快照写入先写入并同步同目录临时文件，需要回读校验的 JSON 在此时验证。已有主文件时，先用原子替换更新唯一的 `<name>.bak`，随后原子替换主文件。不支持原子改名时保存报错。中断发生在备份更新之后、主文件改名之前时，两份都保留仍生效的旧版本。
+
+任务与任务线、逐玩家进度、队伍、生命、设置及名称缓存共用读取恢复流程。主文件损坏时先验证 `.bak`。备份通过原有内容校验时，原件改名隔离，再按原字节恢复主文件并保留备份。两份均损坏时分别隔离并回退为空库或默认值。主文件缺失且有可用备份时同样恢复。主文件通过校验时直接使用它，下一次有效写入会更新备份。
+
+隔离文件名为 `<name>.corrupt-<UTC yyyyMMdd-HHmmss-SSS>`，同毫秒撞名追加数字后缀。备份、隔离文件、临时文件均不作为规范玩家文件枚举。逐玩家进度仍对本次启动的加载结果做事务校验。分文件迁移完成后，若玩家输出确实损坏，核对其他输出及迁移证据后先更新 complete marker，再应用恢复，因此改名中断后可继续处理。无迁移状态的旧单文件使用原严格读器验证备份后才转换。原字节迁移副本以及奖励和战利品发放记录各自保留完整性校验。
+
+服务端每次启动通过现有 logger 输出一行汇总。发生恢复或隔离时，明细另存入 `StorageRecoveryReport.json`，记录所用文件、隔离路径、载入条目数和可确认的弃用条目数。弃用数按被拒绝的当前代次计算，备份与同一份主文件的记录不重复计算。无法读取条目数时记录为 unknown，并在汇总单独计数。
+
+离线全量以 `./gradlew --offline test --rerun-tasks --console=plain` 运行。三次反转均用相同命令加 `--tests` 选取对应类，确认失败后逐项还原源码，最后重新汇总全量 XML。
+
+| 临时变异 | XML 四元组 | 失败证据 |
+|---|---|---|
+| 跳过写前备份 | 17 / 2 / 0 / 0 | `AtomicFileStorageTest.rotatesThePreviousVersionIntoOneBackup` 和 `interruptionAfterStagingKeepsTheOldPrimaryReadable` 都找不到 `.bak`。 |
+| 有可用备份时直接覆盖主文件 | 4 / 1 / 0 / 0 | `WorldSaveRecoveryTest.restoresSixProductionSnapshotsWithTheirPreviousRecords` 检出隔离文件从 6 个变为 0 个。 |
+| 在原子改名前直接写主文件 | 17 / 1 / 0 / 0 | `AtomicFileStorageTest.interruptionAfterStagingKeepsTheOldPrimaryReadable` 在中断点读到新内容 `staged`，预期为 `current`。 |
+
+Linux aarch64 隔离专服使用合成世界。首次启动从任务库备份载入 1 条定义，主备皆坏的队伍库回退为空。启动汇总为恢复 1 个文件、隔离 3 个文件、弃用 2 条、1 个文件条数未知，并写入对应报告。正常停服后重启，四项汇总均为 0，上一份报告字节一致。
+
+异源审核待补。Claude CLI 两次烟测返回 403 余额不足。已配置的两条 Gemini 网关路由返回 `model_not_found`，Antigravity CLI 返回账户服务 403。
 
 ### 4.4 阶段 4：安全网络最小闭环（进行中）
 

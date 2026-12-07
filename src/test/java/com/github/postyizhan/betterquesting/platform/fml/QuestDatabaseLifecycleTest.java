@@ -1,5 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import static com.github.postyizhan.betterquesting.core.storage.StorageRecoveryAssertions.assertIsolated;
+import static com.github.postyizhan.betterquesting.core.storage.StorageRecoveryAssertions.isolatedFiles;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -60,18 +62,19 @@ class QuestDatabaseLifecycleTest {
             "{\"questDatabase:9\":{},\"questLines:9\":{},\"mitePortFormat:8\":\"2\"}",
             "{\"questDatabase:9\":{},\"questLines:9\":{},\"mitePortFormat:3\":2}"
         )) {
-            Files.write(dataDirectory.resolve("QuestDatabase.json"), original.getBytes(StandardCharsets.UTF_8));
+            byte[] bytes = original.getBytes(StandardCharsets.UTF_8);
+            Path target = Files.write(dataDirectory.resolve("QuestDatabase.json"), bytes);
             QuestDatabaseLifecycle lifecycle = lifecycle(new FlushTrackingStorage(dataDirectory));
             assertEquals(com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore.Outcome.QUARANTINED,
                 lifecycle.onServerStarted());
+            Path isolated = assertIsolated(target, bytes);
             QuestDatabase.INSTANCE.createNew(QUEST_ID);
             QuestLineDatabase.INSTANCE.createNew(LINE_ID);
             lifecycle.onWorldSave();
-            assertArrayEquals(original.getBytes(StandardCharsets.UTF_8),
-                Files.readAllBytes(dataDirectory.resolve("QuestDatabase.json")));
+            assertFalse(Files.exists(target));
             lifecycle.onServerStopping();
-            assertArrayEquals(original.getBytes(StandardCharsets.UTF_8),
-                Files.readAllBytes(dataDirectory.resolve("QuestDatabase.json")));
+            assertFalse(Files.exists(target));
+            assertArrayEquals(bytes, Files.readAllBytes(isolated));
             assertTrue(QuestDatabase.INSTANCE.isEmpty());
             assertTrue(QuestLineDatabase.INSTANCE.isEmpty());
         }
@@ -80,17 +83,19 @@ class QuestDatabaseLifecycleTest {
     @Test
     void malformedJsonPreservesExactBytesAcrossWorldSaveAndStop() throws IOException {
         byte[] original = "{\"broken\":".getBytes(StandardCharsets.UTF_8);
-        Files.write(dataDirectory.resolve("QuestDatabase.json"), original);
+        Path target = Files.write(dataDirectory.resolve("QuestDatabase.json"), original);
         QuestDatabaseLifecycle lifecycle = lifecycle(new FlushTrackingStorage(dataDirectory));
 
         assertEquals(com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore.Outcome.QUARANTINED,
             lifecycle.onServerStarted());
+        Path isolated = assertIsolated(target, original);
         QuestDatabase.INSTANCE.createNew(QUEST_ID);
         QuestLineDatabase.INSTANCE.createNew(LINE_ID);
         lifecycle.onWorldSave();
-        assertArrayEquals(original, Files.readAllBytes(dataDirectory.resolve("QuestDatabase.json")));
+        assertFalse(Files.exists(target));
         lifecycle.onServerStopping();
-        assertArrayEquals(original, Files.readAllBytes(dataDirectory.resolve("QuestDatabase.json")));
+        assertFalse(Files.exists(target));
+        assertArrayEquals(original, Files.readAllBytes(isolated));
         assertTrue(QuestDatabase.INSTANCE.isEmpty());
         assertTrue(QuestLineDatabase.INSTANCE.isEmpty());
     }
@@ -125,17 +130,19 @@ class QuestDatabaseLifecycleTest {
             "{\"questDatabase:9\":{},\"questLines:8\":\"wrong\"}"
         )) {
             byte[] original = document.getBytes(StandardCharsets.UTF_8);
-            Files.write(dataDirectory.resolve("QuestDatabase.json"), original);
+            Path target = Files.write(dataDirectory.resolve("QuestDatabase.json"), original);
             QuestDatabaseLifecycle lifecycle = lifecycle(new FlushTrackingStorage(dataDirectory));
 
             assertEquals(com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore.Outcome.QUARANTINED,
                 lifecycle.onServerStarted());
+            Path isolated = assertIsolated(target, original);
             QuestDatabase.INSTANCE.createNew(QUEST_ID);
             QuestLineDatabase.INSTANCE.createNew(LINE_ID);
             lifecycle.onWorldSave();
-            assertArrayEquals(original, Files.readAllBytes(dataDirectory.resolve("QuestDatabase.json")));
+            assertFalse(Files.exists(target));
             lifecycle.onServerStopping();
-            assertArrayEquals(original, Files.readAllBytes(dataDirectory.resolve("QuestDatabase.json")));
+            assertFalse(Files.exists(target));
+            assertArrayEquals(original, Files.readAllBytes(isolated));
             assertTrue(QuestDatabase.INSTANCE.isEmpty());
             assertTrue(QuestLineDatabase.INSTANCE.isEmpty());
         }
@@ -152,11 +159,11 @@ class QuestDatabaseLifecycleTest {
         assertSame(injected, assertThrows(IllegalStateException.class, lifecycle::onServerStarted));
         assertTrue(QuestDatabase.INSTANCE.isEmpty());
         assertTrue(QuestLineDatabase.INSTANCE.isEmpty());
-        assertFalse(Files.exists(dataDirectory.resolve("malformed_QuestDatabase.json.json")));
+        assertTrue(isolatedFiles(dataDirectory.resolve("QuestDatabase.json")).isEmpty());
     }
 
     @Test
-    void quarantineCopyFailureClearsDatabasesAndSuppressesLaterWrites() throws IOException {
+    void isolationFailureClearsDatabasesAndSuppressesLaterWrites() throws IOException {
         for (String document : List.of(
             "{\"questDatabase:9\":{},\"questLines:9\":{},\"mitePortFormat:8\":\"2\"}",
             "{\"questDatabase:9\":{}}",
@@ -264,6 +271,7 @@ class QuestDatabaseLifecycleTest {
         @Override public List<String> readLines(String path) throws IOException { return delegate.readLines(path); }
         @Override public List<String> list(String path, String suffix) throws IOException { return delegate.list(path, suffix); }
         @Override public boolean delete(String path) throws IOException { return delegate.delete(path); }
+        @Override public String isolate(String path) throws IOException { return delegate.isolate(path); }
         @Override public void appendLine(String path, String line) throws IOException { delegate.appendLine(path, line); }
         @Override public void writeAtomically(String path, OutputWriter writer) throws IOException { delegate.writeAtomically(path, writer); }
         @Override public void writeAtomically(String path, OutputWriter writer, ReadbackValidator validator) throws IOException { delegate.writeAtomically(path, writer, validator); }
@@ -321,11 +329,8 @@ class QuestDatabaseLifecycleTest {
 
     private static final class FailingQuarantineStorage extends FlushTrackingStorage {
         private FailingQuarantineStorage(Path directory) { super(directory); }
-        @Override public void writeAtomically(String path, OutputWriter writer) throws IOException {
-            if (path.equals("malformed_QuestDatabase.json.json")) {
-                throw new IOException("injected quarantine failure");
-            }
-            super.writeAtomically(path, writer);
+        @Override public String isolate(String path) throws IOException {
+            throw new IOException("injected quarantine failure");
         }
     }
 }

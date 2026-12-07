@@ -228,6 +228,16 @@ public final class MiteWorldStorage implements WorldStorage {
     }
 
     @Override
+    public String isolate(String relativePath) throws IOException {
+        return storage().isolate(relativePath);
+    }
+
+    @Override
+    public void restoreBackup(String relativePath) throws IOException {
+        storage().restoreBackup(relativePath);
+    }
+
+    @Override
     public void writeAtomically(String relativePath, OutputWriter writer, ReadbackValidator validator)
         throws IOException {
         storage().writeAtomically(relativePath, writer, validator);

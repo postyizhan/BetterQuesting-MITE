@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.storage;
 
+import static com.github.postyizhan.betterquesting.core.storage.StorageRecoveryAssertions.assertIsolated;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -157,7 +158,7 @@ class QuestProgressPersistenceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"broken-syntax.json", "truncated-mid-object.json"})
-    void malformedAndTruncatedFilesAreQuarantinedWithoutChangingSource(String fixture) throws IOException {
+    void malformedAndTruncatedFilesAreIsolatedByteForByte(String fixture) throws IOException {
         byte[] original = Files.readAllBytes(malformedFixture(fixture));
         Path target = playerPath(ALICE);
         Files.createDirectories(target.getParent());
@@ -166,8 +167,7 @@ class QuestProgressPersistenceTest {
         QuestProgressPersistence.LoadReport report = persistence.load();
 
         assertEquals(QuestProgressPersistence.LoadStatus.QUARANTINED, report.status());
-        assertArrayEquals(original, Files.readAllBytes(target));
-        assertTrue(Files.exists(target.resolveSibling("malformed_" + ALICE + ".json.json")));
+        assertIsolated(target, original);
         assertFalse(quests.get(QUEST).isComplete(ALICE));
     }
 
@@ -185,7 +185,7 @@ class QuestProgressPersistenceTest {
         QuestProgressPersistence.LoadReport report = persistence.load();
 
         assertEquals(QuestProgressPersistence.LoadStatus.QUARANTINED, report.status());
-        assertEquals(document, Files.readString(target, StandardCharsets.UTF_8));
+        assertIsolated(target, document.getBytes(StandardCharsets.UTF_8));
         assertFalse(quests.get(QUEST).isComplete(ALICE));
     }
 
@@ -392,7 +392,7 @@ class QuestProgressPersistenceTest {
     }
 
     @Test
-    void foreignCounterInNativePlayerFileIsRejectedBeforeApplication() throws IOException {
+    void foreignCounterInNativePlayerFileRestoresTheOwnersBackup() throws IOException {
         TaskRetrieval task = retrievalTask();
         task.submitItem(ALICE, "minecraft:diamond", 0, false, false, null, 2);
         persistence.savePlayer(ALICE);
@@ -406,8 +406,9 @@ class QuestProgressPersistenceTest {
 
         new JsonDocumentStore(new DirectoryWorldStorage(dataDirectory))
             .save(QuestProgressPersistence.pathFor(ALICE), altered, true);
-        assertEquals(QuestProgressPersistence.LoadStatus.QUARANTINED, persistence.load().status());
-        assertArrayEquals(new int[] {0}, task.getUsersProgress(ALICE));
+        assertEquals(QuestProgressPersistence.LoadStatus.LOADED, persistence.load().status());
+        assertArrayEquals(original, Files.readAllBytes(playerPath(ALICE)));
+        assertArrayEquals(new int[] {2}, task.getUsersProgress(ALICE));
         assertArrayEquals(new int[] {0}, task.getUsersProgress(BOB));
     }
 
@@ -460,7 +461,7 @@ class QuestProgressPersistenceTest {
         "\"questID:8\":\"257\",\"completed:9\":{}",
         "\"questID:3\":-1,\"completed:9\":{}"
     })
-    void invalidQuestIdentityIsQuarantinedWithoutChangingCanonicalBytes(String questRecord)
+    void invalidQuestIdentityIsIsolatedByteForByte(String questRecord)
         throws IOException {
         String document = documentWithQuestRecord(questRecord);
         Files.createDirectories(dataDirectory.resolve("QuestProgress"));
@@ -470,10 +471,8 @@ class QuestProgressPersistenceTest {
 
         assertEquals(QuestProgressPersistence.LoadStatus.QUARANTINED, report.status());
         assertTrue(report.issues().stream().anyMatch(issue -> issue.contains("quest ID")));
-        assertEquals(document, Files.readString(playerPath(ALICE), StandardCharsets.UTF_8));
-        assertEquals(List.of(
-            "QuestProgress/" + ALICE + ".json",
-            "QuestProgress/malformed_" + ALICE + ".json.json"), fileTree());
+        Path evidence = assertIsolated(playerPath(ALICE), document.getBytes(StandardCharsets.UTF_8));
+        assertEquals(List.of("QuestProgress/" + evidence.getFileName()), fileTree());
         assertFalse(quests.get(QUEST).isComplete(ALICE));
     }
 

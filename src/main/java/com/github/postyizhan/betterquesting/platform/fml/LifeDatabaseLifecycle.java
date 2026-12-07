@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import com.github.postyizhan.betterquesting.core.storage.StorageRecoveryReport;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
@@ -22,9 +23,14 @@ public final class LifeDatabaseLifecycle {
     private boolean retryOnWorldSave;
 
     public LifeDatabaseLifecycle(WorldStorage storage, LifeDatabase lives, String build) {
+        this(storage, lives, build, new StorageRecoveryReport());
+    }
+
+    LifeDatabaseLifecycle(WorldStorage storage, LifeDatabase lives, String build,
+        StorageRecoveryReport recovery) {
         this.storage = Objects.requireNonNull(storage, "storage");
         this.lives = Objects.requireNonNull(lives, "lives");
-        this.persistence = new LifeDatabasePersistence(lives, new JsonDocumentStore(storage));
+        this.persistence = new LifeDatabasePersistence(lives, new JsonDocumentStore(storage, recovery));
         this.build = build;
     }
 

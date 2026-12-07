@@ -205,7 +205,7 @@ class CommandBlockProgressCommandTest {
     }
 
     @Test
-    void canonicalPlayerFileRejectsForeignCommandProgress() throws IOException {
+    void canonicalPlayerFileRejectsForeignCommandProgressAndUsesTheOwnersBackup() throws IOException {
         assertEquals(APPLIED, progress("set", "50").status());
         var persistence = new QuestProgressPersistence(quests, storage.directory());
         var root = persistence.snapshotPlayer(ALICE);
@@ -216,8 +216,9 @@ class CommandBlockProgressCommandTest {
         record.setTag(QuestInstance.COMMAND_PROGRESS_TAG, foreign);
         new JsonDocumentStore(storage.directory()).save(PLAYER_FILE, root, true);
         var reloaded = definitions();
-        assertEquals(QuestProgressPersistence.LoadStatus.QUARANTINED,
+        assertEquals(QuestProgressPersistence.LoadStatus.LOADED,
             new QuestProgressPersistence(reloaded, storage.directory()).load().status());
+        assertEquals(50, ((QuestInstance) reloaded.get(QUEST)).getCommandProgress(ALICE));
         assertEquals(0, ((QuestInstance) reloaded.get(QUEST)).getCommandProgress(BOB));
     }
 

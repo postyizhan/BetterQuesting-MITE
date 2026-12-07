@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.storage;
 
+import static com.github.postyizhan.betterquesting.core.storage.StorageRecoveryAssertions.isolatedFiles;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -57,8 +58,8 @@ class QuestSettingsPersistenceTest {
         QuestSettingsPersistence persistence = persistence(settings);
         assertEquals(JsonDocumentStore.Outcome.QUARANTINED, persistence.load());
         assertEquals("", settings.getProperty(NativeProps.PACK_NAME));
-        assertTrue(Files.exists(dataDirectory.resolve("malformed_QuestSettings.json.json")));
-        assertTrue(Files.exists(dataDirectory.resolve("QuestSettings.json")));
+        assertEquals(1, isolatedFiles(dataDirectory.resolve(QuestSettingsPersistence.PATH)).size());
+        assertFalse(Files.exists(dataDirectory.resolve(QuestSettingsPersistence.PATH)));
     }
 
     @Test
@@ -88,7 +89,7 @@ class QuestSettingsPersistenceTest {
 
         assertEquals(JsonDocumentStore.Outcome.QUARANTINED, persistence(settings).load());
         assertEquals("", settings.getProperty(NativeProps.PACK_NAME));
-        assertTrue(Files.exists(dataDirectory.resolve("malformed_QuestSettings.json.json")));
+        assertEquals(1, isolatedFiles(dataDirectory.resolve(QuestSettingsPersistence.PATH)).size());
     }
 
     @Test
@@ -100,7 +101,7 @@ class QuestSettingsPersistenceTest {
 
         assertEquals(JsonDocumentStore.Outcome.QUARANTINED, persistence(settings).load());
         assertEquals("", settings.getProperty(NativeProps.PACK_NAME));
-        assertTrue(Files.exists(dataDirectory.resolve("malformed_QuestSettings.json.json")));
+        assertEquals(1, isolatedFiles(dataDirectory.resolve(QuestSettingsPersistence.PATH)).size());
     }
 
     private QuestSettingsPersistence persistence(QuestSettings settings) {

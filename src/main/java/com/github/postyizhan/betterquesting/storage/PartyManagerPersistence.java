@@ -5,6 +5,7 @@ import com.github.postyizhan.betterquesting.api.storage.DBEntry;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonSchemaFields;
+import com.github.postyizhan.betterquesting.core.storage.json.MalformedJsonDocumentException;
 import com.github.postyizhan.betterquesting.questing.party.PartyManager;
 import java.io.IOException;
 import java.util.Objects;
@@ -27,36 +28,21 @@ public final class PartyManagerPersistence {
     public synchronized JsonDocumentStore.Outcome load() throws IOException {
         writesDisabled = true;
         clearParties();
-        JsonDocumentStore.LoadResult result;
-        try {
-            result = store.load(PATH, true);
-        } catch (IOException | RuntimeException failure) {
-            clearParties();
-            throw failure;
-        }
-
-        if (result.outcome() != JsonDocumentStore.Outcome.LOADED) {
-            clearParties();
-            writesDisabled = result.outcome() != JsonDocumentStore.Outcome.ABSENT;
-            return result.outcome();
-        }
-        if (!JsonSchemaFields.isCompatibleMitePortFormat(result.root())
-            || !validRoot(result.root())) {
-            clearParties();
-            store.quarantine(PATH);
-            return JsonDocumentStore.Outcome.QUARANTINED;
-        }
-
-        PartyManager loaded = new PartyManager();
-        try {
-            loaded.readFromNBT(NbtCompat.getListOrEmpty(result.root(), "parties"), false);
-            replaceParties(loaded);
-        } catch (RuntimeException failure) {
-            clearParties();
-            throw failure;
-        }
-        writesDisabled = false;
+        var result = store.loadRecovering(PATH, root -> JsonDocumentStore.countRecords(root, "parties"),
+            PartyManagerPersistence::readParties);
+        if (result.value() != null) replaceParties(result.value());
+        writesDisabled = result.outcome() == JsonDocumentStore.Outcome.QUARANTINED;
         return result.outcome();
+    }
+
+    private static PartyManager readParties(NBTTagCompound root) throws MalformedJsonDocumentException {
+        if (!JsonSchemaFields.isCompatibleMitePortFormat(root) || NbtCompat.getTagId(root, "parties") != 9) {
+            throw new MalformedJsonDocumentException("Invalid party database root or schema");
+        }
+        PartyManager loaded = new PartyManager();
+        NBTTagList records = root.getTagList("parties");
+        loaded.readFromNBT(records, false);
+        return loaded;
     }
 
     public synchronized void save(String build) throws IOException {
@@ -77,10 +63,6 @@ public final class PartyManagerPersistence {
 
     public void clearParties() {
         parties.reset();
-    }
-
-    private boolean validRoot(NBTTagCompound root) {
-        return root.hasKey("parties") && NbtCompat.getTagId(root, "parties") == 9;
     }
 
     private void replaceParties(PartyManager loaded) {

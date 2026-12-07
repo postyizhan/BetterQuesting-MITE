@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import com.github.postyizhan.betterquesting.core.storage.StorageRecoveryReport;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.storage.NameCache;
@@ -16,9 +17,14 @@ public final class NameCacheLifecycle {
     private boolean retryOnWorldSave;
 
     public NameCacheLifecycle(WorldStorage storage, NameCache names, String build) {
+        this(storage, names, build, new StorageRecoveryReport());
+    }
+
+    NameCacheLifecycle(WorldStorage storage, NameCache names, String build,
+        StorageRecoveryReport recovery) {
         this.storage = Objects.requireNonNull(storage, "storage");
         this.names = Objects.requireNonNull(names, "names");
-        this.persistence = new NameCachePersistence(names, new JsonDocumentStore(storage));
+        this.persistence = new NameCachePersistence(names, new JsonDocumentStore(storage, recovery));
         this.build = build;
     }
 

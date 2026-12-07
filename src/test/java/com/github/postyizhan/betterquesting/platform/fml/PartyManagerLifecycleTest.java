@@ -1,5 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import static com.github.postyizhan.betterquesting.core.storage.StorageRecoveryAssertions.assertIsolated;
+import static com.github.postyizhan.betterquesting.core.storage.StorageRecoveryAssertions.isolatedFiles;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -46,15 +48,17 @@ class PartyManagerLifecycleTest {
             "{}"
         )) {
             byte[] original = document.getBytes(StandardCharsets.UTF_8);
-            Files.write(dataDirectory.resolve("QuestingParties.json"), original);
+            Path target = Files.write(dataDirectory.resolve("QuestingParties.json"), original);
             PartyManagerLifecycle lifecycle = lifecycle(new FlushTrackingStorage(dataDirectory));
 
             assertEquals(JsonDocumentStore.Outcome.QUARANTINED, lifecycle.onServerStarted());
+            Path isolated = assertIsolated(target, original);
             addParty(1);
             lifecycle.onWorldSave(false);
-            assertArrayEquals(original, Files.readAllBytes(dataDirectory.resolve("QuestingParties.json")));
+            assertFalse(Files.exists(target));
             lifecycle.onServerStopping(false);
-            assertArrayEquals(original, Files.readAllBytes(dataDirectory.resolve("QuestingParties.json")));
+            assertFalse(Files.exists(target));
+            assertArrayEquals(original, Files.readAllBytes(isolated));
             assertEquals(0, PartyManager.INSTANCE.size());
         }
     }
@@ -68,18 +72,18 @@ class PartyManagerLifecycleTest {
 
         assertSame(io, assertThrows(IOException.class, ioLifecycle::onServerStarted));
         assertEquals(0, PartyManager.INSTANCE.size());
-        assertFalse(Files.exists(dataDirectory.resolve("malformed_QuestingParties.json.json")));
+        assertTrue(isolatedFiles(dataDirectory.resolve("QuestingParties.json")).isEmpty());
 
         IllegalStateException runtime = new IllegalStateException("injected parser runtime");
         PartyManagerLifecycle runtimeLifecycle = lifecycle(
             new RuntimeDuringParserReadStorage(dataDirectory, runtime));
         assertSame(runtime, assertThrows(IllegalStateException.class, runtimeLifecycle::onServerStarted));
         assertEquals(0, PartyManager.INSTANCE.size());
-        assertFalse(Files.exists(dataDirectory.resolve("malformed_QuestingParties.json.json")));
+        assertTrue(isolatedFiles(dataDirectory.resolve("QuestingParties.json")).isEmpty());
     }
 
     @Test
-    void quarantineCopyFailureLeavesSingletonClearedAndWritesDisabled() throws IOException {
+    void isolationFailureLeavesSingletonClearedAndWritesDisabled() throws IOException {
         byte[] original = "{\"parties:9\":{},\"mitePortFormat:8\":\"2\"}"
             .getBytes(StandardCharsets.UTF_8);
         Files.write(dataDirectory.resolve("QuestingParties.json"), original);
@@ -203,6 +207,7 @@ class PartyManagerLifecycleTest {
             return delegate.list(path, suffix);
         }
         @Override public boolean delete(String path) throws IOException { return delegate.delete(path); }
+        @Override public String isolate(String path) throws IOException { return delegate.isolate(path); }
         @Override public void appendLine(String path, String line) throws IOException {
             delegate.appendLine(path, line);
         }
@@ -269,9 +274,8 @@ class PartyManagerLifecycleTest {
             super(directory);
         }
 
-        @Override public void writeAtomically(String path, OutputWriter writer) throws IOException {
-            if (path.contains("malformed_")) throw new IOException("injected quarantine failure");
-            super.writeAtomically(path, writer);
+        @Override public String isolate(String path) throws IOException {
+            throw new IOException("injected quarantine failure");
         }
     }
 }

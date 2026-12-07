@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import com.github.postyizhan.betterquesting.core.storage.StorageRecoveryReport;
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuest.RequirementType;
@@ -47,13 +48,18 @@ public final class QuestDatabaseLifecycle {
         QuestLineDatabase questLines,
         String build
     ) {
+        this(storage, quests, questLines, build, new StorageRecoveryReport());
+    }
+
+    QuestDatabaseLifecycle(WorldStorage storage, QuestDatabase quests, QuestLineDatabase questLines,
+        String build, StorageRecoveryReport recovery) {
         this.storage = Objects.requireNonNull(storage, "storage");
         this.quests = Objects.requireNonNull(quests, "quests");
         this.questLines = Objects.requireNonNull(questLines, "questLines");
         this.persistence = new QuestDatabasePersistence(
             quests,
             questLines,
-            new JsonDocumentStore(storage),
+            new JsonDocumentStore(storage, recovery),
             new MigrationReport(storage, build));
         this.build = build;
     }

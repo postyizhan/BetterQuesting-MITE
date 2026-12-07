@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import com.github.postyizhan.betterquesting.core.storage.StorageRecoveryReport;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.platform.api.WorldStorage;
 import com.github.postyizhan.betterquesting.questing.party.PartyManager;
@@ -19,10 +20,15 @@ public final class PartyManagerLifecycle {
         PartyManager parties,
         String build
     ) {
+        this(storage, parties, build, new StorageRecoveryReport());
+    }
+
+    PartyManagerLifecycle(WorldStorage storage, PartyManager parties, String build,
+        StorageRecoveryReport recovery) {
         this.storage = Objects.requireNonNull(storage, "storage");
         this.persistence = new PartyManagerPersistence(
             parties,
-            new JsonDocumentStore(storage));
+            new JsonDocumentStore(storage, recovery));
         this.build = build;
     }
 

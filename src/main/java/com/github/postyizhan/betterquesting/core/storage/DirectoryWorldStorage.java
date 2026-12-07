@@ -83,7 +83,17 @@ public final class DirectoryWorldStorage implements WorldStorage {
 
     @Override
     public void writeRequiringAtomicMove(String relativePath, OutputWriter writer) throws IOException {
-        storage.writeRequiringAtomicMove(relativePath, writer::write);
+        writeAtomically(relativePath, writer);
+    }
+
+    @Override
+    public String isolate(String relativePath) throws IOException {
+        return storage.isolate(relativePath);
+    }
+
+    @Override
+    public void restoreBackup(String relativePath) throws IOException {
+        storage.restoreBackup(relativePath);
     }
 
     @Override

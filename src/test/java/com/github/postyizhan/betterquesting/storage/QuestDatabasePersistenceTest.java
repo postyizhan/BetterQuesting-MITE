@@ -1,6 +1,6 @@
 package com.github.postyizhan.betterquesting.storage;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static com.github.postyizhan.betterquesting.core.storage.StorageRecoveryAssertions.assertIsolated;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -114,10 +114,8 @@ class QuestDatabasePersistenceTest {
         assertEquals(JsonDocumentStore.Outcome.QUARANTINED, persistence.load());
         QuestDatabase.INSTANCE.createNew(QUEST_ID);
         persistence.save("1.0.0");
-        assertArrayEquals(original.getBytes(StandardCharsets.UTF_8),
-            Files.readAllBytes(dataDirectory.resolve(QuestDatabasePersistence.PATH)));
+        assertIsolated(dataDirectory.resolve(QuestDatabasePersistence.PATH), original.getBytes(StandardCharsets.UTF_8));
         assertTrue(persistence.isWritesDisabled());
-        assertTrue(Files.exists(dataDirectory.resolve("malformed_QuestDatabase.json.json")));
     }
 
     @Test

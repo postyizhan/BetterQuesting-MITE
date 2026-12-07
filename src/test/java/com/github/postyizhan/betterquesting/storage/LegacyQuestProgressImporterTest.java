@@ -1,5 +1,7 @@
 package com.github.postyizhan.betterquesting.storage;
 
+import static com.github.postyizhan.betterquesting.core.storage.StorageRecoveryAssertions.assertIsolated;
+import static com.github.postyizhan.betterquesting.core.storage.StorageRecoveryAssertions.isolatedFiles;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -495,9 +497,9 @@ class LegacyQuestProgressImporterTest {
         return Stream.of(
             Arguments.of("prepared marker", named(
                 LegacyQuestProgressImporter.PREPARED_MARKER_PATH + ".tmp")),
-            Arguments.of("backup", named(LegacyQuestProgressImporter.BACKUP_PATH)),
-            Arguments.of("alice output", named(ALICE + ".json")),
-            Arguments.of("bob output", named(BOB + ".json")),
+            Arguments.of("backup", named(LegacyQuestProgressImporter.BACKUP_PATH + ".tmp")),
+            Arguments.of("alice output", named(ALICE + ".json.tmp")),
+            Arguments.of("bob output", named(BOB + ".json.tmp")),
             Arguments.of("complete marker", named(
                 LegacyQuestProgressImporter.COMPLETE_MARKER_PATH + ".tmp"))
         );
@@ -531,9 +533,9 @@ class LegacyQuestProgressImporterTest {
     private static Stream<Arguments> syncTargets() {
         return Stream.of(
             Arguments.of("prepared marker", named(LegacyQuestProgressImporter.PREPARED_MARKER_PATH + ".tmp")),
-            Arguments.of("backup", named(LegacyQuestProgressImporter.BACKUP_PATH)),
-            Arguments.of("alice output", named(ALICE + ".json")),
-            Arguments.of("bob output", named(BOB + ".json")),
+            Arguments.of("backup", named(LegacyQuestProgressImporter.BACKUP_PATH + ".tmp")),
+            Arguments.of("alice output", named(ALICE + ".json.tmp")),
+            Arguments.of("bob output", named(BOB + ".json.tmp")),
             Arguments.of("complete marker", named(LegacyQuestProgressImporter.COMPLETE_MARKER_PATH + ".tmp"))
         );
     }
@@ -551,9 +553,9 @@ class LegacyQuestProgressImporterTest {
 
     @ParameterizedTest(name = "mid-file power loss recovers: {0}")
     @ValueSource(strings = {
-        LegacyQuestProgressImporter.BACKUP_PATH,
-        "00000000-0000-0000-0000-000000000201.json",
-        "00000000-0000-0000-0000-000000000202.json",
+        LegacyQuestProgressImporter.BACKUP_PATH + ".tmp",
+        "00000000-0000-0000-0000-000000000201.json.tmp",
+        "00000000-0000-0000-0000-000000000202.json.tmp",
         LegacyQuestProgressImporter.COMPLETE_MARKER_PATH + ".tmp"
     })
     void restartRepairsEveryPartialArtifactWithPreparedState(String file) throws IOException {
@@ -617,7 +619,7 @@ class LegacyQuestProgressImporterTest {
             dataDirectory.resolve(LegacyQuestProgressImporter.COMPLETE_MARKER_PATH));
 
         if (change.equals("modified")) {
-            Files.writeString(playerPath(BOB), "unrelated", StandardCharsets.UTF_8);
+            Files.writeString(playerPath(BOB), Files.readString(playerPath(BOB)) + "\n");
         } else {
             Files.delete(playerPath(BOB));
         }
@@ -821,7 +823,9 @@ class LegacyQuestProgressImporterTest {
         Files.writeString(source(), validDocument(), StandardCharsets.UTF_8);
         assertEquals(QuestProgressPersistence.LoadStatus.LOADED, persistence().load().status());
         quests.get(QUEST).resetUser(null, true);
-        Files.writeString(dataDirectory.resolve(relativePath), "tampered", StandardCharsets.UTF_8);
+        Path target = dataDirectory.resolve(relativePath);
+        String tampered = relativePath.startsWith("QuestProgress/") ? Files.readString(target) + "\n" : "tampered";
+        Files.writeString(target, tampered, StandardCharsets.UTF_8);
 
         QuestProgressPersistence.LoadReport restarted = persistence().load();
 
@@ -839,6 +843,86 @@ class LegacyQuestProgressImporterTest {
             Arguments.of("prepared marker", LegacyQuestProgressImporter.PREPARED_MARKER_PATH),
             Arguments.of("complete marker", LegacyQuestProgressImporter.COMPLETE_MARKER_PATH)
         );
+    }
+
+    @Test
+    void startupValidatesAndRestoresTheLegacyBackupBeforeSplitting() throws IOException {
+        String intact = validDocument();
+        Files.writeString(source(), "{\"broken\":");
+        Path backup = dataDirectory.resolve(QuestProgressPersistence.LEGACY_PATH + ".bak");
+        Files.writeString(backup, intact);
+
+        var report = persistence().load();
+
+        assertEquals(QuestProgressPersistence.LoadStatus.LOADED, report.status(), report.issues().toString());
+        assertEquals(List.of(ALICE, BOB), report.loadedPlayers());
+        assertEquals(intact, Files.readString(source()));
+        assertEquals(intact, Files.readString(backup));
+        assertEquals(intact, Files.readString(report.legacyMigration().orElseThrow().backupPath().orElseThrow()));
+        assertEquals(1, isolatedFiles(source()).size());
+        assertEquals("{\"broken\":", Files.readString(isolatedFiles(source()).get(0)));
+        assertTrue(quests.get(QUEST).isComplete(ALICE));
+        assertTrue(quests.get(QUEST).isComplete(BOB));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void migratedOutputRecoveryResumesAfterManifestCommit(boolean backupDamaged) throws IOException {
+        Files.writeString(source(), validDocument());
+        QuestProgressPersistence active = persistence();
+        assertEquals(QuestProgressPersistence.LoadStatus.LOADED, active.load().status());
+        Path player = playerPath(ALICE);
+        byte[] before = Files.readAllBytes(player);
+        quests.get(QUEST).setClaimed(ALICE, 32L);
+        active.savePlayer(ALICE);
+        Path backup = player.resolveSibling(player.getFileName() + ".bak");
+        assertArrayEquals(before, Files.readAllBytes(backup));
+        String broken = "{\"broken\":";
+        if (backupDamaged) Files.writeString(backup, broken);
+        Files.writeString(player, broken);
+        var crash = new DelegatingIo() {
+            @Override public void replaceMarker(Path temporary, Path marker) throws IOException {
+                super.replaceMarker(temporary, marker);
+                if (marker.endsWith(LegacyQuestProgressImporter.COMPLETE_MARKER_PATH)) throw new SimulatedPowerLoss();
+            }
+        };
+        assertThrows(SimulatedPowerLoss.class, () -> persistence(crash).load());
+        assertEquals(broken, Files.readString(player));
+
+        var report = persistence().load();
+        assertEquals(QuestProgressPersistence.LoadStatus.LOADED, report.status(), report.issues().toString());
+        assertTrue(quests.get(QUEST).isComplete(BOB));
+        assertEquals(1, isolatedFiles(player).size());
+        if (backupDamaged) {
+            assertEquals(List.of(BOB), report.loadedPlayers());
+            assertFalse(quests.get(QUEST).isComplete(ALICE));
+            assertIsolated(player, broken.getBytes(StandardCharsets.UTF_8));
+            assertIsolated(backup, broken.getBytes(StandardCharsets.UTF_8));
+        } else {
+            assertEquals(List.of(ALICE, BOB), report.loadedPlayers());
+            assertTrue(quests.get(QUEST).isComplete(ALICE));
+            assertFalse(quests.get(QUEST).getCompletionInfo(ALICE).getBoolean("claimed"));
+            assertArrayEquals(before, Files.readAllBytes(player));
+        }
+        assertEquals(QuestProgressPersistence.LoadStatus.LOADED, persistence().load().status());
+        assertEquals(1, isolatedFiles(player).size());
+    }
+
+    @Test
+    void migratedOutputRecoveryLeavesEveryFileInPlaceWhenAnotherValidOutputHasChanged() throws IOException {
+        Files.writeString(source(), validDocument());
+        QuestProgressPersistence active = persistence();
+        assertEquals(QuestProgressPersistence.LoadStatus.LOADED, active.load().status());
+        active.savePlayer(ALICE);
+        Files.writeString(playerPath(ALICE), "{\"broken\":");
+        Files.writeString(playerPath(BOB), Files.readString(playerPath(BOB)) + "\n");
+        Path marker = dataDirectory.resolve(LegacyQuestProgressImporter.COMPLETE_MARKER_PATH);
+        byte[] before = Files.readAllBytes(marker);
+
+        assertEquals(QuestProgressPersistence.LoadStatus.BLOCKED, persistence().load().status());
+        assertEquals("{\"broken\":", Files.readString(playerPath(ALICE)));
+        assertTrue(isolatedFiles(playerPath(ALICE)).isEmpty());
+        assertArrayEquals(before, Files.readAllBytes(marker));
     }
 
     private QuestProgressPersistence persistence() {
@@ -1099,7 +1183,7 @@ class LegacyQuestProgressImporterTest {
         private boolean rollbackFailed;
 
         @Override public FileChannel createNew(Path path) throws IOException {
-            if (!publicationFailed && path.getFileName().toString().equals(BOB + ".json")) {
+            if (!publicationFailed && path.getFileName().toString().equals(BOB + ".json.tmp")) {
                 publicationFailed = true;
                 throw new IOException("injected second output failure");
             }

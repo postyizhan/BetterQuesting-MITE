@@ -1,7 +1,9 @@
 package com.github.postyizhan.betterquesting.storage;
 
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonSchemaFields;
+import com.github.postyizhan.betterquesting.core.storage.json.MalformedJsonDocumentException;
 import java.io.IOException;
 import java.util.Objects;
 import net.minecraft.NBTTagCompound;
@@ -27,20 +29,19 @@ public final class QuestSettingsPersistence {
 
     /** Loads settings, restoring the existing upstream defaults when the file is absent or bad. */
     public JsonDocumentStore.Outcome load() throws IOException {
-        writesDisabled = false;
-        JsonDocumentStore.LoadResult result = store.load(PATH, true);
-        if (result.outcome() == JsonDocumentStore.Outcome.LOADED) {
-            if (!JsonSchemaFields.isCompatibleMitePortFormat(result.root())) {
-                store.quarantine(PATH);
-                settings.reset();
-                writesDisabled = true;
-                return JsonDocumentStore.Outcome.QUARANTINED;
-            }
-            settings.readFromNBT(result.root());
-        } else {
-            settings.reset();
-            writesDisabled = result.outcome() == JsonDocumentStore.Outcome.QUARANTINED;
-        }
+        writesDisabled = true;
+        settings.reset();
+        var result = store.loadRecovering(PATH, root -> NbtCompat.getTagId(root, "betterquesting") == 10
+            ? NbtCompat.sortedKeys(root.getCompoundTag("betterquesting")).size() : -1,
+            root -> {
+                if (!JsonSchemaFields.isCompatibleMitePortFormat(root)
+                    || (root.hasKey("betterquesting") && NbtCompat.getTagId(root, "betterquesting") != 10)) {
+                    throw new MalformedJsonDocumentException("Invalid quest settings root or schema");
+                }
+                return root;
+            });
+        if (result.value() != null) settings.readFromNBT(result.value());
+        writesDisabled = result.outcome() == JsonDocumentStore.Outcome.QUARANTINED;
         return result.outcome();
     }
 

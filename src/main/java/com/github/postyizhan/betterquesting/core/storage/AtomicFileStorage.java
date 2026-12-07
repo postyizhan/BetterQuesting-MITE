@@ -4,11 +4,13 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -38,12 +40,9 @@ public final class AtomicFileStorage {
     }
 
     /**
-     * Writes synchronously through a fixed sibling {@code .tmp} file and replaces the target.
-     * Matching upstream's normal save path, this method does not create a backup; callers must
-     * invoke {@link #backup(Path)} explicitly for version upgrades or malformed input recovery.
-     * After replacement, the parent directory is not fsynced because Java has no cross-platform
-     * directory fsync. Following power loss the rename may therefore revert to the old file
-     * contents; this is a weaker persistence guarantee, not corruption of the synchronized file.
+     * Stages and validates the new contents, replaces the single {@code .bak} with a synchronized
+     * copy of the current target, then atomically replaces the target. A filesystem without
+     * atomic rename support fails the save. Callers serialize writes to the same target.
      *
      * <p>{@code validator} reads the finished temporary file before the replacement, reproducing the
      * check upstream {@code JsonHelper.WriteToFile2} performs at JsonHelper.java:247-255. A
@@ -53,20 +52,35 @@ public final class AtomicFileStorage {
      * {@link ReadbackValidator#NONE}.
      */
     public void write(Path target, OutputWriter writer, ReadbackValidator validator) throws IOException {
-        write(target, writer, validator, false);
+        write(target, writer, validator, true);
     }
 
-    void writeRequiringAtomicMove(Path target, OutputWriter writer) throws IOException {
-        write(target, writer, ReadbackValidator.NONE, true);
+    void restoreBackup(Path target) throws IOException {
+        Path backup = target.resolveSibling(target.getFileName() + ".bak");
+        if (!regularFileExists(backup)) throw new NoSuchFileException(backup.toString());
+        write(target, output -> Files.copy(backup, output), ReadbackValidator.NONE, false);
     }
 
-    private void write(Path target, OutputWriter writer, ReadbackValidator validator, boolean requireAtomicMove)
+    Path isolate(Path source) throws IOException {
+        if (!regularFileExists(source)) throw new NoSuchFileException(source.toString());
+        String base = source.getFileName() + ".corrupt-" + BACKUP_TIMESTAMP.format(clock.instant());
+        for (int suffix = 0; suffix < MAX_BACKUP_COLLISIONS; suffix++) {
+            Path candidate = source.resolveSibling(suffix == 0 ? base : base + "-" + suffix);
+            if (Files.notExists(candidate, LinkOption.NOFOLLOW_LINKS)) {
+                moveStrategy.moveAtomically(source, candidate);
+                return candidate;
+            }
+        }
+        throw new IOException("Unable to allocate quarantine path for " + source);
+    }
+
+    private void write(Path target, OutputWriter writer, ReadbackValidator validator, boolean rotateBackup)
         throws IOException {
         Objects.requireNonNull(target, "target");
         Objects.requireNonNull(writer, "writer");
         Objects.requireNonNull(validator, "validator");
 
-        Path absoluteTarget = target.toAbsolutePath();
+        Path absoluteTarget = target.toAbsolutePath().normalize();
         Path directory = absoluteTarget.getParent();
         if (directory == null) {
             throw new IOException("Target has no parent directory: " + target);
@@ -80,8 +94,11 @@ public final class AtomicFileStorage {
         try {
             writeAndSync(temporary, writer);
             validateReadback(temporary, validator);
-            if (requireAtomicMove) moveStrategy.moveAtomically(temporary, absoluteTarget);
-            else replace(temporary, absoluteTarget);
+            if (rotateBackup && regularFileExists(absoluteTarget)) {
+                Path backup = absoluteTarget.resolveSibling(absoluteTarget.getFileName() + ".bak");
+                write(backup, output -> Files.copy(absoluteTarget, output), ReadbackValidator.NONE, false);
+            }
+            moveStrategy.moveAtomically(temporary, absoluteTarget);
             replaced = true;
         } catch (IOException | RuntimeException | Error exception) {
             failure = exception;
@@ -131,12 +148,15 @@ public final class AtomicFileStorage {
         }
     }
 
-    private void replace(Path temporary, Path target) throws IOException {
+    private static boolean regularFileExists(Path path) throws IOException {
         try {
-            moveStrategy.moveAtomically(temporary, target);
-        } catch (AtomicMoveNotSupportedException unsupported) {
-            // This fallback preserves availability on unsupported filesystems, but the replacement itself is not atomic.
-            moveStrategy.moveNonAtomically(temporary, target);
+            if (!Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
+                .isRegularFile()) {
+                throw new IOException("Storage path is not a regular file: " + path);
+            }
+            return true;
+        } catch (NoSuchFileException missing) {
+            return false;
         }
     }
 
@@ -183,8 +203,6 @@ public final class AtomicFileStorage {
 
     interface MoveStrategy {
         void moveAtomically(Path source, Path target) throws IOException;
-
-        void moveNonAtomically(Path source, Path target) throws IOException;
     }
 
     static final class NioMoveStrategy implements MoveStrategy {
@@ -193,9 +211,5 @@ public final class AtomicFileStorage {
             Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         }
 
-        @Override
-        public void moveNonAtomically(Path source, Path target) throws IOException {
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
-        }
     }
 }
