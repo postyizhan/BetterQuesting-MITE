@@ -11,7 +11,6 @@ import java.util.function.Function;
 import java.util.function.LongSupplier;
 import moddedmite.rustedironcore.network.Network;
 import moddedmite.rustedironcore.network.Packet;
-import net.minecraft.NetServerHandler;
 import net.minecraft.ServerPlayer;
 
 /** Publishes the settings visible to the player on the server tick thread. */
@@ -42,7 +41,7 @@ final class SettingSyncServerWiring {
     static void registerReader() {
         SettingSyncTransportPackets.registerServer((sender, request) -> {
             if (sender instanceof ServerPlayer player) {
-                UUID token = connectionToken(player);
+                UUID token = LoginSyncServerWiring.currentPlayerConnectionToken(player);
                 if (token != null) {
                     PRODUCTION.receive(player.mcServer, player, player.getEntityName(), token, request);
                 }
@@ -53,19 +52,10 @@ final class SettingSyncServerWiring {
     }
 
     static void sendOnLogin(ServerPlayer player) {
-        UUID token = connectionToken(player);
+        UUID token = LoginSyncServerWiring.currentPlayerConnectionToken(player);
         if (token != null) {
             PRODUCTION.sendSnapshot(player.mcServer, player, token);
         }
-    }
-
-    private static UUID connectionToken(ServerPlayer player) {
-        NetServerHandler handler = player.playerNetServerHandler;
-        if (player.mcServer == null || handler == null || handler.playerEntity != player
-            || handler.isConnectionClosed()) {
-            return null;
-        }
-        return LoginSyncServerWiring.currentConnectionToken(player.mcServer, handler).orElse(null);
     }
 
     void receive(Object server, Object player, String name, UUID token, SettingSyncCodec.Request request) {

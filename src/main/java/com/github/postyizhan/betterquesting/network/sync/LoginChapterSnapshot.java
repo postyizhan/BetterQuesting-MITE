@@ -1,5 +1,7 @@
 package com.github.postyizhan.betterquesting.network.sync;
 
+import static com.github.postyizhan.betterquesting.network.sync.LoginSnapshotValidation.validateText;
+
 import com.github.postyizhan.betterquesting.api.enums.EnumQuestVisibility;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuestLine;
@@ -135,25 +137,6 @@ public record LoginChapterSnapshot(List<LoginChapterSnapshot.Chapter> chapters) 
     public record Node(UUID questId, int x, int y, int sizeX, int sizeY) {
         public Node {
             Objects.requireNonNull(questId, "questId");
-        }
-    }
-
-    private static void validateText(String value, int maximum, String field) {
-        Objects.requireNonNull(value, field);
-        if (value.length() > maximum) {
-            throw new IllegalArgumentException(field + " exceeds the UTF-16 bound");
-        }
-        for (int index = 0; index < value.length(); index++) {
-            char current = value.charAt(index);
-            if (Character.isHighSurrogate(current)) {
-                if (index + 1 >= value.length()
-                    || !Character.isLowSurrogate(value.charAt(index + 1))) {
-                    throw new IllegalArgumentException(field + " contains an unpaired surrogate");
-                }
-                index++;
-            } else if (Character.isLowSurrogate(current)) {
-                throw new IllegalArgumentException(field + " contains an unpaired surrogate");
-            }
         }
     }
 }

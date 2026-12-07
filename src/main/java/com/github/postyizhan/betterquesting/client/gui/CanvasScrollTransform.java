@@ -144,11 +144,7 @@ public final class CanvasScrollTransform {
 
     /** Converts a point relative to the viewport's top-left into content coordinates. */
     public CanvasPoint localToContent(double localX, double localY) {
-        requireCoordinate(localX, "localX");
-        requireCoordinate(localY, "localY");
-        return new CanvasPoint(
-            checkedCoordinate(scrollX + localX / scale, "content x"),
-            checkedCoordinate(scrollY + localY / scale, "content y"));
+        return snapshot.localToContent(localX, localY);
     }
 
     public CanvasPoint localToContent(CanvasPoint local) {
@@ -167,11 +163,7 @@ public final class CanvasScrollTransform {
 
     /** Converts a content point into coordinates relative to the viewport's top-left. */
     public CanvasPoint contentToLocal(double contentX, double contentY) {
-        requireCoordinate(contentX, "contentX");
-        requireCoordinate(contentY, "contentY");
-        return new CanvasPoint(
-            checkedCoordinate((contentX - scrollX) * scale, "local x"),
-            checkedCoordinate((contentY - scrollY) * scale, "local y"));
+        return snapshot.contentToLocal(contentX, contentY);
     }
 
     public CanvasPoint contentToLocal(CanvasPoint content) {
@@ -188,10 +180,7 @@ public final class CanvasScrollTransform {
     }
 
     public boolean containsLocal(double localX, double localY) {
-        requireCoordinate(localX, "localX");
-        requireCoordinate(localY, "localY");
-        return localX >= 0.0 && localX < viewport.width()
-            && localY >= 0.0 && localY < viewport.height();
+        return snapshot.containsLocal(localX, localY);
     }
 
     public boolean containsScreen(double screenX, double screenY) {
@@ -203,15 +192,7 @@ public final class CanvasScrollTransform {
 
     /** Returns true only when the local point is in the viewport and the transformed point is in the target. */
     public boolean hitTest(CanvasRect contentRect, double localX, double localY) {
-        Objects.requireNonNull(contentRect, "contentRect");
-        if (!containsLocal(localX, localY)) {
-            return false;
-        }
-        CanvasPoint content = localToContent(localX, localY);
-        return content.x() >= contentRect.x()
-            && content.x() < (long) contentRect.x() + contentRect.width()
-            && content.y() >= contentRect.y()
-            && content.y() < (long) contentRect.y() + contentRect.height();
+        return snapshot.hitTest(contentRect, localX, localY);
     }
 
     public boolean hitTest(CanvasRect contentRect, CanvasPoint local) {

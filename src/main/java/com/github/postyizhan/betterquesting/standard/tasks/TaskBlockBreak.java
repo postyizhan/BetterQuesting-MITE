@@ -137,22 +137,7 @@ public class TaskBlockBreak extends TaskProgressableBase<int[]> {
      */
     @Override
     public int[] readUserProgressFromNBT(NBTTagCompound nbt) {
-        int[] progress = new int[blockTypes.size()];
-        int dataId = NbtCompat.getTagId(nbt, "data");
-        if (dataId == 9) {
-            List<NBTBase> elements = NbtCompat.elements(nbt.getTagList("data"));
-            for (int i = 0; i < progress.length && i < elements.size(); i++) {
-                NBTBase element = elements.get(i);
-                progress[i] = NbtNumbers.isNumeric(element) ? NbtNumbers.readAsInt(element) : 0;
-            }
-            return progress;
-        }
-        if (dataId != 11) {
-            return progress;
-        }
-        int[] data = nbt.getIntArray("data");
-        System.arraycopy(data, 0, progress, 0, Math.min(data.length, progress.length));
-        return progress;
+        return TaskProgressArrayNbt.read(nbt, blockTypes.size());
     }
 
     /**
@@ -161,7 +146,7 @@ public class TaskBlockBreak extends TaskProgressableBase<int[]> {
      */
     @Override
     public void writeUserProgressToNBT(NBTTagCompound nbt, int[] progress) {
-        nbt.setIntArray("data", progress == null ? new int[0] : Arrays.copyOf(progress, progress.length));
+        TaskProgressArrayNbt.write(nbt, progress);
     }
 
     /**

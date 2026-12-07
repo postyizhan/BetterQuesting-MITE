@@ -47,8 +47,6 @@ public final class ScoreSyncCodec {
     /** NBT 标签 id：list。 */
     public static final int TAG_LIST = 9;
 
-    private static final int TAG_COMPOUND = 10;
-
     private ScoreSyncCodec() {
         // 静态工具类
     }
