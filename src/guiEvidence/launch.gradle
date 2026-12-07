@@ -1,0 +1,40 @@
+// The evidence mod is only on the development client's classpath when explicitly requested.
+def runRoot = project.property("bqEvidenceRun")
+def capture = providers.gradleProperty("bqEvidenceCapture").getOrElse("first")
+def port = providers.gradleProperty("bqEvidencePort").getOrElse("25576")
+
+sourceSets {
+    guiEvidence {
+        compileClasspath += main.output + main.compileClasspath
+        runtimeClasspath += main.runtimeClasspath
+    }
+}
+
+loom {
+    mods {
+        bq_gui_evidence {
+            sourceSet sourceSets.guiEvidence
+        }
+    }
+    runs {
+        server {
+            runDir "${runRoot}/server"
+        }
+        client {
+            source sourceSets.guiEvidence
+            runDir "${runRoot}/${capture}/run"
+            property "bq.evidence.autoWorld", "1"
+            property "bq.evidence.pressB", "1"
+            property "bq.evidence.capture", capture
+            property "bq.evidence.port", port
+        }
+    }
+}
+
+tasks.named("runClient") {
+    dependsOn tasks.named("guiEvidenceClasses")
+}
+
+tasks.named("runServer") {
+    standardInput = System.in
+}

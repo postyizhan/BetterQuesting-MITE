@@ -1,0 +1,32 @@
+{
+  "format:8": "3.1.0",
+  "build:8": "1.0.0",
+  "mitePortFormat:8": "1",
+  "questDatabase:9": {
+    "0:10": {
+      "questIDHigh:4": 0, "questIDLow:4": 101,
+      "properties:10": {"betterquesting:10": {"name:8": "Find the trail"}}
+    },
+    "1:10": {
+      "questIDHigh:4": 0, "questIDLow:4": 102,
+      "properties:10": {"betterquesting:10": {"name:8": "Cross the river"}},
+      "preRequisites:9": {"0:10": {"questIDHigh:4": 0, "questIDLow:4": 101}}
+    },
+    "2:10": {
+      "questIDHigh:4": 0, "questIDLow:4": 103,
+      "properties:10": {"betterquesting:10": {"name:8": "Build a shelter"}},
+      "preRequisites:9": {"0:10": {"questIDHigh:4": 0, "questIDLow:4": 102}}
+    }
+  },
+  "questLines:9": {
+    "0:10": {
+      "questLineIDHigh:4": 0, "questLineIDLow:4": 201, "order:3": 0,
+      "properties:10": {"betterquesting:10": {"name:8": "Field Guide"}},
+      "quests:9": {
+        "0:10": {"questIDHigh:4": 0, "questIDLow:4": 101, "x:3": 0, "y:3": 0, "size:3": 24},
+        "1:10": {"questIDHigh:4": 0, "questIDLow:4": 102, "x:3": 40, "y:3": 0, "size:3": 24},
+        "2:10": {"questIDHigh:4": 0, "questIDLow:4": 103, "x:3": 80, "y:3": 0, "size:3": 24}
+      }
+    }
+  }
+}
