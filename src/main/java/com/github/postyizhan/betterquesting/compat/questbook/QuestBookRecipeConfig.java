@@ -11,6 +11,7 @@ import huix.glacier.api.registry.sync.compat.SimpleRegistryCompat;
 import huix.glacier.util.Identifier;
 import java.io.IOException;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -27,7 +28,7 @@ record QuestBookRecipeConfig(boolean ordered, List<Item> ingredients) {
 
     static QuestBookRecipeConfig load(Path file, SimpleRegistryCompat<?, Item> items) {
         try {
-            String contents = Files.readString(file);
+            String contents = Files.readString(file, StandardCharsets.UTF_8);
             // The shared document reader accepts legacy JSON extensions. Require a complete JSON object here.
             try (var json = new JsonReader(new StringReader(contents))) {
                 var fields = new HashSet<String>();

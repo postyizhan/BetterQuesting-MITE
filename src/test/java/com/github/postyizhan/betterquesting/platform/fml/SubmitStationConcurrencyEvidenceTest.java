@@ -22,6 +22,7 @@ import com.github.postyizhan.betterquesting.standard.tasks.StandardTaskFactories
 import com.github.postyizhan.betterquesting.standard.tasks.TaskRetrieval;
 import com.github.postyizhan.betterquesting.storage.QuestProgressPersistence.LoadStatus;
 import com.github.postyizhan.betterquesting.storage.QuestSettings;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -75,12 +76,13 @@ class SubmitStationConcurrencyEvidenceTest {
         // Vanilla's dedicated server registers process-wide state and opens files in its working directory.
         var log = directory.resolve("station-evidence.log");
         var java = Path.of(System.getProperty("java.home"), "bin", "java");
-        var process = new ProcessBuilder(java.toString(), "-Djava.awt.headless=true", "-cp",
+        var process = new ProcessBuilder(java.toString(), "-Djava.awt.headless=true", "-Dfile.encoding=UTF-8",
+            "-Dsun.stdout.encoding=UTF-8", "-cp",
             System.getProperty("java.class.path"), getClass().getName())
             .directory(directory.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
         try {
             assertTrue(process.waitFor(30, SECONDS), "MITE station fixture timed out");
-            String output = Files.readString(log);
+            String output = Files.readString(log, StandardCharsets.UTF_8);
             output.lines().filter(line -> line.startsWith("station wave=") || line.startsWith("station reopened"))
                 .forEach(line -> System.out.printf("round=%d %s%n", repetition.getCurrentRepetition(), line));
             assertEquals(0, process.exitValue(), output);
