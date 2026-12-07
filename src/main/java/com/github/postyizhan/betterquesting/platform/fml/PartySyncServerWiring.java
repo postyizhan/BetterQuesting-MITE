@@ -67,6 +67,8 @@ final class PartySyncServerWiring {
         try {
             return PartySyncTransportPackets.reply(request.id(), reply);
         } catch (IllegalArgumentException snapshotExceedsWireBounds) {
+            BetterQuestingMod.LOGGER.warn("BetterQuesting rejected party-sync snapshot for request {} ({})",
+                request.id(), snapshotExceedsWireBounds.getMessage());
             return PartySyncTransportPackets.reply(request.id(),
                 PartySyncReply.empty(PartySyncReply.Status.TOO_LARGE, request.selection()));
         }

@@ -8,8 +8,8 @@ import java.util.Objects;
  * 不可变值对象：队伍同步回包里的一个元素（上游 {@code NetPartySync.sendSync} 构造的
  * 每个 compound，NetPartySync.java:85-91）。
  *
- * <p>队伍配置对本层是<b>不透明</b> compound：codec 不解析、不校验其中任何键，
- * 原样搬运，由客户端的 {@code IParty.readFromNBT} 负责。</p>
+ * <p>{@link PartySyncPayloadCodec} 校验成员完成数。队伍属性和角色由客户端的
+ * {@code IParty.readFromNBT} 读取。</p>
  *
  * <p>不变量：{@code config} 永不为 null；紧凑构造器做 {@code copy()}，
  * 访问器也返回 {@code copy()}，调用方拿到的永远是独立副本。</p>

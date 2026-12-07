@@ -12,6 +12,7 @@ import com.github.postyizhan.betterquesting.network.party.PartySyncPayload;
 import com.github.postyizhan.betterquesting.network.party.PartySyncReply;
 import com.github.postyizhan.betterquesting.network.party.PartySyncReply.Status;
 import com.github.postyizhan.betterquesting.network.party.PartySyncRequest;
+import com.github.postyizhan.betterquesting.network.party.PartySyncSnapshot;
 import com.github.postyizhan.betterquesting.network.party.PartySyncTransportPackets;
 import com.github.postyizhan.betterquesting.network.party.PartySyncTransportPackets.Reply;
 import com.github.postyizhan.betterquesting.platform.fml.mixin.client.NetClientHandlerLoginSyncMixin;
@@ -171,7 +172,11 @@ class PartySyncClientWiringTest {
 
     private static PartySyncReply snapshot(Status status, boolean merge, int... ids) {
         var entries = new ArrayList<PartySyncEntry>();
-        for (int id : ids) entries.add(new PartySyncEntry(id, new NBTTagCompound()));
+        for (int id : ids) {
+            var config = new NBTTagCompound();
+            config.setTag(PartySyncSnapshot.MEMBER_COMPLETED_QUESTS, new NBTTagCompound());
+            entries.add(new PartySyncEntry(id, config));
+        }
         return new PartySyncReply(status, PartySyncPayload.of(entries, merge));
     }
 

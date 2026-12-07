@@ -2,7 +2,7 @@
 
 本文写给接手本项目的下一个会话。目标是让你在不重读全部上游源码的前提下，知道现在到哪了、哪些结论已经被字节码证实、哪些坑已经踩过。
 
-**最近批次**为 Mac 专服任务书自动化取证，基于干净副本 `5dd7778`。运行方法和变异证据见 §12.186。
+**最近批次**为队伍同步移除旧回包，基于干净副本 `bea01b9`。协议边界、测试及反转结果见 §12.187。
 
 **早期交接记录**：HEAD 为 `feat(questing): 增加自动领奖的选择与批量领取`（本条 docs 提交之前共 233 个提交，含本条为 234）。若 `git log --oneline | wc -l` 已明显大于 144，说明本文可能又落后了——本文档曾一次性落后 23 个提交、漏掉整个阶段 4，随后又落后 16 个提交、漏掉整个阶段 5 客户端 GUI 栈（见 §12），第三次停在 993ee36 之前、漏掉平台绘制目标与任务列表两个批次（见 §12.7），第四次停在 1415/0 基线、漏掉滚轮滚动（见 §12.10），第五次停在 1423/0 基线、漏掉搜索数据层（见 §12.11），第六次停在 1451/0 基线、漏掉打开路径的接线回归锁（见 §12.12），第七次停在 1453/0 基线、漏掉真机游戏内证据与面板居中修复（见 §12.13），第八次停在 1471/0 基线、漏掉面板底修正与专服客户端类隔离锁（见 §12.14），第九次停在 1476/0 基线、漏掉查询编辑与键盘接线（见 §12.15、§12.16），第十次停在 1487/0 基线、漏掉键盘接线与主题值类型（见 §12.16、§12.17），第十一次停在 1643/0 基线、漏掉 Hunt 计数边界收口（见 §12.24），第十二次停在 1647/0 基线、漏掉 NBT 标签匹配工具（见 §12.25），第十三次停在 1678/0 基线、漏掉 BlockBreak 任务（见 §12.26），第十四次停在 1771/0 基线、漏掉物品规格匹配（见 §12.27），第十五次停在 1831/0 基线、漏掉 InteractItem 任务（见 §12.28），第十六次停在 1918/0 基线、漏掉 InteractEntity 任务（见 §12.29），第十七次停在 2002/0 基线、漏掉 Retrieval 任务（见 §12.30），第十八次停在 2066/0 基线、漏掉 OptionalRetrieval（见 §12.31），第十九次停在 2114/0 基线、漏掉 Scoreboard 任务（见 §12.32），第二十次停在 2163/0 基线、漏掉 XP 任务（见 §12.33），第二十一次停在 2210/0 基线、漏掉物品与经验奖励（见 §12.34），第二十二次停在 2251/0 基线、漏掉命令与计分板奖励（见 §12.35），第二十三次停在 2297/0 基线、漏掉完成任务与选择奖励（见 §12.36），第二十四次停在 2368/0 基线、漏掉 Crafting 任务（见 §12.37），第二十五次停在 2453/0 基线、漏掉任务存储层往返锁（见 §12.38），第二十六次停在 2462/0 基线、漏掉奖励存储层往返锁（见 §12.39），第二十七次停在 2470/0 基线、漏掉进度 merge 语义锁（见 §12.40），第二十八次停在 2490/0 基线、漏掉 canSubmit（见 §12.41），第二十九次停在 2503/0 基线、漏掉解锁判定（见 §12.42），第三十次停在 2516/0 基线、漏掉状态机（见 §12.43），第三十一次停在 2537/0 基线、漏掉状态机分支覆盖（见 §12.44），第三十二次停在 2553/0 基线、漏掉任务逻辑求值（见 §12.45），第三十三次停在 2566/0 基线、漏掉 BlockBreak/Hunt 事件入口（见 §12.46），第三十四次停在 2587/0 基线、漏掉 Interact 事件入口（见 §12.47），第三十五次停在 2615/0 基线、漏掉物品流入入口（见 §12.48），第三十六次停在 2642/0 基线、漏掉 Scoreboard/XP 事件入口（见 §12.49），第三十七次停在 2657/0 基线、漏掉 Location/Meeting 事件入口（见 §12.50），第三十八次停在 2674/0 基线、漏掉经验曲线（见 §12.51），第三十九次停在 2716/0 基线、漏掉 tick 轮询分发（见 §12.52），第四十次停在 2739/0 基线、漏掉 tick 限流工具（见 §12.53），第四十一次停在 2759/0 基线、漏掉奖励领取接口（见 §12.54），第四十二次停在 2779/0 基线、漏掉四个奖励领取（见 §12.55），第四十三次停在 2810/0 基线、漏掉整单领取（见 §12.56），第四十四次停在 2829/0 基线、漏掉领取帧编解码（见 §12.57），第四十五次停在 2842/0 基线、漏掉领取分发（见 §12.58），第四十六次停在 2860/0 基线、漏掉领取限流（见 §12.59），第四十七次停在 2871/0 基线、漏掉领取服务端入口（见 §12.60），第四十八次停在 2889/0 基线、漏掉自动领奖选择（见 §12.61），第四十九次停在 2911/0 基线、漏掉队伍邀请簿（见 §12.62），第五十次停在 2952/0 基线、漏掉队伍权限门槛（见 §12.63），第五十一次停在 2963/0 基线、漏掉队伍共享进度同步（见 §12.64），第五十二次停在 2988/0 基线、漏掉命令路由（见 §12.65），第五十三次停在 3025/0 基线、漏掉并发编辑版本号（见 §12.66），第五十四次停在 3047/0 基线、漏掉复制任务进度（见 §12.67），第五十五次停在 3063/0 基线、漏掉复制进度测试的质量收紧与队伍踢人编排（见 §12.68、§12.69），第五十六次停在 3637/0 基线、漏掉队伍同步报文（见 §12.96），第五十七次停在 3693/0 基线、漏掉队伍邀请同步报文（见 §12.97），第五十八次停在 3752/0 基线、漏掉名称缓存同步报文（见 §12.98），所以**先核对基线再信任内容**，并在完成新批次后回头更新本文。
 
@@ -28,6 +28,8 @@
 | 服务器运维 | 硬核生命、命令方块扩展、队伍共享奖励默认均为关闭，需显式开启。 |
 
 ## 当前真实基线
+
+队伍同步移除旧回包从 `bea01b9` 的 **4823 / 0 / 0 / 0** 增至 **4826 / 0 / 0 / 0**。清理构建产物后运行 `./gradlew --offline test`，汇总 468 份 JUnit XML。协议和反转记录见 §12.187。
 
 Mac 专服任务书取证批次的离线全量重跑汇总 468 份 JUnit XML，结果为 **4823 / 0 / 0 / 0**。真机像素断言单独运行，见 §12.186。
 
@@ -5212,6 +5214,35 @@ bash src/guiEvidence/run.sh
 正常帧标题背景为 6198/6400 像素，任务图背景为 66016/69600 像素。隐藏标题后，标题背景占满 6400 像素。隐藏任务图后，任务图背景占满 69600 像素。两张变异帧的日志依旧记录 3 个节点和 5 条画布命令。
 
 默认构建的 JAR 中未发现取证类或资源。载体执行 `./gradlew --offline test --rerun-tasks --console=plain`，468 份 JUnit XML 合计 **4823 / 0 / 0 / 0**。原生鼠标与物理键盘事件未验证。指定异源审核待补，Claude 返回 `403 Insufficient account balance`，Gemini CLI 返回 `403 PERMISSION_DENIED`，备用 Gemini 网关型号未找到。
+
+### 12.187 队伍同步移除旧回包
+
+`party_sync` 成员快照固定写入 `data[].config.memberCompletedQuests`。键为成员 UUID，值为非负 NBT int，零进度明确写 `0`。解码发现缺字段、类型错误、遗漏成员或负值时拒绝整包，记录一次 WARN，客户端保留最近接受的快照。请求需要成员快照且进度库不可用时，回复 `UNAVAILABLE`。 [PartySyncSnapshot.java](../src/main/java/com/github/postyizhan/betterquesting/network/party/PartySyncSnapshot.java#L38) [PartySyncPayloadCodec.java](../src/main/java/com/github/postyizhan/betterquesting/network/party/PartySyncPayloadCodec.java#L139)
+
+| `bea01b9` 中的位置 | 原有分支及移除原因 |
+|---|---|
+| `PartySyncSnapshot.java:62`、`PartySyncPayloadCodec.java:128` | 发送端可省略个人计数字段，接收端把 `config` 透传给客户端。单一协议实现可直接要求完整的成员计数。 |
+| `PartySyncTransportPackets.java:65`、`:74` | 超限后去掉成员计数重试旧格式。超限现在记录一次 WARN 并回复空的 `TOO_LARGE` 结果。 |
+| `PartySyncClientWiring.java:214`、`:226` | 缺个人数时由单人或零总数推断，其余显示「—」，另用缓存为不完整快照补离线历史。完整快照直接提供最新确认的个人数。 |
+
+队伍面板页脚仍以 `completedQuests` 显示按任务去重的队伍总数。离线行用最近接受的个人数显示「上次 N」。邀请预览只公开队伍名和到期时间。请求省略 `partyIDs` 表示全量，显式空数组表示空选择。 [PartyPanel.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/PartyPanel.java#L157) [PartySyncSnapshot.java](../src/main/java/com/github/postyizhan/betterquesting/network/party/PartySyncSnapshot.java#L43) [PartySyncRequestCodec.java](../src/main/java/com/github/postyizhan/betterquesting/network/party/PartySyncRequestCodec.java#L84)
+
+存档损坏后经校验恢复 `.bak`，配置损坏记录 WARN 并使用默认值。`PartyInstance` 的旧 `name` 读取分支仍服务于存档加载。上游 `QuestProgress.json` 继续经导入器验证和迁移。 [JsonDocumentStore.java](../src/main/java/com/github/postyizhan/betterquesting/core/storage/json/JsonDocumentStore.java#L136) [QuestThemePreferences.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/QuestThemePreferences.java#L73) [PartyManagerPersistence.java](../src/main/java/com/github/postyizhan/betterquesting/storage/PartyManagerPersistence.java#L42) [PartyInstance.java](../src/main/java/com/github/postyizhan/betterquesting/questing/party/PartyInstance.java#L162) [LegacyQuestProgressImporter.java](../src/main/java/com/github/postyizhan/betterquesting/storage/LegacyQuestProgressImporter.java#L54)
+
+协议搜索另定位到 `quest_sync` 缺少 `viewerCompleted` 时从已接收进度计算完成状态，登录章节图标受能力协商与传输预算控制，`quest_edit` 的旧式仅改名分支仍有界面调用。 [QuestSyncClientSession.java](../src/main/java/com/github/postyizhan/betterquesting/network/questsync/QuestSyncClientSession.java#L205) [LoginSyncServerWiring.java](../src/main/java/com/github/postyizhan/betterquesting/platform/fml/LoginSyncServerWiring.java#L391) [LoginChapterSnapshotCodec.java](../src/main/java/com/github/postyizhan/betterquesting/network/sync/LoginChapterSnapshotCodec.java#L90) [QuestLineManagement.java](../src/main/java/com/github/postyizhan/betterquesting/client/gui/QuestLineManagement.java#L230)
+
+删除两条只针对旧格式的栅格用例。将超限重试用例改成断言 `TOO_LARGE` 与一条 WARN。新增一条缺字段编码拒绝用例，将畸形回包栅格用例扩为五种输入，验证拒绝后保留上次有效快照。单人完成数刷新、离线和重连用例改用完整快照。 [PartySyncTest.java](../src/test/java/com/github/postyizhan/betterquesting/network/party/PartySyncTest.java#L507) [PartySyncServerWiringTest.java](../src/test/java/com/github/postyizhan/betterquesting/platform/fml/PartySyncServerWiringTest.java#L153) [PartyPanelRasterTest.java](../src/test/java/com/github/postyizhan/betterquesting/platform/fml/client/PartyPanelRasterTest.java#L166)
+
+`./gradlew --offline test --tests '*PartySync*' --tests '*PartyPanel*'` 的对照组为 **102 / 0 / 0 / 0**。两次反转都核对 JUnit XML 与源码，恢复后用 `cmp` 验证。
+
+| 临时反转 | XML 四元组 | 失败用例 |
+|---|---|---|
+| 移除编解码的个人计数校验 | **102 / 6 / 0 / 0** | 编码缺字段拒绝用例与五个畸形回包栅格用例。 |
+| 恢复超限时删除计数再编码 | **102 / 1 / 0 / 0** | 超限用例未收到预期的 `TOO_LARGE` 回包。 |
+
+恢复后执行 `./gradlew --offline clean` 和 `./gradlew --offline test`，468 份 JUnit XML 合计 **4826 / 0 / 0 / 0**，净增 3 个用例。
+
+Claude 的两次 OK 探针均返回 `403 Insufficient account balance`，Gemini 的 Neon 和 Carbon 探针返回 `403 PERMISSION_DENIED`。指定的异源审核待补。
 
 ## 13. 阶段 10 可选兼容模块
 

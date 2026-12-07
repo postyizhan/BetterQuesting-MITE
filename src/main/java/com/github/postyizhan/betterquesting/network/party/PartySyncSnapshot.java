@@ -36,6 +36,7 @@ public final class PartySyncSnapshot {
         DBEntry<IParty> member = enabled ? parties.getParty(viewer) : null;
         List<PartySyncEntry> visible = new ArrayList<>();
         if (member != null && (request.requestsEverything() || selected.contains(member.getID()))) {
+            if (quests == null) return PartySyncReply.empty(Status.UNAVAILABLE, request);
             visible.add(memberEntry(member, quests));
         }
         if (enabled) {
@@ -59,9 +60,7 @@ public final class PartySyncSnapshot {
     private static PartySyncEntry memberEntry(DBEntry<IParty> member, QuestDatabase quests) {
         IParty party = member.getValue();
         NBTTagCompound config = party.writeToNBT(new NBTTagCompound());
-        if (quests != null) {
-            addCompletionCounts(config, party.getMembers(), quests);
-        }
+        addCompletionCounts(config, party.getMembers(), quests);
         return new PartySyncEntry(member.getID(), config);
     }
 

@@ -132,14 +132,17 @@ class PartySyncSnapshotTest {
         book.appendTag(player);
         parties.invitations().readFromNBT(book, false);
 
-        var reply = PartySyncSnapshot.capture(parties, null, VIEWER,
+        var reply = PartySyncSnapshot.capture(parties, new QuestDatabase(), VIEWER,
             PartySyncRequest.restrictedTo(2, 3, 4, 99, 1, 1));
 
         assertEquals(Status.STALE_SELECTION, reply.status());
         assertTrue(reply.payload().merge());
         assertEquals(List.of(1), ids(reply));
-        assertFalse(reply.payload().entries().get(0).config().hasKey(PartySyncSnapshot.COMPLETED_QUESTS));
-        assertFalse(reply.payload().entries().get(0).config().hasKey(PartySyncSnapshot.MEMBER_COMPLETED_QUESTS));
+        var config = reply.payload().entries().get(0).config();
+        assertEquals(0, config.getInteger(PartySyncSnapshot.COMPLETED_QUESTS));
+        var counts = config.getCompoundTag(PartySyncSnapshot.MEMBER_COMPLETED_QUESTS);
+        assertEquals(3, NbtCompat.getTagId(counts, VIEWER.toString()));
+        assertEquals(0, counts.getInteger(VIEWER.toString()));
         assertEquals(1, parties.invitations().invitesFor(VIEWER).size());
     }
 

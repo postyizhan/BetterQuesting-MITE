@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.api.enums.EnumPartyStatus;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
@@ -13,7 +14,6 @@ import com.github.postyizhan.betterquesting.network.party.PartySyncEntry;
 import com.github.postyizhan.betterquesting.network.party.PartySyncReply;
 import com.github.postyizhan.betterquesting.network.party.PartySyncReply.Status;
 import com.github.postyizhan.betterquesting.network.party.PartySyncRequest;
-import com.github.postyizhan.betterquesting.network.party.PartySyncSnapshot;
 import com.github.postyizhan.betterquesting.network.party.PartySyncTransportPackets;
 import com.github.postyizhan.betterquesting.network.party.PartySyncTransportPackets.Reply;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
@@ -32,6 +32,11 @@ import moddedmite.rustedironcore.network.Packet;
 import moddedmite.rustedironcore.network.PacketByteBuf;
 import moddedmite.rustedironcore.network.PacketReader;
 import moddedmite.rustedironcore.network.PacketSupplier;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
 
 class PartySyncServerWiringTest {
@@ -61,7 +66,7 @@ class PartySyncServerWiringTest {
         try {
             PartySyncTransportPackets.registerClient((player, reply) -> replies.add(reply));
             PartySyncTransportPackets.registerServer((player, request) -> deliver(PacketReader.clientReaders,
-                PartySyncServerWiring.respond(request, VIEWER, parties, null)));
+                PartySyncServerWiring.respond(request, VIEWER, parties, new QuestDatabase())));
             Packet full = PartySyncTransportPackets.request(1, PartySyncRequest.everything());
             deliver(PacketReader.serverReaders, full);
             deliver(PacketReader.serverReaders, PartySyncTransportPackets.request(2, PartySyncRequest.restrictedTo()));
@@ -93,7 +98,7 @@ class PartySyncServerWiringTest {
     }
 
     @Test
-    void wireReplyCarriesPerUuidCountsAndTheLegacyFields() {
+    void wireReplyCarriesPersonalCountsTeamUnionAndRoster() {
         var parties = new PartyManager();
         var party = parties.createNew(1);
         var teammate = new UUID(0, 2);
@@ -137,15 +142,15 @@ class PartySyncServerWiringTest {
         assertEquals(3, NbtCompat.getTagId(counts, inactive.toString()));
         assertEquals(0, counts.getInteger(inactive.toString()));
 
-        var legacyRoster = new PartyInstance();
-        legacyRoster.readFromNBT(config);
-        assertEquals(Set.of(VIEWER, teammate, inactive), Set.copyOf(legacyRoster.getMembers()));
-        assertEquals(EnumPartyStatus.OWNER, legacyRoster.getStatus(VIEWER));
-        assertTrue(legacyRoster.getProperties().getProperty(PartyInstance.SHARE_REWARDS));
+        var roster = new PartyInstance();
+        roster.readFromNBT(config);
+        assertEquals(Set.of(VIEWER, teammate, inactive), Set.copyOf(roster.getMembers()));
+        assertEquals(EnumPartyStatus.OWNER, roster.getStatus(VIEWER));
+        assertTrue(roster.getProperties().getProperty(PartyInstance.SHARE_REWARDS));
     }
 
     @Test
-    void oversizedOptionalCountsFallBackToTheLegacySnapshot() {
+    void oversizedMemberCountsRejectTheSnapshotAndWarnOnce() {
         var parties = new PartyManager();
         var party = parties.createNew(1);
         party.setStatus(VIEWER, EnumPartyStatus.OWNER);
@@ -155,20 +160,32 @@ class PartySyncServerWiringTest {
         var request = new PartySyncTransportPackets.Request(1, PartySyncRequest.everything());
         var previous = PacketReader.clientReaders.get(CHANNEL);
         var replies = new ArrayList<Reply>();
+        var warnings = new ArrayList<String>();
+        var logger = (Logger) BetterQuestingMod.LOGGER;
+        var capture = new AbstractAppender("party-sync encode warnings", null, null, true, Property.EMPTY_ARRAY) {
+            @Override
+            public void append(LogEvent event) {
+                if (event.getLevel() == Level.WARN) warnings.add(event.getMessage().getFormattedMessage());
+            }
+        };
+        capture.start();
+        logger.addAppender(capture);
         try {
             PartySyncTransportPackets.registerClient((player, reply) -> replies.add(reply));
             deliver(PacketReader.clientReaders, PartySyncServerWiring.respond(request, VIEWER, parties, quests));
         } finally {
+            logger.removeAppender(capture);
+            capture.stop();
             restore(PacketReader.clientReaders, previous);
         }
 
         assertEquals(1, replies.size());
-        var reply = replies.get(0).result();
-        assertEquals(Status.SNAPSHOT, reply.status());
-        var config = reply.payload().entries().get(0).config();
-        assertEquals(1, config.getInteger(PartySyncSnapshot.COMPLETED_QUESTS));
-        assertEquals(257, config.getTagList("members").tagCount());
-        assertFalse(config.hasKey(PartySyncSnapshot.MEMBER_COMPLETED_QUESTS));
+        var reply = replies.get(0);
+        assertEquals(1, reply.id());
+        assertEquals(Status.TOO_LARGE, reply.result().status());
+        assertTrue(reply.result().payload().entries().isEmpty());
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).contains("MAX_COMPOUND_ENTRIES"));
     }
 
     @Test
@@ -184,9 +201,10 @@ class PartySyncServerWiringTest {
             PartySyncTransportPackets.registerClient((player, reply) -> replies.add(reply));
             deliver(PacketReader.clientReaders, PartySyncServerWiring.respond(request, VIEWER, null, null));
             deliver(PacketReader.clientReaders, PartySyncServerWiring.respond(request, null, parties, null));
+            deliver(PacketReader.clientReaders, PartySyncServerWiring.respond(request, VIEWER, parties, null));
             deliver(PacketReader.clientReaders,
                 PartySyncServerWiring.respond(request, VIEWER, parties, new QuestDatabase()));
-            assertEquals(List.of(Status.UNAVAILABLE, Status.UNAVAILABLE, Status.TOO_LARGE),
+            assertEquals(List.of(Status.UNAVAILABLE, Status.UNAVAILABLE, Status.UNAVAILABLE, Status.TOO_LARGE),
                 replies.stream().map(reply -> reply.result().status()).toList());
             assertTrue(replies.stream().allMatch(reply -> reply.result().payload().entries().isEmpty()));
         } finally {

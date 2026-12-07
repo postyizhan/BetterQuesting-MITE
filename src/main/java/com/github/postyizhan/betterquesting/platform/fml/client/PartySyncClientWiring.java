@@ -52,8 +52,7 @@ public final class PartySyncClientWiring {
 
     private record Pending(long id, long started, PartySyncRequest selection) {}
 
-    private record RosterSnapshot(PartyInstance party, Integer partyTotal, Map<UUID, Integer> completed,
-                                  Map<UUID, Integer> lastCompleted) {}
+    private record RosterSnapshot(PartyInstance party, Integer partyTotal, Map<UUID, Integer> completed) {}
 
     PartySyncClientWiring(LongSupplier nanoClock, Consumer<Packet> sender) {
         this.nanoClock = nanoClock;
@@ -198,7 +197,7 @@ public final class PartySyncClientWiring {
         var next = new HashMap<>(rosters);
         next.keySet().retainAll(retained);
         for (PartySyncEntry entry : updates.values()) {
-            RosterSnapshot previous = next.remove(entry.partyId());
+            next.remove(entry.partyId());
             var config = entry.config();
             if (config.hasKey(PartySyncSnapshot.INVITE_EXPIRY)) continue;
             PartyInstance party = new PartyInstance();
@@ -212,23 +211,12 @@ public final class PartySyncClientWiring {
             List<UUID> members = party.getMembers();
             if (members.isEmpty()) continue;
             Integer partyTotal = readCompletion(config, PartySyncSnapshot.COMPLETED_QUESTS);
-            // The legacy total determines each count only for an empty union or a one-member wire roster.
-            Integer legacyCount = partyTotal != null
-                && (partyTotal == 0 || NbtCompat.getListOrEmpty(config, "members").tagCount() == 1) ? partyTotal : null;
-            var countKey = PartySyncSnapshot.MEMBER_COMPLETED_QUESTS;
-            var counts = NbtCompat.getTagId(config, countKey) == 10 ? config.getCompoundTag(countKey) : null;
+            var counts = config.getCompoundTag(PartySyncSnapshot.MEMBER_COMPLETED_QUESTS);
             var completed = new HashMap<UUID, Integer>();
-            var lastCompleted = new HashMap<UUID, Integer>();
             for (UUID id : members) {
-                Integer count = counts == null ? null : readCompletion(counts, id.toString());
-                if (count == null) count = legacyCount;
-                if (count != null) completed.put(id, count);
-                Integer last = count;
-                if (last == null && previous != null) last = previous.lastCompleted().get(id);
-                if (last != null) lastCompleted.put(id, last);
+                completed.put(id, counts.getInteger(id.toString()));
             }
-            next.put(entry.partyId(), new RosterSnapshot(party, partyTotal, Map.copyOf(completed),
-                Map.copyOf(lastCompleted)));
+            next.put(entry.partyId(), new RosterSnapshot(party, partyTotal, Map.copyOf(completed)));
         }
         return Map.copyOf(next);
     }
@@ -254,7 +242,7 @@ public final class PartySyncClientWiring {
                 String name = onlineName != null ? onlineName : cachedName.apply(id);
                 if (name == null || name.isBlank()) name = id.toString();
                 boolean isOnline = onlineName != null;
-                Integer completion = (isOnline ? snapshot.completed() : snapshot.lastCompleted()).get(id);
+                int completion = snapshot.completed().get(id);
                 members.add(new PartyPanel.Member(name, party.getStatus(id), isOnline, completion, viewer.equals(id)));
             }
             return new PartyPanel.Roster(party.getProperties().getProperty(NativeProps.NAME),
