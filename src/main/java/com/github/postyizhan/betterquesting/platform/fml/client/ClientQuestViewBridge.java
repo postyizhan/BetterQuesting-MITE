@@ -7,8 +7,10 @@ import com.github.postyizhan.betterquesting.api.questing.IQuestLine;
 import com.github.postyizhan.betterquesting.api.questing.IQuestLineEntry;
 import com.github.postyizhan.betterquesting.api2.client.gui.QuestViewContext;
 import com.github.postyizhan.betterquesting.client.gui.QuestBookmarks;
+import com.github.postyizhan.betterquesting.client.gui.QuestClaimSession;
 import com.github.postyizhan.betterquesting.client.state.ClientChapterState;
 import com.github.postyizhan.betterquesting.client.state.ClientQuestSettingsState;
+import com.github.postyizhan.betterquesting.network.claim.RewardClaimRequest;
 import com.github.postyizhan.betterquesting.network.sync.LoginChapterSnapshot;
 import com.github.postyizhan.betterquesting.network.sync.LoginSettingsSnapshot;
 import com.github.postyizhan.betterquesting.questing.QuestLine;
@@ -55,8 +57,11 @@ public final class ClientQuestViewBridge implements QuestViewContext {
         if (questId != null && isRemoteMultiplayer()) {
             Minecraft mc = Minecraft.getMinecraft();
             NetClientHandler handler = mc == null ? null : mc.getNetHandler();
-            if (handler != null && QuestSyncClientWiring.currentCompletion(handler, playerId).contains(questId)) {
-                return true;
+            if (handler != null) {
+                Boolean synced = QuestSyncClientWiring.currentQuestCompletion(handler, questId, playerId);
+                if (synced != null) {
+                    return synced;
+                }
             }
         }
         return quest != null && quest.isComplete(playerId);
@@ -128,6 +133,103 @@ public final class ClientQuestViewBridge implements QuestViewContext {
         QuestBookmarks.Profile profile = activeBookmarkProfile();
         if (profile == null) return List.of();
         return profile.entries().stream().map(e -> new BookmarkRef(e.questId(), e.lineId())).toList();
+    }
+
+    @Override
+    public boolean toggleBookmark(UUID questId, @Nullable UUID lineId, String lineName, String questTitle) {
+        QuestBookmarks.Profile profile = activeBookmarkProfile();
+        if (profile == null || questId == null) return false;
+        profile.toggle(new QuestBookmarks.Entry(
+            questId,
+            lineId,
+            lineName == null ? "" : lineName,
+            questTitle == null ? "" : questTitle));
+        return profile.contains(questId);
+    }
+
+    @Override
+    public boolean isPartyEnabled() {
+        if (!isRemoteMultiplayer()) {
+            return Boolean.TRUE.equals(QuestSettings.INSTANCE.getProperty(NativeProps.PARTY_ENABLE));
+        }
+        return ClientQuestSettingsState.INSTANCE.current()
+            .map(LoginSettingsSnapshot::partyEnabled)
+            .orElse(false);
+    }
+
+    @Override
+    public HomeSplash homeSplash() {
+        if (!isRemoteMultiplayer()) {
+            return QuestViewContext.super.homeSplash();
+        }
+        return ClientQuestSettingsState.INSTANCE.current()
+            .map(s -> new HomeSplash(s.homeImage(), s.homeAnchorX(), s.homeAnchorY(), s.homeOffsetX(), s.homeOffsetY()))
+            .orElseGet(QuestViewContext.super::homeSplash);
+    }
+
+    @Override
+    public boolean isRewardClaimable(@Nullable UUID questId, @Nullable IQuest quest, @Nullable UUID playerId) {
+        if (questId == null || quest == null || quest.getRewards().size() == 0) {
+            return false;
+        }
+        Minecraft mc = Minecraft.getMinecraft();
+        NetClientHandler handler = mc == null ? null : mc.getNetHandler();
+        QuestClaimSession claims = RewardClaimClientWiring.current(handler);
+        if (claims != null && isRemoteMultiplayer()) {
+            QuestClaimSession.State state = claims.state(questId);
+            if (state == QuestClaimSession.State.UNKNOWN && isQuestComplete(questId, quest, playerId)) {
+                claims.refresh(questId);
+                return true;
+            }
+            if (state == QuestClaimSession.State.READY
+                || state == QuestClaimSession.State.CHOICE_REQUIRED
+                || state.canClaim()) {
+                return true;
+            }
+            if (state.claimed()
+                || state == QuestClaimSession.State.INTERRUPTED
+                || state == QuestClaimSession.State.INCOMPLETE
+                || state == QuestClaimSession.State.PENDING) {
+                return false;
+            }
+        }
+        return canClaimBasically(quest, playerId);
+    }
+
+    @Override
+    public void requestClaim(UUID questId, Map<Integer, Integer> choiceSelections) {
+        if (questId == null) return;
+        Map<Integer, Integer> selections = choiceSelections == null ? Map.of() : choiceSelections;
+        Minecraft mc = Minecraft.getMinecraft();
+        NetClientHandler handler = mc == null ? null : mc.getNetHandler();
+        QuestClaimSession claims = RewardClaimClientWiring.current(handler);
+        if (claims != null) {
+            QuestClaimSession.State state = claims.state(questId);
+            if (!selections.isEmpty() && state == QuestClaimSession.State.CHOICE_REQUIRED) {
+                claims.choose(questId, selections);
+                return;
+            }
+            if (selections.isEmpty() && state.canClaim()) {
+                claims.claim(questId);
+                return;
+            }
+        }
+        RewardClaimClientWiring.sendRequest(new RewardClaimRequest(questId, selections));
+    }
+
+    @Override
+    public void requestClaimAll(List<UUID> questIds, boolean forceChoice) {
+        QuestActionClientWiring.requestClaimAll(questIds, forceChoice);
+    }
+
+    @Override
+    public void requestDetect(List<UUID> questIds) {
+        QuestActionClientWiring.requestDetect(questIds);
+    }
+
+    @Override
+    public void openParty() {
+        MitePartyScreen.open();
     }
 
     private static QuestBookmarks.Profile activeBookmarkProfile() {

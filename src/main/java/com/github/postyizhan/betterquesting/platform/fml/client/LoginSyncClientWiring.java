@@ -448,6 +448,9 @@ public final class LoginSyncClientWiring {
                 || result.outcome() == LoginSyncSession.Outcome.CONFLICT
                 || expected.session.isClosed()) {
                 unbindExpected(handler, expected.session);
+            } else if (frame.type() == LoginSyncFrame.Type.SETTINGS
+                && result.outcome() == LoginSyncSession.Outcome.PUBLISHED) {
+                com.github.postyizhan.betterquesting.client.gui2.ClientGuiRefresh.refreshIfNeeded();
             }
         } catch (RuntimeException | Error failure) {
             unbindExpected(handler, expected.session);
@@ -489,7 +492,8 @@ public final class LoginSyncClientWiring {
             result = expected.orchestrator.retryApplication(result);
         }
         switch (result.outcome()) {
-            case ACCEPTED, DUPLICATE, PUBLISHED -> {
+            case PUBLISHED -> com.github.postyizhan.betterquesting.client.gui2.ClientGuiRefresh.refreshIfNeeded();
+            case ACCEPTED, DUPLICATE -> {
             }
             default -> unbindExpected(handler, expected.session);
         }

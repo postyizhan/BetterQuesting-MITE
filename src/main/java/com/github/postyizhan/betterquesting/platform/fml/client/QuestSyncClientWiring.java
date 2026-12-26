@@ -222,6 +222,14 @@ public final class QuestSyncClientWiring {
         return PRODUCTION.completedQuestIds(handler, viewer);
     }
 
+    static Boolean currentQuestCompletion(NetClientHandler handler, UUID questId, UUID viewer) {
+        QuestSyncClientSession current = PRODUCTION.session;
+        if (handler == null || handler != PRODUCTION.connection || current == null || questId == null) {
+            return null;
+        }
+        return current.questCompletion(questId, viewer);
+    }
+
     /** Returns the remote client quest database when connected to a dedicated server, else the host singleton. */
     static QuestDatabase activeDatabase() {
         Minecraft mc = Minecraft.getMinecraft();
@@ -379,6 +387,7 @@ public final class QuestSyncClientWiring {
                     "BetterQuesting quest sync applied; the client quest database now holds {} quests",
                     database.size());
                 debugLog.log("applied; the client quest database now holds " + database.size() + " quests");
+                com.github.postyizhan.betterquesting.client.gui2.ClientGuiRefresh.refreshIfNeeded();
             } else if (outcome == QuestSyncClientSession.Outcome.REJECTED) {
                 BetterQuestingMod.LOGGER.warn(
                     "BetterQuesting rejected a quest-sync fragment; the quest database is unchanged");

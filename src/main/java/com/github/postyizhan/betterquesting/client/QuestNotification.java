@@ -62,11 +62,11 @@ public final class QuestNotification implements IRenderer {
         pendingScreen = null;
     }
 
-    public static void scheduleNotice(String mainTxt, String subTxt, @Nullable ItemStack icon, String sound) {
-        scheduleNotice(mainTxt, subTxt, icon, sound, new NoticeConfig());
+    public static boolean scheduleNotice(String mainTxt, String subTxt, @Nullable ItemStack icon, String sound) {
+        return scheduleNotice(mainTxt, subTxt, icon, sound, new NoticeConfig());
     }
 
-    public static void scheduleNotice(
+    public static boolean scheduleNotice(
         String mainTxt,
         String subTxt,
         @Nullable ItemStack icon,
@@ -76,12 +76,12 @@ public final class QuestNotification implements IRenderer {
         NoticeConfig eff = config == null ? new NoticeConfig() : config;
         if ("off".equalsIgnoreCase(effectiveStyle(eff))) {
             restorePendingScreen();
-            return;
+            return false;
         }
         if (NOTICES.size() >= MAX_QUEUE_SIZE) {
             NOTICES.clear();
             restorePendingScreen();
-            return;
+            return false;
         }
         NOTICES.add(new QuestNotice(
             mainTxt == null ? "" : mainTxt,
@@ -89,6 +89,7 @@ public final class QuestNotification implements IRenderer {
             icon,
             sound == null ? "" : sound,
             eff));
+        return true;
     }
 
     public static String effectiveStyle(@Nullable NoticeConfig config) {

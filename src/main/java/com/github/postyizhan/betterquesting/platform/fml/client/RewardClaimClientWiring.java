@@ -56,6 +56,7 @@ public final class RewardClaimClientWiring {
             QuestClaimSession current = current(clientPlayer.sendQueue);
             if (current != null) {
                 current.receiveClaim(result);
+                com.github.postyizhan.betterquesting.client.gui2.ClientGuiRefresh.refreshIfNeeded();
             }
         }
     }
@@ -65,6 +66,7 @@ public final class RewardClaimClientWiring {
             QuestClaimSession current = current(clientPlayer.sendQueue);
             if (current != null) {
                 current.receiveCheck(result);
+                com.github.postyizhan.betterquesting.client.gui2.ClientGuiRefresh.refreshIfNeeded();
             }
         }
     }

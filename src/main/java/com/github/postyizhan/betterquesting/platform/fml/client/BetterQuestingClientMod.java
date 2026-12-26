@@ -5,8 +5,12 @@ import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.api2.client.gui.QuestViewContext;
 import com.github.postyizhan.betterquesting.api2.client.gui.panels.content.PanelTextBox;
 import com.github.postyizhan.betterquesting.api2.client.gui.panels.content.ResourceNameTextProcessor;
+import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetGUIs;
 import com.github.postyizhan.betterquesting.client.ClientSettingsStorage;
 import com.github.postyizhan.betterquesting.client.QuestNotification;
+import com.github.postyizhan.betterquesting.client.gui2.GuiHome;
+import com.github.postyizhan.betterquesting.client.gui2.GuiQuest;
+import com.github.postyizhan.betterquesting.client.gui2.GuiQuestLines;
 import com.github.postyizhan.betterquesting.client.gui2.standard.BQSTextures;
 import com.github.postyizhan.betterquesting.client.themes.ThemeRegistry;
 import com.github.postyizhan.betterquesting.compat.questbook.QuestBookCompat;
@@ -50,6 +54,9 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
             @Override
             public void onWorldLoadPre(WorldClient worldBefore, WorldClient worldAfter, Minecraft mc) {
                 QuestNotification.resetNotices();
+                GuiHome.resetSessionState();
+                GuiQuestLines.resetSessionState();
+                GuiQuest.resetSessionState();
             }
         });
         SubmitStationWindow.registerClient(GuiSubmitStation::open);
@@ -76,6 +83,7 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
                 ThemeRegistry.INSTANCE.loadResourceThemes(reloadable);
             }
             BQSTextures.registerTextures();
+            ThemeRegistry.INSTANCE.setDefaultGui(PresetGUIs.HOME, arg -> new GuiHome(arg.parent));
         });
     }
 }

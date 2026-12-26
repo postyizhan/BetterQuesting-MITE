@@ -51,7 +51,7 @@ public final class MitePartyScreen extends GuiScreen {
         TickHandler.getInstance().registerClientTickHandler(MitePartyScreen::tickConnection);
     }
 
-    static boolean open() {
+    public static boolean open() {
         Minecraft client = Minecraft.getMinecraft();
         NetClientHandler connection = inGameConnection(client);
         if (connection == null) return false;

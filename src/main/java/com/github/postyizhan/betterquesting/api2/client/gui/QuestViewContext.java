@@ -73,6 +73,42 @@ public interface QuestViewContext {
         return questId != null && bookmarkedQuestIds().contains(questId);
     }
 
+    default boolean toggleBookmark(UUID questId, @Nullable UUID lineId, String lineName, String questTitle) {
+        return false;
+    }
+
+    default boolean isPartyEnabled() {
+        return Boolean.TRUE.equals(QuestSettings.INSTANCE.getProperty(NativeProps.PARTY_ENABLE));
+    }
+
+    default HomeSplash homeSplash() {
+        return new HomeSplash(
+            QuestSettings.INSTANCE.getProperty(NativeProps.HOME_IMAGE),
+            QuestSettings.INSTANCE.getProperty(NativeProps.HOME_ANC_X),
+            QuestSettings.INSTANCE.getProperty(NativeProps.HOME_ANC_Y),
+            QuestSettings.INSTANCE.getProperty(NativeProps.HOME_OFF_X),
+            QuestSettings.INSTANCE.getProperty(NativeProps.HOME_OFF_Y));
+    }
+
+    record HomeSplash(String image, float anchorX, float anchorY, int offsetX, int offsetY) {
+    }
+
+    default boolean isRewardClaimable(@Nullable UUID questId, @Nullable IQuest quest, @Nullable UUID playerId) {
+        return quest != null && canClaimBasically(quest, playerId);
+    }
+
+    default void requestClaim(UUID questId, Map<Integer, Integer> choiceSelections) {
+    }
+
+    default void requestClaimAll(List<UUID> questIds, boolean forceChoice) {
+    }
+
+    default void requestDetect(List<UUID> questIds) {
+    }
+
+    default void openParty() {
+    }
+
     default int bookmarkIndex(UUID questId) {
         return questId == null ? -1 : bookmarkedQuestIds().indexOf(questId);
     }

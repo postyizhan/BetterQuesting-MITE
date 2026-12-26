@@ -95,13 +95,17 @@ public final class StandardChannelClientWiring {
     }
 
     void acceptScores(Object connection, ScoreSnapshot snapshot) {
-        if (matches(connection, snapshot.token())) scoreboard.apply(snapshot.payload());
+        if (matches(connection, snapshot.token())) {
+            scoreboard.apply(snapshot.payload());
+            com.github.postyizhan.betterquesting.client.gui2.ClientGuiRefresh.refreshIfNeeded();
+        }
     }
 
     void acceptClick(Object connection, ClickReply reply) {
         if (matches(connection, reply.token()) && reply.id() <= clickId
             && (lastReply == null || reply.id() >= lastReply.id())) {
             lastReply = reply;
+            com.github.postyizhan.betterquesting.client.gui2.ClientGuiRefresh.refreshIfNeeded();
         }
     }
 

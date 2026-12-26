@@ -123,6 +123,9 @@ public class CanvasQuestBookmarks extends CanvasScrolling {
     }
 
     public PanelButtonQuest getButtonAt(int mx, int my) {
+        if (!getTransform().contains(mx, my)) {
+            return null;
+        }
         for (IGuiPanel panel : getChildren()) {
             if (panel instanceof PanelButtonCustom custom) {
                 int smx = mx - getTransform().getX() + getScrollX();
