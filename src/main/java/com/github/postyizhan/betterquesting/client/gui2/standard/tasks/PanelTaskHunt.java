@@ -10,6 +10,7 @@ import com.github.postyizhan.betterquesting.api2.client.gui.panels.content.Panel
 import com.github.postyizhan.betterquesting.api2.client.gui.panels.content.PanelTextBox;
 import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetColor;
 import com.github.postyizhan.betterquesting.api2.utils.QuestTranslation;
+import com.github.postyizhan.betterquesting.client.gui2.editors.nbt.NbtEditorHelpers;
 import com.github.postyizhan.betterquesting.platform.fml.mixin.EntityListAccessor;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskHunt;
 import javax.annotation.Nullable;
@@ -77,7 +78,10 @@ public class PanelTaskHunt extends CanvasMinimum {
             if (!EntityListAccessor.bq$getStringToClassMapping().containsKey(entityId)) return null;
             Entity entity = EntityList.createEntityByName(entityId, mc.theWorld);
             if (entity != null && tags != null) {
-                entity.readFromNBT((NBTTagCompound) tags.copy());
+                NBTTagCompound previewTags = mc.theWorld.isRemote
+                    ? NbtEditorHelpers.copyWithoutEntityUuid(tags)
+                    : (NBTTagCompound) tags.copy();
+                entity.readFromNBT(previewTags);
             }
             return entity;
         } catch (RuntimeException | LinkageError ignored) {

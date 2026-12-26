@@ -5,7 +5,9 @@ import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
 import com.github.postyizhan.betterquesting.platform.fml.MiteItemLookup;
 import com.github.postyizhan.betterquesting.platform.fml.mixin.EntityListAccessor;
+import com.github.postyizhan.betterquesting.platform.fml.mixin.EntityUniqueIdAccessor;
 import java.util.List;
+import java.util.UUID;
 import javax.annotation.Nullable;
 import net.minecraft.Block;
 import net.minecraft.Entity;
@@ -17,6 +19,7 @@ import net.minecraft.Minecraft;
 import net.minecraft.NBTBase;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
+import net.minecraft.ReportedException;
 import net.minecraft.World;
 
 /**
@@ -25,6 +28,8 @@ import net.minecraft.World;
  * and {@link EntityList} without Forge registries or {@code FluidRegistry}.
  */
 public final class NbtEditorHelpers {
+    private static final UUID DUMMY_ENTITY_UUID = new UUID(0L, 0L);
+
     private NbtEditorHelpers() {
     }
 
@@ -102,10 +107,43 @@ public final class NbtEditorHelpers {
         if (entity == null || tags == null) {
             return tags;
         }
-        entity.writeToNBTOptional(tags);
+        boolean missingUuid = entity.getUniqueIDSilent() == null;
+        if (missingUuid) {
+            if (entity instanceof EntityUniqueIdAccessor accessor) {
+                accessor.bq$setEntityUniqueID(DUMMY_ENTITY_UUID);
+                try {
+                    entity.writeToNBTOptional(tags);
+                } finally {
+                    accessor.bq$setEntityUniqueID(null);
+                    stripEntityUuid(tags);
+                }
+            } else {
+                // Untransformed headless JVM without Mixin.
+                try {
+                    entity.writeToNBTOptional(tags);
+                } catch (ReportedException | NullPointerException ignored) {
+                } finally {
+                    stripEntityUuid(tags);
+                }
+            }
+        } else {
+            entity.writeToNBTOptional(tags);
+        }
         String id = EntityList.getEntityString(entity);
         tags.setString("id", id != null ? id : "");
         return tags;
+    }
+
+    /** Returns a deep copy of {@code tags} with {@code UUIDMost} and {@code UUIDLeast} removed. */
+    public static NBTTagCompound copyWithoutEntityUuid(NBTTagCompound tags) {
+        NBTTagCompound copy = (NBTTagCompound) tags.copy();
+        stripEntityUuid(copy);
+        return copy;
+    }
+
+    private static void stripEntityUuid(NBTTagCompound tags) {
+        tags.removeTag("UUIDMost");
+        tags.removeTag("UUIDLeast");
     }
 
     @Nullable
@@ -119,7 +157,10 @@ public final class NbtEditorHelpers {
         if (tags == null || world == null || !isEntityCompound(tags)) {
             return null;
         }
-        return EntityList.createEntityFromNBT(tags, world);
+        NBTTagCompound source = world.isRemote
+            ? copyWithoutEntityUuid(tags)
+            : (NBTTagCompound) tags.copy();
+        return EntityList.createEntityFromNBT(source, world);
     }
 
     /**

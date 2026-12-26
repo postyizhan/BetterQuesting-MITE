@@ -20,6 +20,7 @@ import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.Prese
 import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetGUIs;
 import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetTexture;
 import com.github.postyizhan.betterquesting.api2.utils.QuestTranslation;
+import com.github.postyizhan.betterquesting.client.gui2.editors.nbt.NbtEditorHelpers;
 import com.github.postyizhan.betterquesting.client.themes.ThemeRegistry;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskMeeting;
 import java.util.Collections;
@@ -120,7 +121,7 @@ public class GuiEditTaskMeeting extends GuiScreenCanvas implements IVolatileScre
                             String res = EntityList.getEntityString(tmp);
                             task.idName = res != null ? res : TaskMeeting.DEFAULT_TARGET_ID;
                             task.targetTags = new NBTTagCompound();
-                            tmp.writeToNBTOptional(task.targetTags);
+                            NbtEditorHelpers.entityToNbt(tmp, task.targetTags);
                         } else {
                             task.idName = TaskMeeting.DEFAULT_TARGET_ID;
                             task.targetTags = new NBTTagCompound();

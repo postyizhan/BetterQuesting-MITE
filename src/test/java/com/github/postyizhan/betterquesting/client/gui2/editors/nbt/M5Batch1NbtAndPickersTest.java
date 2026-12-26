@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.postyizhan.betterquesting.api.util.BigItemStack;
@@ -35,16 +36,20 @@ import com.github.postyizhan.betterquesting.client.gui2.editors.nbt.callback.Nbt
 import com.github.postyizhan.betterquesting.client.gui2.editors.nbt.callback.NbtItemCallback;
 import com.github.postyizhan.betterquesting.client.themes.ThemeRegistry;
 import com.github.postyizhan.betterquesting.platform.fml.client.BetterQuestingClientMod;
+import com.github.postyizhan.betterquesting.platform.fml.mixin.EntityUniqueIdAccessor;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import net.minecraft.Block;
 import net.minecraft.Entity;
+import net.minecraft.EntityList;
 import net.minecraft.EnumChatFormatting;
 import net.minecraft.NBTBase;
 import net.minecraft.NBTTagByte;
@@ -58,6 +63,7 @@ import net.minecraft.NBTTagList;
 import net.minecraft.NBTTagLong;
 import net.minecraft.NBTTagShort;
 import net.minecraft.NBTTagString;
+import net.minecraft.ReportedException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -432,7 +438,178 @@ class M5Batch1NbtAndPickersTest {
         assertNull(received.get());
     }
 
-    // === 8. PresetGUIs registrations ===
+    // === 8. Client-side entity NBT UUID safety ===
+
+    @Test
+    void copyWithoutEntityUuidStripsUuidTagsWithoutMutatingOriginal() {
+        NBTTagCompound original = new NBTTagCompound("");
+        original.setString("id", "Pig");
+        original.setLong("UUIDMost", 123456L);
+        original.setLong("UUIDLeast", 789012L);
+        original.setString("CustomName", "Babe");
+
+        NBTTagCompound stripped = NbtEditorHelpers.copyWithoutEntityUuid(original);
+        assertNotSame(original, stripped);
+        assertFalse(stripped.hasKey("UUIDMost"));
+        assertFalse(stripped.hasKey("UUIDLeast"));
+        assertEquals("Pig", stripped.getString("id"));
+        assertEquals("Babe", stripped.getString("CustomName"));
+        assertTrue(original.hasKey("UUIDMost"), "Original tag must not be mutated");
+        assertTrue(original.hasKey("UUIDLeast"), "Original tag must not be mutated");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void entityToNbtHandlesNullUuidForBothUntransformedAndAccessorEntities() throws Exception {
+        Field uuidField = Entity.class.getDeclaredField("entityUniqueID");
+        uuidField.setAccessible(true);
+        Field classToStringField = EntityList.class.getDeclaredField("classToStringMapping");
+        classToStringField.setAccessible(true);
+        Map<Class<?>, String> classToString = (Map<Class<?>, String>) classToStringField.get(null);
+
+        Entity untransformed = new Entity(null) {
+            @Override
+            protected void entityInit() {
+            }
+
+            @Override
+            protected void readEntityFromNBT(NBTTagCompound tag) {
+            }
+
+            @Override
+            protected void writeEntityToNBT(NBTTagCompound tag) {
+            }
+        };
+        class AccessorBackedEntity extends Entity implements EntityUniqueIdAccessor {
+            private int setCalls;
+            private UUID lastSet;
+
+            AccessorBackedEntity() {
+                super(null);
+            }
+
+            @Override
+            protected void entityInit() {
+            }
+
+            @Override
+            protected void readEntityFromNBT(NBTTagCompound tag) {
+            }
+
+            @Override
+            protected void writeEntityToNBT(NBTTagCompound tag) {
+                tag.setString("Probe", "written");
+            }
+
+            @Override
+            public void bq$setEntityUniqueID(UUID id) {
+                this.setCalls++;
+                this.lastSet = id;
+                try {
+                    uuidField.set(this, id);
+                } catch (IllegalAccessException e) {
+                    throw new AssertionError(e);
+                }
+            }
+        }
+        AccessorBackedEntity accessorEntity = new AccessorBackedEntity();
+
+        class ThrowingAccessorEntity extends Entity implements EntityUniqueIdAccessor {
+            private int setCalls;
+            private UUID lastSet;
+
+            ThrowingAccessorEntity() {
+                super(null);
+            }
+
+            @Override
+            protected void entityInit() {
+            }
+
+            @Override
+            protected void readEntityFromNBT(NBTTagCompound tag) {
+            }
+
+            @Override
+            protected void writeEntityToNBT(NBTTagCompound tag) {
+                throw new IllegalStateException("boom");
+            }
+
+            @Override
+            public void bq$setEntityUniqueID(UUID id) {
+                this.setCalls++;
+                this.lastSet = id;
+                try {
+                    uuidField.set(this, id);
+                } catch (IllegalAccessException e) {
+                    throw new AssertionError(e);
+                }
+            }
+        }
+        ThrowingAccessorEntity throwingEntity = new ThrowingAccessorEntity();
+
+        classToString.put(untransformed.getClass(), "BqTestUntransformed");
+        classToString.put(accessorEntity.getClass(), "BqTestAccessor");
+        classToString.put(throwingEntity.getClass(), "BqTestThrowing");
+        try {
+            uuidField.set(untransformed, null);
+            NBTTagCompound untransformedOut = new NBTTagCompound("");
+            untransformedOut.setLong("UUIDMost", 11L);
+            untransformedOut.setLong("UUIDLeast", 22L);
+            assertDoesNotThrow(() -> NbtEditorHelpers.entityToNbt(untransformed, untransformedOut));
+            assertFalse(untransformedOut.hasKey("UUIDMost"));
+            assertFalse(untransformedOut.hasKey("UUIDLeast"));
+            assertEquals("BqTestUntransformed", untransformedOut.getString("id"));
+            assertNull(untransformed.getUniqueIDSilent());
+
+            uuidField.set(accessorEntity, null);
+            NBTTagCompound accessorOut = new NBTTagCompound("");
+            assertDoesNotThrow(() -> NbtEditorHelpers.entityToNbt(accessorEntity, accessorOut));
+            assertEquals(2, accessorEntity.setCalls, "Temporary UUID must be set and then cleared");
+            assertNull(accessorEntity.lastSet, "Entity UUID must be restored to null");
+            assertNull(accessorEntity.getUniqueIDSilent());
+            assertEquals("written", accessorOut.getString("Probe"));
+            assertTrue(accessorOut.hasKey("Pos"), "writeToNBT should complete when temporary UUID is assigned");
+            assertFalse(accessorOut.hasKey("UUIDMost"), "Temporary UUIDMost must be stripped");
+            assertFalse(accessorOut.hasKey("UUIDLeast"), "Temporary UUIDLeast must be stripped");
+            assertEquals("BqTestAccessor", accessorOut.getString("id"));
+
+            uuidField.set(throwingEntity, null);
+            NBTTagCompound throwingOut = new NBTTagCompound("");
+            ReportedException thrown = assertThrows(ReportedException.class,
+                () -> NbtEditorHelpers.entityToNbt(throwingEntity, throwingOut));
+            assertInstanceOf(IllegalStateException.class, thrown.getCause());
+            assertEquals(2, throwingEntity.setCalls, "Temporary UUID must be set and cleared even on throw");
+            assertNull(throwingEntity.lastSet, "Entity UUID must be restored to null even on throw");
+            assertNull(throwingEntity.getUniqueIDSilent());
+            assertFalse(throwingOut.hasKey("UUIDMost"), "Temporary UUIDMost must be stripped even on throw");
+            assertFalse(throwingOut.hasKey("UUIDLeast"), "Temporary UUIDLeast must be stripped even on throw");
+        } finally {
+            classToString.remove(untransformed.getClass());
+            classToString.remove(accessorEntity.getClass());
+            classToString.remove(throwingEntity.getClass());
+        }
+    }
+
+    @Test
+    void huntAndMeetingEditorsDoNotCallWriteToNbtOptionalDirectly() throws IOException {
+        String huntSrc = Files.readString(Path.of(
+            "src/main/java/com/github/postyizhan/betterquesting/client/gui2/standard/editors/tasks/GuiEditTaskHunt.java"));
+        String meetingSrc = Files.readString(Path.of(
+            "src/main/java/com/github/postyizhan/betterquesting/client/gui2/standard/editors/tasks/GuiEditTaskMeeting.java"));
+        String panelHuntSrc = Files.readString(Path.of(
+            "src/main/java/com/github/postyizhan/betterquesting/client/gui2/standard/tasks/PanelTaskHunt.java"));
+        assertFalse(huntSrc.contains(".writeToNBTOptional("),
+            "GuiEditTaskHunt must delegate to NbtEditorHelpers.entityToNbt");
+        assertFalse(meetingSrc.contains(".writeToNBTOptional("),
+            "GuiEditTaskMeeting must delegate to NbtEditorHelpers.entityToNbt");
+        assertTrue(huntSrc.contains("NbtEditorHelpers.entityToNbt("));
+        assertTrue(huntSrc.contains("NbtEditorHelpers.copyWithoutEntityUuid("));
+        assertTrue(meetingSrc.contains("NbtEditorHelpers.entityToNbt("));
+        assertTrue(panelHuntSrc.contains("NbtEditorHelpers.copyWithoutEntityUuid("));
+    }
+
+    // === 9. PresetGUIs registrations ===
 
     @Test
     void presetGuiRegistrationsDispatchCorrectly() throws IOException {

@@ -8,6 +8,7 @@
     "EntityLifeObserverMixin",
     "EntityListAccessor",
     "EntityPlayerLifeObserverMixin",
+    "EntityUniqueIdAccessor",
     "EntityXpObserverMixin",
     "ExtraLifeStackMixin",
     "ItemInWorldManagerQuestMixin",

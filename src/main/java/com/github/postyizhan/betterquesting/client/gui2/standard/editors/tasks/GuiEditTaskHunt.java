@@ -20,6 +20,7 @@ import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.Prese
 import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetGUIs;
 import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetTexture;
 import com.github.postyizhan.betterquesting.api2.utils.QuestTranslation;
+import com.github.postyizhan.betterquesting.client.gui2.editors.nbt.NbtEditorHelpers;
 import com.github.postyizhan.betterquesting.client.themes.ThemeRegistry;
 import com.github.postyizhan.betterquesting.platform.fml.mixin.EntityListAccessor;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskHunt;
@@ -120,7 +121,7 @@ public class GuiEditTaskHunt extends GuiScreenCanvas implements IVolatileScreen 
                             String res = EntityList.getEntityString(tmp);
                             task.idName = res != null ? res : TaskHunt.DEFAULT_ID_NAME;
                             task.targetTags = new NBTTagCompound();
-                            tmp.writeToNBTOptional(task.targetTags);
+                            NbtEditorHelpers.entityToNbt(tmp, task.targetTags);
                         } else {
                             task.idName = TaskHunt.DEFAULT_ID_NAME;
                             task.targetTags = new NBTTagCompound();
@@ -194,7 +195,10 @@ public class GuiEditTaskHunt extends GuiScreenCanvas implements IVolatileScreen 
             }
             Entity entity = EntityList.createEntityByName(entityId, mc.theWorld);
             if (entity != null && tags != null) {
-                entity.readFromNBT((NBTTagCompound) tags.copy());
+                NBTTagCompound previewTags = mc.theWorld.isRemote
+                    ? NbtEditorHelpers.copyWithoutEntityUuid(tags)
+                    : (NBTTagCompound) tags.copy();
+                entity.readFromNBT(previewTags);
             }
             return entity;
         } catch (RuntimeException | LinkageError | AssertionError ignored) {
