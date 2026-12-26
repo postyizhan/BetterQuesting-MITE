@@ -31,6 +31,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import javax.annotation.Nullable;
 import net.minecraft.Tessellator;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
@@ -44,6 +45,7 @@ public class CanvasQuestLine extends CanvasScrolling {
     private final int buttonId;
     private final QuestViewContext viewContext;
     private IQuestLine lastQL;
+    private UUID questLineId;
     private int zoomToFitMargin = 24;
     private boolean suppressLineRendering;
     private boolean suppressButtonRendering;
@@ -78,6 +80,41 @@ public class CanvasQuestLine extends CanvasScrolling {
 
     public IQuestLine getQuestLine() {
         return lastQL;
+    }
+
+    public CanvasQuestLine setQuestLineId(@Nullable UUID lineId) {
+        this.questLineId = lineId;
+        return this;
+    }
+
+    @Nullable
+    public UUID getQuestLineId() {
+        if (questLineId != null) {
+            return questLineId;
+        }
+        if (lastQL != null) {
+            for (Map.Entry<UUID, IQuestLine> entry : viewContext.questLines()) {
+                if (entry.getValue() == lastQL) {
+                    return entry.getKey();
+                }
+            }
+        }
+        return null;
+    }
+
+    public QuestViewContext getViewContext() {
+        return viewContext;
+    }
+
+    @Override
+    public CanvasQuestLine enableBlocking(boolean state) {
+        super.enableBlocking(state);
+        return this;
+    }
+
+    @Override
+    public boolean isBlockingEnabled() {
+        return super.isBlockingEnabled();
     }
 
     public void refreshQuestLine() {
@@ -195,6 +232,9 @@ public class CanvasQuestLine extends CanvasScrolling {
     public void setQuestLine(IQuestLine line) {
         this.resetCanvas();
         this.btnList.clear();
+        if (line == null || line != lastQL) {
+            this.questLineId = null;
+        }
         lastQL = line;
         if (line == null) {
             return;
