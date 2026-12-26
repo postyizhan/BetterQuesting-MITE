@@ -3,12 +3,14 @@ package com.github.postyizhan.betterquesting.api2.client.gui;
 import com.github.postyizhan.betterquesting.api.client.gui.misc.IVolatileScreen;
 import com.github.postyizhan.betterquesting.api.storage.BQ_Settings;
 import com.github.postyizhan.betterquesting.api2.client.gui.context.QuestHoverRegistry;
+import com.github.postyizhan.betterquesting.api2.client.gui.controls.PanelTextField;
 import com.github.postyizhan.betterquesting.api2.client.gui.misc.ComparatorGuiDepth;
 import com.github.postyizhan.betterquesting.api2.client.gui.misc.GuiAlign;
 import com.github.postyizhan.betterquesting.api2.client.gui.misc.GuiPadding;
 import com.github.postyizhan.betterquesting.api2.client.gui.misc.GuiRectangle;
 import com.github.postyizhan.betterquesting.api2.client.gui.misc.GuiTransform;
 import com.github.postyizhan.betterquesting.api2.client.gui.misc.IGuiRect;
+import com.github.postyizhan.betterquesting.api2.client.gui.panels.IGuiCanvas;
 import com.github.postyizhan.betterquesting.api2.client.gui.panels.IGuiPanel;
 import com.github.postyizhan.betterquesting.api2.client.gui.popups.PopChoice;
 import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetIcon;
@@ -113,6 +115,41 @@ public class GuiScreenCanvas extends GuiScreen implements IScene {
         if (this.parent instanceof GuiScreenCanvas canvas) {
             canvas.setPreviousScreen(previousScreen);
         }
+    }
+
+    /** Sets only this screen's Esc destination without mutating parent/bookmark chains. */
+    public void setDirectPreviousScreen(GuiScreen previousScreen) {
+        this.previousScreen = previousScreen;
+    }
+
+    public boolean isVolatileScreen() {
+        return this.isVolatile || this instanceof IVolatileScreen;
+    }
+
+    public boolean hasFocusedTextField() {
+        if (popup != null && popup.isEnabled() && containsFocusedTextField(popup)) {
+            return true;
+        }
+        for (IGuiPanel panel : guiPanels) {
+            if (panel.isEnabled() && containsFocusedTextField(panel)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsFocusedTextField(IGuiPanel panel) {
+        if (panel instanceof PanelTextField<?> field) {
+            return field.isFocused();
+        }
+        if (panel instanceof IGuiCanvas canvas) {
+            for (IGuiPanel child : canvas.getChildren()) {
+                if (child.isEnabled() && containsFocusedTextField(child)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public GuiScreenCanvas useMargins(boolean enable) {

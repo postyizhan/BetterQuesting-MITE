@@ -1,3 +1,6 @@
+bq_standard.nei.title=更好任务
+bq_standard.nei.quest_placeholder=任务 - %s
+
 bq_standard.task.fluid=流体任务
 bq_standard.task.advancement=推进任务
 bq_standard.task.tame=驯养任务

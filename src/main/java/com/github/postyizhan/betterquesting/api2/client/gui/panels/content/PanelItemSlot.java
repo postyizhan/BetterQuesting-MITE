@@ -1,6 +1,10 @@
 package com.github.postyizhan.betterquesting.api2.client.gui.panels.content;
 
+import com.github.postyizhan.betterquesting.api.client.gui.misc.IVolatileScreen;
 import com.github.postyizhan.betterquesting.api.util.BigItemStack;
+import com.github.postyizhan.betterquesting.api2.client.gui.GuiScreenCanvas;
+import com.github.postyizhan.betterquesting.api2.client.gui.IScene;
+import com.github.postyizhan.betterquesting.api2.client.gui.SceneController;
 import com.github.postyizhan.betterquesting.api2.client.gui.controls.PanelButtonStorage;
 import com.github.postyizhan.betterquesting.api2.client.gui.misc.GuiPadding;
 import com.github.postyizhan.betterquesting.api2.client.gui.misc.IGuiRect;
@@ -11,6 +15,7 @@ import com.github.postyizhan.betterquesting.api2.client.gui.resources.textures.L
 import com.github.postyizhan.betterquesting.api2.client.gui.resources.textures.SlideShowTexture;
 import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetColor;
 import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetTexture;
+import com.github.postyizhan.betterquesting.compat.emi.EmiCompat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -18,6 +23,7 @@ import net.minecraft.CreativeTabs;
 import net.minecraft.EnumChatFormatting;
 import net.minecraft.ItemStack;
 import net.minecraft.Minecraft;
+import org.lwjgl.input.Keyboard;
 
 /**
  * Item slot button panel ported from upstream {@code PanelItemSlot} for MITE 1.6.4 (no Forge
@@ -27,8 +33,12 @@ import net.minecraft.Minecraft;
 public class PanelItemSlot extends PanelButtonStorage<BigItemStack> {
     private final boolean showCount;
     public final boolean oreDict;
+    private static final long HOVER_STALE_NANOS = 150_000_000L;
+
     private final float interval;
     protected final List<BigItemStack> oreVariants = new ArrayList<>();
+    private boolean hovered;
+    private long lastDrawNanos;
 
     public PanelItemSlot(IGuiRect rect, int id, BigItemStack value) {
         this(rect, id, value, false, false);
@@ -97,6 +107,60 @@ public class PanelItemSlot extends PanelButtonStorage<BigItemStack> {
         }
 
         return this;
+    }
+
+    @Override
+    public void drawPanel(int mx, int my, float partialTick) {
+        IGuiRect bounds = this.getTransform();
+        this.hovered = bounds != null && bounds.contains(mx, my);
+        this.lastDrawNanos = System.nanoTime();
+        super.drawPanel(mx, my, partialTick);
+    }
+
+    @Override
+    public boolean onKeyTyped(char c, int keycode) {
+        if (!isEnabled() || !isHoverFresh() || !EmiCompat.isAvailable()) {
+            return false;
+        }
+        IScene scene = SceneController.getActiveScene();
+        if (scene instanceof IVolatileScreen) {
+            return false;
+        }
+        if (scene instanceof GuiScreenCanvas canvas
+            && (canvas.isVolatileScreen() || canvas.hasFocusedTextField())) {
+            return false;
+        }
+        BigItemStack current = getStoredValue();
+        if (current == null || current.getBaseStack() == null) {
+            return false;
+        }
+        try {
+            if (isModifierKeyDown()) {
+                return false;
+            }
+            if (keycode == Keyboard.KEY_R) {
+                return EmiCompat.displayRecipes(current.getBaseStack());
+            }
+            if (keycode == Keyboard.KEY_U) {
+                return EmiCompat.displayUses(current.getBaseStack());
+            }
+        } catch (LinkageError | RuntimeException ignored) {
+            return false;
+        }
+        return false;
+    }
+
+    public boolean isHoverFresh() {
+        return hovered && (System.nanoTime() - lastDrawNanos) <= HOVER_STALE_NANOS;
+    }
+
+    private static boolean isModifierKeyDown() {
+        return Keyboard.isKeyDown(Keyboard.KEY_LCONTROL)
+            || Keyboard.isKeyDown(Keyboard.KEY_RCONTROL)
+            || Keyboard.isKeyDown(Keyboard.KEY_LMENU)
+            || Keyboard.isKeyDown(Keyboard.KEY_RMENU)
+            || Keyboard.isKeyDown(Keyboard.KEY_LMETA)
+            || Keyboard.isKeyDown(Keyboard.KEY_RMETA);
     }
 
     @Override

@@ -762,3 +762,4 @@ config.name.betterquesting.notificationIconOffsetY=通知图标 Y 偏移
 config.comment.betterquesting.notificationIconOffsetY=通知图标的垂直偏移量。
 betterquesting.msg.editor_unavailable=该编辑器尚未可用。
 gui.cancel=取消
+emi.category.betterquesting.quests=更好任务

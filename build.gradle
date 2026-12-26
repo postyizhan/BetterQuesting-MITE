@@ -58,6 +58,11 @@ dependencies {
     // To add strong dependencies, use "implementation" like above
     // To compile mod integrations(e.g. ModMenu), use "compileOnly"
     // To add mods for running client, use "localRuntime"
+    // Published Maven version on ModdedMITE repo is 1.1.27 (no +1.6.4-MITE+fish suffix).
+    // transitive = false avoids pulling EMI's runtime Gson 2.10.1 / FastUtil into compileClasspath.
+    compileOnly("com.github.MinecraftIsTooEasy:EMI:1.1.27") {
+        transitive = false
+    }
 }
 
 def fmlResolvedFile = configurations.fml.files.iterator().next()

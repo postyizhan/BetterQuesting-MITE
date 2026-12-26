@@ -25,16 +25,20 @@
   - Batch 1（`4ab6ab4`，`4457 / 0 / 0 / 3`，437 份 JUnit XML）：`PopMessage` 对比度修复、`GuiNbtEditor`、`PanelScrollingNBT`（同质 `NBTTagList` 元素类型锁定）、`GuiNbtAdd`、`GuiNbtType`、`GuiItemSelection`（打开时拷贝 + `stackSize >= 1` + 通配符 `32767`）、`GuiEntitySelection`，并注册 `PresetGUIs.EDIT_NBT` / `EDIT_ITEM` / `EDIT_ENTITY`。
   - Batch 2（`fc0347b`，`4464 / 0 / 0 / 3`，438 份 JUnit XML）：`GuiFileBrowser`、`ImporterRegistry`、`NativeJsonImporter`（防符号链接逃逸、支持 `FORMAT 3.1.0` 与旧整型 ID、不含 HQM）、`GuiImporters`、`betterquesting:imp` 分片同步通道（缓冲前权限校验、导入挂载 `DirtyPlayerSink`、全量线格式预检），并注册 `PresetGUIs.FILE_EXPLORE`。
   - Batch 3（本提交，`4474 / 0 / 0 / 3`，439 份 JUnit XML）：移植 `GuiEditTaskHunt`、`GuiEditTaskMeeting`、`GuiEditTaskScoreboard` 并注册至 `ClientQuestEditorRegistry`；新增 `betterquesting:edl` 分片战利品编辑通道（不触碰 `LootSyncServerWiring` 既有 ASM 调用边）；移植 `GuiEditLootGroup`、`GuiEditLootEntry`；通过 `MiteStandardItems` 接入 `ItemLootChest` 子类型 `102` 客户端 OP/单人房主门控回调。经独立只读子代理交叉审核修复全部 P1–P3 问题（`ItemLootChest` 102 客户端非 OP 拦截与服务端对齐 `EditorLootServerWiring.isAuthorized`、`GuiEditLootGroup`/`GuiEditLootEntry` 在 `initPanel()` 重解析数据库引用、`RequestSync` 登录令牌门控、新建组/条目后立即刷新权重百分比）。
-- **遗留/推迟项（带入后续里程碑）**：
+- **M6（生态对齐：CB4BQ 4 个物理红石方块 + `retroEMI-MITE` 可选插件）** 已全部完成：
+  - Batch 1（`d426544`，`4486 / 0 / 0 / 3`，440 份 JUnit XML）：移植 `BlockDLB`、`BlockDSB`、`BlockHSB`、`BlockREB`（共享 `BlockCb4BqBase` 与 `Cb4BqActions`，实现红石上升沿触发、OP/命令方块开关门控与可写生命周期守卫）；按安全策略设为创造/管理员专属、不可破坏且无掉落、无生存合成配方，防止非 OP 玩家制作或恶意触发。
+  - Batch 2（本提交，`4494 / 0 / 0 / 3`，441 份 JUnit XML）：以严格可选 `compileOnly`（`transitive = false`）接入 `retroEMI-MITE` `1.1.27`（避免将 EMI 运行时 `Gson 2.10.1` / `FastUtil` 泄漏进编译classpath），`fml.mod.json` 仅注册 `"emi"` 入口与 `"suggests"`（不入 `"depends"`）；新增纯数据 `QuestEmiRecipeData`（防剧透、基于 `QuestDatabase.copyForDefinitionEdit()` 同步快照、4×4 / 16 槽位上限）、零 EMI 依赖懒加载桥 `EmiCompat`/`EmiLookupBridge`（缺 EMI 无崩溃）、`BqEmiPlugin` 与 `compat/emi/client/EmiQuestRecipe`（居中下划线可点击标题、独立 `setDirectPreviousScreen` 不污染 `GuiHome.bookmark` 链路、标题 `startY` 钳位与 GL 颜色复位）；`PanelItemSlot` 支持 `R`/`U` 查询并经交叉审核补齐 `IVolatileScreen`/聚焦文本框/修饰键/150ms 过期悬停守卫；补全 EN/ZH `emi.category.betterquesting.quests` 与 `bq_standard.nei.*` 译文。
+- **遗留/推迟项（刻意排除/保持现状）**：
   - `QuestLoot.json` 在磁盘上仍保持只读（经 `betterquesting:edl` 导入的内存编辑通过 `/bqs_loot default save` 写入 `DefaultLoot.json`）。
-  - HQM 导入器与 Fluid 语义解析/流体选择器（`GuiFluidSelection`）仍按约定排除/推迟。
+  - HQM 导入器与 Fluid 语义解析/流体选择器（`GuiFluidSelection`）仍按约定排除/保持不透明占位与迁移报告。
+  - GTNH 专属可选依赖（`VendingMachine` / `CraftPresence` / `DuraDisplay` / `GTNHLib`）按约定不接入。
   - `GuiTextEditor` Swing 图片文件选择器继续推迟（保持 `PopMessage` 兜底）。
   - `src/guiEvidence/`（仅 `-PbqEvidenceRun` 启用）仍引用已删除的 Stage 5 类，待后续按新版 `api2`/`gui2` 重写。
-  - `ServerConfigStorage` 当前运行时生效：`unrestrictAdminCommands`、`defaultDir`；其余 6 项（`loadDefaultsOnStartup`、`logNullQuests`、`noRewards`、`spawnWithBook`、`syncQuestRewards`、`hideUpdates`）目前仅持久化，待后续里程碑接线。
+  - `ServerConfigStorage` 当前运行时生效：`unrestrictAdminCommands`、`defaultDir`；其余 6 项（`loadDefaultsOnStartup`、`logNullQuests`、`noRewards`、`spawnWithBook`、`syncQuestRewards`、`hideUpdates`）目前仅持久化，待后续接线。
   - `NameSyncClientWiring` 使用全量回包（邀请接受时无 NameCache 增量推送）。
-- **交叉审核协议变更（用户明确指示）**：后续每个批次改用**独立只读 `research` 子代理**做对抗式交叉审核，不再调用 `codex`。M2 Batch 1/2/3 与 M3 Batch 1/2/3 均按此执行。
-- **待办里程碑（暂停等待用户 `runClient` 实机目检 M5 后启动 M6）**：
-  - M6：生态对齐（`CB4BQ` 4 个物理红石方块、`retroEMI-MITE` 集成）。
+- **交叉审核协议变更（用户明确指示）**：后续每个批次改用**独立只读 `research` 子代理**做对抗式交叉审核，不再调用 `codex`。M2 Batch 1/2/3、M3 Batch 1/2/3、M4、M5 与 M6 均按此执行。
+- **待办里程碑（M0–M6 全部里程碑已落地，等待用户 `runClient` 实机验收）**：
+  - M0–M6 主线开发与全量单测已收口；后续仅需用户 `runClient`（含装/不装 `retroEMI-MITE` 两种环境）及专服实机验收。
 
 **早期批次记录**在干净副本 `07fdaae` 上接通目标和奖励的条目保存，见 §12.191。最近真机批次为基于 `e6b3c03` 的 Mac 点节点与领奖取证，字节码、截图、收发日志及两次变异见 §12.188。
 
