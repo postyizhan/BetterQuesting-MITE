@@ -242,7 +242,7 @@ final class EditorQuestServerWiring {
         }
     }
 
-    private static void broadcastRefresh(MinecraftServer server) {
+    static void broadcastRefresh(MinecraftServer server) {
         if (server == null || server.getConfigurationManager() == null) return;
         List<Packet> packets = EditorQuestTransportPackets.encodeS2CRefresh();
         for (Object entry : server.getConfigurationManager().playerEntityList) {

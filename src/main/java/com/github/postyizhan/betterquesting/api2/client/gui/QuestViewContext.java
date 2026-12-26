@@ -6,6 +6,7 @@ import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuest;
 import com.github.postyizhan.betterquesting.api.questing.IQuestDatabase;
 import com.github.postyizhan.betterquesting.api.questing.IQuestLine;
+import com.github.postyizhan.betterquesting.api.questing.IQuestLineDatabase;
 import com.github.postyizhan.betterquesting.api.storage.BQ_Settings;
 import com.github.postyizhan.betterquesting.api.util.BigItemStack;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
@@ -136,6 +137,9 @@ public interface QuestViewContext {
     }
 
     default void createChapter(@Nullable UUID requestedId, @Nullable NBTTagCompound config) {
+    }
+
+    default void importQuests(IQuestDatabase quests, IQuestLineDatabase lines) {
     }
 
     default void editSettings(NBTTagCompound settingsTag) {

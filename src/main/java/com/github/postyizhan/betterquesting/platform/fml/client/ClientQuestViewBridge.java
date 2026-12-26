@@ -4,6 +4,7 @@ import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuest;
 import com.github.postyizhan.betterquesting.api.questing.IQuestDatabase;
 import com.github.postyizhan.betterquesting.api.questing.IQuestLine;
+import com.github.postyizhan.betterquesting.api.questing.IQuestLineDatabase;
 import com.github.postyizhan.betterquesting.api.questing.IQuestLineEntry;
 import com.github.postyizhan.betterquesting.api2.client.gui.QuestViewContext;
 import com.github.postyizhan.betterquesting.client.gui.QuestBookmarks;
@@ -277,6 +278,11 @@ public final class ClientQuestViewBridge implements QuestViewContext {
     @Override
     public void createChapter(@Nullable UUID requestedId, @Nullable NBTTagCompound config) {
         EditorChapterClientWiring.requestCreate(requestedId, config);
+    }
+
+    @Override
+    public void importQuests(IQuestDatabase quests, IQuestLineDatabase lines) {
+        EditorImportClientWiring.requestImport(quests, lines);
     }
 
     @Override

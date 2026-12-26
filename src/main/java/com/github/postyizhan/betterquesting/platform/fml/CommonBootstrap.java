@@ -89,6 +89,7 @@ public final class CommonBootstrap {
         QuestEditServerWiring.registerReader();
         EditorQuestServerWiring.registerReader();
         EditorChapterServerWiring.registerReader();
+        EditorImportServerWiring.registerReader();
         EditorSettingServerWiring.registerReader();
         StationEditServerWiring.registerReader();
         RewardClaimServerWiring.registerReader();
@@ -120,6 +121,7 @@ public final class CommonBootstrap {
                 MutationServerWiring.onPlayerLoggedOut(event.player());
                 EditorQuestServerWiring.onPlayerLoggedOut(event.player());
                 EditorChapterServerWiring.onPlayerLoggedOut(event.player());
+                EditorImportServerWiring.onPlayerLoggedOut(event.player());
             }
         });
         Handlers.Tick.register(new ITickListener() {
@@ -150,6 +152,7 @@ public final class CommonBootstrap {
                 InviteSyncServerWiring.resetConnections();
                 EditorQuestServerWiring.resetConnections();
                 EditorChapterServerWiring.resetConnections();
+                EditorImportServerWiring.resetConnections();
                 loadParties(server, recovery);
                 loadNameCache(server, recovery);
                 loadLifeDatabase(server, recovery);
@@ -1121,6 +1124,7 @@ public final class CommonBootstrap {
         MutationServerWiring.onServerStopping(server);
         EditorQuestServerWiring.resetConnections();
         EditorChapterServerWiring.resetConnections();
+        EditorImportServerWiring.resetConnections();
         onQuestServerStopping(server, worldBeingDeleted);
         if (server == questSettingsServer && questSettingsLifecycle != null) {
             try {

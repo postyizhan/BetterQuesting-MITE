@@ -12,6 +12,7 @@ import com.github.postyizhan.betterquesting.client.gui2.GuiHome;
 import com.github.postyizhan.betterquesting.client.gui2.GuiQuest;
 import com.github.postyizhan.betterquesting.client.gui2.GuiQuestHelp;
 import com.github.postyizhan.betterquesting.client.gui2.GuiQuestLines;
+import com.github.postyizhan.betterquesting.client.gui2.editors.GuiFileBrowser;
 import com.github.postyizhan.betterquesting.client.gui2.editors.GuiTextEditor;
 import com.github.postyizhan.betterquesting.client.gui2.editors.designer.PanelToolController;
 import com.github.postyizhan.betterquesting.client.gui2.editors.nbt.GuiEntitySelection;
@@ -20,6 +21,8 @@ import com.github.postyizhan.betterquesting.client.gui2.editors.nbt.GuiNbtEditor
 import com.github.postyizhan.betterquesting.client.gui2.party.PartyViewContext;
 import com.github.postyizhan.betterquesting.client.gui2.standard.BQSTextures;
 import com.github.postyizhan.betterquesting.client.gui2.standard.GuiLootChest;
+import com.github.postyizhan.betterquesting.client.importers.ImporterRegistry;
+import com.github.postyizhan.betterquesting.client.importers.NativeJsonImporter;
 import com.github.postyizhan.betterquesting.client.themes.ThemeRegistry;
 import com.github.postyizhan.betterquesting.client.toolbox.ToolboxRegistry;
 import com.github.postyizhan.betterquesting.client.toolbox.ToolboxTabMain;
@@ -138,6 +141,10 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
             });
             ThemeRegistry.INSTANCE.setDefaultGui(PresetGUIs.EDIT_ITEM, arg -> new GuiItemSelection(arg.parent, arg.value, arg.callback));
             ThemeRegistry.INSTANCE.setDefaultGui(PresetGUIs.EDIT_ENTITY, arg -> new GuiEntitySelection(arg.parent, arg.value, arg.callback));
+            ThemeRegistry.INSTANCE.setDefaultGui(PresetGUIs.FILE_EXPLORE, arg -> new GuiFileBrowser(arg.parent, arg.callback, arg.root, arg.filter).allowMultiSelect(arg.multiSelect));
+            if (!ImporterRegistry.INSTANCE.getImporters().contains(NativeJsonImporter.INSTANCE)) {
+                ImporterRegistry.INSTANCE.registerImporter(NativeJsonImporter.INSTANCE);
+            }
             ToolboxRegistry.INSTANCE.registerToolTab(
                 new ResourceKey(BetterQuestingConstants.MOD_ID, "main"),
                 ToolboxTabMain.INSTANCE);

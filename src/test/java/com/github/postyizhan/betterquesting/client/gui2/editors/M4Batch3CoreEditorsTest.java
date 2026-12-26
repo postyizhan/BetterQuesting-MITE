@@ -224,10 +224,10 @@ class M4Batch3CoreEditorsTest {
         PEventBroadcaster.INSTANCE.postEvent(new PEventButton(delBtns.get(1)));
         assertEquals(List.of(line2Id), context.deletedChapters);
 
-        // Import falls back to PopMessage
+        // Import opens GuiImporters (no longer falls back to PopMessage)
         PanelButton btnImport = findButtonById(editor, 2);
         PEventBroadcaster.INSTANCE.postEvent(new PEventButton(btnImport));
-        assertTrue(getPopup(editor) instanceof PopMessage);
+        assertNull(getPopup(editor));
     }
 
     // === 4. GuiQuestLineAddRemove ===

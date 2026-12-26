@@ -365,7 +365,7 @@ public class GuiQuestLinesEditor extends GuiScreenCanvas
                 openScreen(this.parent);
             }
             case 1 -> viewContext.createChapter(null, null);
-            case 2 -> openPopup(new PopMessage(QuestTranslation.translate("betterquesting.msg.editor_unavailable")));
+            case 2 -> openScreen(new GuiImporters(this, viewContext));
             case 3 -> {
                 if (selected != null) {
                     savePendingTextChanges();
