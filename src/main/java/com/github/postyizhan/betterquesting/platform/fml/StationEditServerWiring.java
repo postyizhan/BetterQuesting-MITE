@@ -2,6 +2,7 @@ package com.github.postyizhan.betterquesting.platform.fml;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.api.enums.EnumPartyStatus;
+import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.network.operation.MutationRequest;
 import com.github.postyizhan.betterquesting.network.operation.MutationTransportPackets;
 import com.github.postyizhan.betterquesting.network.operation.OperationDeduplicator;
@@ -108,7 +109,7 @@ final class StationEditServerWiring {
         if (station.xCoord != edit.x() || station.yCoord != edit.y() || station.zCoord != edit.z()) {
             throw new Refused("Submit station coordinates do not match the request.");
         }
-        if (!editor && !isPartyLeader(parties, station.stationOwner(), playerId)) {
+        if (!editor && !isAuthorizedStationOwner(parties, station.stationOwner(), playerId)) {
             throw new Refused("Only quest editors and the submit station's party leader may edit it.");
         }
         if (station.hasItems()) throw new Refused("Empty both submit station slots before editing it.");
@@ -131,13 +132,24 @@ final class StationEditServerWiring {
 
         station.editBinding(outcome.route() == Route.SETUP ? playerId : null,
             edit.questId(), edit.taskId(), target.save());
+        if (station.getWorldObj() instanceof WorldServer world) {
+            SubmitStationWindow.syncOpenViewers(world, station);
+        }
         return outcome.route();
     }
 
-    private static boolean isPartyLeader(PartyManager parties, UUID stationOwner, UUID playerId) {
-        if (parties == null || stationOwner == null) return false;
-        var party = parties.getParty(stationOwner);
-        return party != null && party.getValue().getStatus(playerId) == EnumPartyStatus.OWNER;
+    private static boolean isAuthorizedStationOwner(PartyManager parties, UUID stationOwner, UUID playerId) {
+        if (stationOwner == null || playerId == null) return false;
+        boolean partiesEnabled = Boolean.TRUE.equals(
+            com.github.postyizhan.betterquesting.storage.QuestSettings.INSTANCE.getProperty(NativeProps.PARTY_ENABLE));
+        if (partiesEnabled && parties == null) {
+            return false;
+        }
+        var party = parties == null ? null : parties.getParty(stationOwner);
+        if (party != null) {
+            return party.getValue().getStatus(playerId) == EnumPartyStatus.OWNER;
+        }
+        return stationOwner.equals(playerId);
     }
 
     private static Target findStation(ServerPlayer player, StationEditPayload edit) {

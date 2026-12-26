@@ -4,12 +4,19 @@ import huix.glacier.api.registry.RegistryIds;
 import huix.glacier.api.registry.sync.remappers.RegistryRemapper;
 import huix.glacier.util.Identifier;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Pattern;
 import net.minecraft.Item;
 
 /** Shared registry and legacy ID lookup for tasks, previews and rewards. */
 public final class MiteItemLookup {
     private static final Pattern CAMEL_CASE = Pattern.compile("([a-z0-9])([A-Z])");
+    private static final Map<String, String> LEGACY_ALIASES = Map.of(
+        "iron_ingot", "ingot_iron",
+        "gold_ingot", "ingot_gold",
+        "golden_apple", "apple_gold",
+        "gunpowder", "sulphur",
+        "planks", "wood");
 
     private MiteItemLookup() {}
 
@@ -28,6 +35,12 @@ public final class MiteItemLookup {
         if (itemId.startsWith("mite:")) return findNumberedItem(itemId.substring("mite:".length()));
         if (!itemId.startsWith("minecraft:")) return null;
         String path = itemId.substring("minecraft:".length());
+        String alias = LEGACY_ALIASES.get(path);
+        Item found = findByLegacyPath(path);
+        return found != null || alias == null ? found : findByLegacyPath(alias);
+    }
+
+    private static Item findByLegacyPath(String path) {
         Item found = null;
         for (Item item : Item.itemsList) {
             if (item == null) continue;

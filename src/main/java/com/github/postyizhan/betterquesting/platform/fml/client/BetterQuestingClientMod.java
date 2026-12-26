@@ -10,12 +10,16 @@ import com.github.postyizhan.betterquesting.client.ClientSettingsStorage;
 import com.github.postyizhan.betterquesting.client.QuestNotification;
 import com.github.postyizhan.betterquesting.client.gui2.GuiHome;
 import com.github.postyizhan.betterquesting.client.gui2.GuiQuest;
+import com.github.postyizhan.betterquesting.client.gui2.GuiQuestHelp;
 import com.github.postyizhan.betterquesting.client.gui2.GuiQuestLines;
 import com.github.postyizhan.betterquesting.client.gui2.party.PartyViewContext;
 import com.github.postyizhan.betterquesting.client.gui2.standard.BQSTextures;
+import com.github.postyizhan.betterquesting.client.gui2.standard.GuiLootChest;
 import com.github.postyizhan.betterquesting.client.themes.ThemeRegistry;
 import com.github.postyizhan.betterquesting.compat.questbook.QuestBookCompat;
+import com.github.postyizhan.betterquesting.network.loot.LootClaimTransportPackets;
 import com.github.postyizhan.betterquesting.network.settings.SettingSyncTransportPackets;
+import com.github.postyizhan.betterquesting.platform.fml.ItemGuideBook;
 import com.github.postyizhan.betterquesting.platform.fml.SubmitStationWindow;
 import fi.dy.masa.malilib.event.InitializationHandler;
 import fi.dy.masa.malilib.event.WorldLoadHandler;
@@ -50,6 +54,13 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
         QuestEditClientWiring.registerReader();
         StandardChannelClientWiring.registerReaders();
         LootSyncClientWiring.registerReader();
+        LootClaimTransportPackets.registerClient((player, frame) -> {
+            Minecraft mc = Minecraft.getMinecraft();
+            if (mc != null && player == mc.thePlayer) {
+                com.github.postyizhan.betterquesting.api2.client.gui.GuiScreenCanvas.openScreen(
+                    GuiLootChest.fromFrame(mc.currentScreen, frame));
+            }
+        });
         NoticeClientWiring.registerReader();
         QuestNotification.registerOverlay();
         WorldLoadHandler.getInstance().registerWorldLoadPreHandler(new IWorldLoadListener() {
@@ -61,7 +72,14 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
                 GuiQuest.resetSessionState();
             }
         });
-        SubmitStationWindow.registerClient(GuiSubmitStation::open);
+        SubmitStationWindow.registerClient(GuiSubmitStation::handleMessage);
+        ItemGuideBook.registerClient(() -> {
+            Minecraft mc = Minecraft.getMinecraft();
+            if (mc != null) {
+                com.github.postyizhan.betterquesting.api2.client.gui.GuiScreenCanvas.openScreen(
+                    new GuiQuestHelp(mc.currentScreen));
+            }
+        });
         QuestBookCompat.registerClient(QuestListScreenOpener::openQuestList);
         ResourceNameTextProcessor.register();
         PanelTextBox.setQuestDatabaseProvider(QuestSyncClientWiring::activeDatabase);

@@ -165,6 +165,30 @@ class StationEditServerWiringTest {
     }
 
     @Test
+    void soloPlacerCanBindAndResetOwnStationWhenNotInAParty() {
+        UUID solo = new UUID(99, 0);
+        station = new TileSubmitStation();
+        station.xCoord = X;
+        station.yCoord = Y;
+        station.zCoord = Z;
+        station.recordPlacement(solo);
+
+        assertEquals("Submit station binding saved.", edit(solo, false, "solo-bind", setup()));
+        assertBinding(station, solo, QUEST, TASK);
+        assertEquals("Submit station reset.", edit(solo, false, "solo-reset", reset()));
+        assertFalse(station.isSetup());
+
+        // When PARTY_ENABLE is true and PartyManager is unavailable (parties == null), fail closed!
+        String denial = "Only quest editors and the submit station's party leader may edit it.";
+        var session = sessions.computeIfAbsent(solo,
+            id -> dedup.openSession(id.toString(), new PlayerIdentity(id, username(id))));
+        StationEditServerWiring.registerReader((player, request) -> reply = wiring.handle(request, session, TOKEN,
+            false, null, quests, edit -> targetPresent ? new StationEditServerWiring.Target(station, this::save) : null));
+        assertEquals(denial, deliver(packet("null-parties", setup())));
+        assertFalse(station.isSetup());
+    }
+
+    @Test
     void unownedStationAndDisabledPartiesDoNotAuthorizeAPartyLeader() {
         NBTTagCompound unowned = snapshot(station);
         unowned.removeTag("stationOwner");

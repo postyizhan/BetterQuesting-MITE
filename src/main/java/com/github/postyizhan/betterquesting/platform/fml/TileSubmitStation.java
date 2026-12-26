@@ -91,6 +91,18 @@ public final class TileSubmitStation extends TileEntity implements ISidedInvento
         return state.isSetup();
     }
 
+    public UUID boundQuestId() {
+        return state.questId();
+    }
+
+    public int boundTaskId() {
+        return state.taskId();
+    }
+
+    public UUID boundOwner() {
+        return state.owner();
+    }
+
     @Override
     public void updateEntity() {
         if (!(worldObj instanceof WorldServer world) || world.isRemote) return;
@@ -139,7 +151,12 @@ public final class TileSubmitStation extends TileEntity implements ISidedInvento
             default -> { }
         }
         boolean reset = SubmitStationPump.postTick(false, ref != null, true, task != null, taskComplete).resetStation();
-        if (reset) state.reset();
+        if (reset) {
+            state.reset();
+            if (worldObj instanceof WorldServer world) {
+                SubmitStationWindow.syncOpenViewers(world, this);
+            }
+        }
         if (inventoryChanged || reset) onInventoryChanged();
     }
 

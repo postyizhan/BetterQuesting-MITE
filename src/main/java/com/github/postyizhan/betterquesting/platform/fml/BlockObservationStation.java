@@ -3,7 +3,6 @@ package com.github.postyizhan.betterquesting.platform.fml;
 import com.github.postyizhan.betterquesting.core.BetterQuestingConstants;
 import net.minecraft.BlockConstants;
 import net.minecraft.BlockContainer;
-import net.minecraft.CreativeTabs;
 import net.minecraft.Entity;
 import net.minecraft.EntityPlayer;
 import net.minecraft.EnumFace;
@@ -21,7 +20,7 @@ final class BlockObservationStation extends BlockContainer {
     BlockObservationStation(int id) {
         super(id, Material.wood, new BlockConstants());
         setHardness(1.0F);
-        setCreativeTab(CreativeTabs.tabRedstone);
+        setCreativeTab(CreativeTabQuesting.tab());
     }
 
     @Override

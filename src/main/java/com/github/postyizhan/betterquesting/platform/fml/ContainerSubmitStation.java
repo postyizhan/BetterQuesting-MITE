@@ -1,5 +1,6 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import java.util.UUID;
 import net.minecraft.Container;
 import net.minecraft.EntityPlayer;
 import net.minecraft.IInventory;
@@ -19,7 +20,12 @@ public final class ContainerSubmitStation extends Container {
     private static final int BOUND_PROPERTY = 0;
 
     private final TileSubmitStation station;
+    private int stationX;
+    private int stationY;
+    private int stationZ;
     private boolean bound;
+    private UUID questId;
+    private int taskId = -1;
     private boolean sentBound;
 
     ContainerSubmitStation(EntityPlayer player, TileSubmitStation station) {
@@ -51,6 +57,82 @@ public final class ContainerSubmitStation extends Container {
 
     public static ContainerSubmitStation client(EntityPlayer player) {
         return new ContainerSubmitStation(player, null);
+    }
+
+    public static ContainerSubmitStation client(
+        EntityPlayer player,
+        int x,
+        int y,
+        int z,
+        boolean bound,
+        UUID questId,
+        int taskId
+    ) {
+        ContainerSubmitStation container = new ContainerSubmitStation(player, null);
+        container.stationX = x;
+        container.stationY = y;
+        container.stationZ = z;
+        container.applyBinding(bound, questId, taskId);
+        return container;
+    }
+
+    public TileSubmitStation station() {
+        return station;
+    }
+
+    public int stationX() {
+        return station != null ? station.xCoord : stationX;
+    }
+
+    public int stationY() {
+        return station != null ? station.yCoord : stationY;
+    }
+
+    public int stationZ() {
+        return station != null ? station.zCoord : stationZ;
+    }
+
+    public UUID questId() {
+        return station != null ? station.boundQuestId() : questId;
+    }
+
+    public int taskId() {
+        return station != null ? station.boundTaskId() : taskId;
+    }
+
+    public void applyBinding(boolean bound, UUID questId, int taskId) {
+        this.bound = bound && questId != null && taskId >= 0;
+        this.questId = this.bound ? questId : null;
+        this.taskId = this.bound ? taskId : -1;
+    }
+
+    /** Repositions player inventory (slots 2..28) and hotbar (slots 29..37). */
+    public void moveInventorySlots(int x, int y) {
+        int idx = SLOT_COUNT;
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 9; col++) {
+                Slot slot = getSlot(idx++);
+                slot.xDisplayPosition = x + col * 18;
+                slot.yDisplayPosition = y + row * 18;
+            }
+        }
+        for (int col = 0; col < InventoryPlayer.getHotbarSize(); col++) {
+            Slot slot = getSlot(idx++);
+            slot.xDisplayPosition = x + col * 18;
+            slot.yDisplayPosition = y + 58;
+        }
+    }
+
+    public void moveSubmitSlot(int x, int y) {
+        Slot slot = getSlot(SLOT_INPUT);
+        slot.xDisplayPosition = x;
+        slot.yDisplayPosition = y;
+    }
+
+    public void moveReturnSlot(int x, int y) {
+        Slot slot = getSlot(SLOT_OUTPUT);
+        slot.xDisplayPosition = x;
+        slot.yDisplayPosition = y;
     }
 
     @Override

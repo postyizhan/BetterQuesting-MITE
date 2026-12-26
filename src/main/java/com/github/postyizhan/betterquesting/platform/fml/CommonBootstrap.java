@@ -62,7 +62,6 @@ public final class CommonBootstrap {
     private static LifeDatabaseLifecycle lifeDatabaseLifecycle;
     private static Object questLootServer;
     private static QuestLootLifecycle questLootLifecycle;
-    private static LootChestService lootChestService;
     private static LootRegistry questLootGroups;
     private static Catalog lootCatalog;
 
@@ -77,6 +76,8 @@ public final class CommonBootstrap {
         BetterQuestingRegistry.registerTileEntities();
         QuestBookCompat.register();
         MiteExtraLifeItem.register();
+        ItemGuideBook.register();
+        ItemLootChest.register();
         ProbePackets.register();
         LoginSyncServerWiring.registerReader();
         SettingSyncServerWiring.registerReader();
@@ -389,7 +390,7 @@ public final class CommonBootstrap {
     }
 
     private static void loadQuestLoot(MinecraftServer server) {
-        if (server == questLootServer && lootChestService != null) return;
+        if (server == questLootServer && questLootGroups != null) return;
         Optional<LootRegistry> loaded = Optional.empty();
         try {
             QuestLootPersistence persistence = new QuestLootPersistence(
@@ -414,14 +415,9 @@ public final class CommonBootstrap {
                 "BetterQuesting could not load QuestLoot.json. Unopened Loot Chests will be empty",
                 failure);
         }
-        lootChestService = new LootChestService(MiteWorldStorage.resolve(server), loaded.orElseGet(LootRegistry::new));
         questLootGroups = loaded.orElse(null);
         lootCatalog = loaded.map(LootSyncServerWiring::capture).orElse(null);
         questLootServer = server;
-    }
-
-    static LootChestService lootChests(MinecraftServer server) {
-        return server == questLootServer ? lootChestService : null;
     }
 
     static LootRegistry questLootGroups(MinecraftServer server) {
@@ -833,7 +829,6 @@ public final class CommonBootstrap {
         if (questLootLifecycle != null) questLootLifecycle.close();
         questLootServer = null;
         questLootLifecycle = null;
-        lootChestService = null;
         questLootGroups = null;
         lootCatalog = null;
     }
