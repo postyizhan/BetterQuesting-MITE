@@ -13,6 +13,7 @@ import com.github.postyizhan.betterquesting.api2.client.gui.panels.content.Panel
 import com.github.postyizhan.betterquesting.api2.client.gui.resources.colors.GuiColorStatic;
 import com.github.postyizhan.betterquesting.api2.client.gui.resources.textures.ColorTexture;
 import com.github.postyizhan.betterquesting.api2.client.gui.resources.textures.IGuiTexture;
+import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetColor;
 import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetTexture;
 import com.github.postyizhan.betterquesting.api2.utils.QuestTranslation;
 import javax.annotation.Nonnull;
@@ -55,7 +56,8 @@ public class PopMessage extends CanvasEmpty {
 
         cvBox.addPanel(
             new PanelTextBox(new GuiTransform(GuiAlign.FULL_BOX, new GuiPadding(8, 8, 8, 8), 0), message)
-                .setAlignment(1));
+                .setAlignment(1)
+                .setColor(PresetColor.TEXT_MAIN.getColor()));
         PanelButton btn = new PanelButton(
             new GuiTransform(new GuiAnchor(0.5F, 0.6F, 0.5F, 0.6F), -48, 8, 96, 16, 0),
             -1,

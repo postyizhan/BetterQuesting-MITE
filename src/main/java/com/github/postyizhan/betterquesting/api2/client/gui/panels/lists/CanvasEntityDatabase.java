@@ -10,6 +10,8 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import net.minecraft.EntityList;
+import net.minecraft.EntityListEntry;
 
 /**
  * Searchable entity registry list ported for MITE 1.6.4 using {@link EntityListAccessor}.
@@ -24,7 +26,19 @@ public class CanvasEntityDatabase extends CanvasSearch<String, String> {
 
     @Override
     protected Iterator<String> getIterator() {
-        List<String> list = new ArrayList<>(EntityListAccessor.bq$getStringToClassMapping().keySet());
+        List<String> list = new ArrayList<>();
+        try {
+            list.addAll(EntityListAccessor.bq$getStringToClassMapping().keySet());
+        } catch (AssertionError ignored) {
+            // Mixin accessor stub is untransformed inside headless unit tests.
+            if (EntityList.entries != null) {
+                for (Object raw : EntityList.entries) {
+                    if (raw instanceof EntityListEntry entry && entry.name != null) {
+                        list.add(entry.name);
+                    }
+                }
+            }
+        }
         Collections.sort(list);
         return list.iterator();
     }

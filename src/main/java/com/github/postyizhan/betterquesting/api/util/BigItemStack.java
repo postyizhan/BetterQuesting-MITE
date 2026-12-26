@@ -92,6 +92,11 @@ public class BigItemStack {
         return wildcardMetadata;
     }
 
+    public BigItemStack setWildcardMetadata(boolean wildcard) {
+        this.wildcardMetadata = wildcard;
+        return this;
+    }
+
     public ItemStack getBaseStack() {
         return baseStack;
     }

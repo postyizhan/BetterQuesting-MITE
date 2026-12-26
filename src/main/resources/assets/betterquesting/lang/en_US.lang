@@ -758,3 +758,4 @@ config.comment.betterquesting.notificationIconScale=Scale factor for notificatio
 config.name.betterquesting.notificationIconOffsetY=Notification Icon Y Offset
 config.comment.betterquesting.notificationIconOffsetY=Vertical offset for notification icons.
 betterquesting.msg.editor_unavailable=Editor is not available yet.
+gui.cancel=Cancel

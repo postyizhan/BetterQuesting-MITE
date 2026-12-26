@@ -14,6 +14,9 @@ import com.github.postyizhan.betterquesting.client.gui2.GuiQuestHelp;
 import com.github.postyizhan.betterquesting.client.gui2.GuiQuestLines;
 import com.github.postyizhan.betterquesting.client.gui2.editors.GuiTextEditor;
 import com.github.postyizhan.betterquesting.client.gui2.editors.designer.PanelToolController;
+import com.github.postyizhan.betterquesting.client.gui2.editors.nbt.GuiEntitySelection;
+import com.github.postyizhan.betterquesting.client.gui2.editors.nbt.GuiItemSelection;
+import com.github.postyizhan.betterquesting.client.gui2.editors.nbt.GuiNbtEditor;
 import com.github.postyizhan.betterquesting.client.gui2.party.PartyViewContext;
 import com.github.postyizhan.betterquesting.client.gui2.standard.BQSTextures;
 import com.github.postyizhan.betterquesting.client.gui2.standard.GuiLootChest;
@@ -31,6 +34,8 @@ import fi.dy.masa.malilib.event.WorldLoadHandler;
 import fi.dy.masa.malilib.interfaces.IWorldLoadListener;
 import net.fabricmc.api.ClientModInitializer;
 import net.minecraft.Minecraft;
+import net.minecraft.NBTTagCompound;
+import net.minecraft.NBTTagList;
 import net.minecraft.ReloadableResourceManager;
 import net.minecraft.WorldClient;
 
@@ -118,6 +123,21 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
             BQSTextures.registerTextures();
             ThemeRegistry.INSTANCE.setDefaultGui(PresetGUIs.HOME, arg -> new GuiHome(arg.parent));
             ThemeRegistry.INSTANCE.setDefaultGui(PresetGUIs.EDIT_TEXT, arg -> new GuiTextEditor(arg.parent, arg.value, arg.callback));
+            ThemeRegistry.INSTANCE.setDefaultGui(PresetGUIs.EDIT_NBT, arg -> {
+                if (arg.value instanceof NBTTagCompound compound) {
+                    return new GuiNbtEditor(arg.parent, compound, compoundCallback -> {
+                        if (arg.callback != null) arg.callback.setValue(compoundCallback);
+                    });
+                }
+                if (arg.value instanceof NBTTagList list) {
+                    return new GuiNbtEditor(arg.parent, list, listCallback -> {
+                        if (arg.callback != null) arg.callback.setValue(listCallback);
+                    });
+                }
+                return null;
+            });
+            ThemeRegistry.INSTANCE.setDefaultGui(PresetGUIs.EDIT_ITEM, arg -> new GuiItemSelection(arg.parent, arg.value, arg.callback));
+            ThemeRegistry.INSTANCE.setDefaultGui(PresetGUIs.EDIT_ENTITY, arg -> new GuiEntitySelection(arg.parent, arg.value, arg.callback));
             ToolboxRegistry.INSTANCE.registerToolTab(
                 new ResourceKey(BetterQuestingConstants.MOD_ID, "main"),
                 ToolboxTabMain.INSTANCE);
