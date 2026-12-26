@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-BetterQuesting 从 Minecraft 1.7.10 Forge 移植到 **1.6.4-MITE + FishModLoader** 的长程工程。目标平台：MC `1.6.4-MITE` / FML `3.4.2` / RustedIronCore `1.5.0` / ManyLib `2.3.1`（必需独立依赖）/ Java 17。
+BetterQuesting 从 Minecraft 1.7.10 Forge 移植到 **1.6.4-MITE + FishModLoader** 的长程工程。目标平台：MC `1.6.4-MITE` / FML `3.4.3` / RustedIronCore `1.5.7` / ManyLib `2.3.1`（必需独立依赖）/ Java 17。
 
 ## 先读这些
 
@@ -8,12 +8,12 @@ BetterQuesting 从 Minecraft 1.7.10 Forge 移植到 **1.6.4-MITE + FishModLoader
 2. `plan.md` — 总体移植计划。**在仓库根目录，不在 `docs/` 下**（曾有会话按 `docs/plan.md` 找不到而误判文件不存在）。阶段划分与验收标准以它为权威。
 3. `docs/platform-probes.md` — 字节码级平台事实与 blocker。
 
-当前进度：阶段 0–3 完成，**阶段 4（安全网络）进行中**。S2C 登录同步已闭合；C2S 变更框架已接线（含会话内 operation ID 去重）但生产零业务 handler、权限为 `DENY_ALL` 占位。详见 `docs/handoff.md` §4.4。
+当前进度：阶段 0–9 后端逻辑已大量落地；当前主线为与上游 `BetterQuesting/`（GTNH 3.10.2）进行完整功能、GUI（含 `api2.client.gui` 与 `bq_themes.json` 8 套主题）、物品/命令/配置、CB4BQ 与 retroEMI-MITE 对齐。Fluid 仍保持不透明占位保留 + 迁移报告。详见 `docs/handoff.md`。
 
 ## 不可违背的硬规则
 
 1. **每个批次开工前先核实真实状态**：`git log -1 --format=%s`、`git status --porcelain`，测试数按第 5 条实测。不要相信文档里写的数字，也不要相信上一轮的记忆。本项目出现过上下文腐烂导致的虚构"已完成"叙述（handoff §1）。
-2. **任何「上游如此」的断言必须能在 `BetterQuesting-master/` 里指到行号。** 指不到就是虚构。
+2. **任何「上游如此」的断言必须能在 `BetterQuesting/` 里指到行号。** 指不到就是虚构。
 3. **任何 MITE / `net.minecraft` API 断言必须来自 javap 打 loom 重映射中间 jar。** 用 `find ~/.gradle/caches/fml-loom/minecraftMaven -name '*.jar' | grep intermediate` 定位，别复制路径（含随构建变化的 hash 段）。原始 `1.6.4-MITE.jar` 是**混淆**的，按名字 grep 零命中**不构成**「该能力不存在」的证据——这个坑踩过两次。
 4. **关键修复用反转法验证**：临时把修复改回缺陷状态，跑测试，确认恰好是那几个测试失败，再恢复。**不用 `sed` 改多行 Java**（曾损坏方法体），用 Edit 精确替换；反转后先核实文件真实内容再恢复。反转法只证明「测试锁住了行为」，不证明「行为是对的」——后者靠第 6 条。
 5. **测试基线只认 XML**：
@@ -52,10 +52,9 @@ Gradle 默认吞掉测试 stdout；javac 的中文警告在 Git Bash 里显示�
 ## 仓库约定
 
 - 提交信息 `type: 中文描述`（英文半角冒号 + 一个空格），常用 type：`feat` `fix` `test` `docs` `chore`。**不加 AI 署名。**
-- 已提交的上游参考源码：`BetterQuesting-master/`、`ManyLib-main/`。
-- 不提交（已在 `.gitignore`）：`retroEMI-MITE-master/`、`FishModLoader/`、`logs/`、`.pi-subagents/`。
+- 不提交（已在 `.gitignore`）：`BetterQuesting/`、`ManyLib/`（本地独立参考仓库）、`retroEMI-MITE-master/`、`FishModLoader/`、`logs/`、`.pi-subagents/`。
 - 完成新批次后**回头更新 `docs/handoff.md`**，包括基线数字。该文档曾一次性落后 23 个提交、漏掉整个阶段 4。
 
 ## 不要提前动
 
-阶段 5 GUI、EMI 集成（plan.md 阶段 10）、Fluid 语义解析（阶段 3 只做不透明保留 + placeholder + 迁移报告）。
+Fluid 语义解析（保持不透明保留 + placeholder + 迁移报告）、HQM 导入器、GTNH 专属可选依赖（`VendingMachine` / `CraftPresence` / `DuraDisplay` / `GTNHLib`）。
