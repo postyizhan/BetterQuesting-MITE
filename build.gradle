@@ -63,6 +63,15 @@ dependencies {
     compileOnly("com.github.MinecraftIsTooEasy:EMI:1.1.27") {
         transitive = false
     }
+    def withEmi = providers.gradleProperty("withEmi").map { it.toBoolean() }.getOrElse(true)
+    if (withEmi) {
+        // Dev-only runClient/runServer runtime mods for testing optional retroEMI integration.
+        // localRuntime extends only runtimeClasspath (never compileClasspath, test*Classpath, or publishing).
+        // Intentionally omit Gson:2.10.1: gson:2.2.2 precedes it on runClient's classpath (Rule #7),
+        // and only EMI's unrelated RunegateCalculatorScreen persistence calls JsonArray.add(String).
+        localRuntime("com.github.MinecraftIsTooEasy:EMI:1.1.27") { transitive = false }
+        localRuntime("com.github.MinecraftIsTooEasy:FastUtil:8.5.12") { transitive = false }
+    }
 }
 
 def fmlResolvedFile = configurations.fml.files.iterator().next()
