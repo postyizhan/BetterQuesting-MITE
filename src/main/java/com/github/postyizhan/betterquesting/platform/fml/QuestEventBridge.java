@@ -120,6 +120,19 @@ final class QuestEventBridge {
         return task == null ? null : new TaskRef(questId, quest, index, task);
     }
 
+    int onDetectSnapshot(UUID owner, int tick, UUID questId, List<TaskRetrieval.ObservedItem> observed) {
+        if (owner == null || questId == null || observed == null || observed.isEmpty()) return 0;
+        if (!(quests.get(questId) instanceof QuestInstance quest) || !canProgress(quest, owner)) return 0;
+        Batch batch = new Batch(tick, owner);
+        for (var entryTask : quest.getTasks().getEntries()) {
+            if (!(entryTask.getValue() instanceof TaskRetrieval task) || task.consume) continue;
+            var ref = new TaskRef(questId, quest, entryTask.getID(), task);
+            batch.share(ref, player -> task.retrieveItems(player, observed), false);
+        }
+        batch.finish();
+        return batch.changed.size();
+    }
+
     int onSubmit(UUID owner, int tick, TaskRef ref, HeldItem item, int amount, IntConsumer debit) {
         if (ref == null || !(ref.task() instanceof TaskRetrieval task) || !eligible(ref, owner)
             || !reserve(tick, owner)) return 0;
@@ -274,7 +287,11 @@ final class QuestEventBridge {
         } while (completed);
 
         if (!payouts.isEmpty()) partyRewards.issue(payouts);
-        sync.accept(new Changes(changed, global));
+        Map<UUID, Set<UUID>> completedMap = new HashMap<>();
+        for (QuestPlayer qp : completedThisEvent) {
+            completedMap.computeIfAbsent(qp.player(), ignored -> new HashSet<>()).add(qp.quest());
+        }
+        sync.accept(new Changes(changed, global, completedMap));
         return changed.size();
     }
 
@@ -347,5 +364,9 @@ final class QuestEventBridge {
     record Kill(Actor actor, String entityId, String damageType, Predicate<String> subtypeOf,
                 Supplier<NBTTagCompound> tags) {}
     record Interact(Actor actor, HeldItem item, BlockSample block, boolean hit) {}
-    record Changes(Map<UUID, Set<UUID>> players, Set<UUID> globalQuests) {}
+    record Changes(Map<UUID, Set<UUID>> players, Set<UUID> globalQuests, Map<UUID, Set<UUID>> completedQuests) {
+        Changes(Map<UUID, Set<UUID>> players, Set<UUID> globalQuests) {
+            this(players, globalQuests, Map.of());
+        }
+    }
 }

@@ -22,6 +22,7 @@ import com.github.postyizhan.betterquesting.questing.QuestTickDriver;
 import com.github.postyizhan.betterquesting.questing.party.PartyManager;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskLocation;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskMeeting;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskRetrieval;
 import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import com.google.common.base.Suppliers;
 import huix.glacier.api.registry.RegistryIds;
@@ -210,6 +211,76 @@ public final class MiteQuestEvents {
     static QuestEventBridge stationBridge(MinecraftServer server) {
         Session session = current;
         return session != null && session.server() == server && session.isCurrent() ? session.bridge() : null;
+    }
+
+    static boolean detectQuests(ServerPlayer player, java.util.List<UUID> questIds) {
+        Session session = sessionFor(player);
+        if (session == null || editMode() || questIds == null || questIds.isEmpty()) return false;
+        var world = player.worldObj;
+        Actor actor = actor(player, world);
+        if (!actor.canProgress()) return false;
+        int tick = session.server().getTickCounter();
+        boolean changedAny = false;
+        var inv = player.inventory == null ? null : player.inventory.mainInventory;
+        var uniqueIds = new java.util.LinkedHashSet<>(questIds);
+        if (inv != null) {
+            java.util.List<TaskRetrieval.ObservedItem> observed = new java.util.ArrayList<>();
+            for (ItemStack stack : inv) {
+                if (stack == null || stack.stackSize <= 0) continue;
+                HeldItem item = taskItem(stack);
+                if (item.id() == null) continue;
+                observed.add(new TaskRetrieval.ObservedItem(item.matchesId(), item.meta(), item.damageable(), item.tags(), stack.stackSize));
+            }
+            for (UUID questId : uniqueIds) {
+                if (questId == null || !(QuestDatabase.INSTANCE.get(questId) instanceof com.github.postyizhan.betterquesting.questing.QuestInstance quest)) {
+                    continue;
+                }
+                if (!actor.canProgress()) break;
+                if (!observed.isEmpty()) {
+                    changedAny |= session.bridge().onDetectSnapshot(actor.id(), tick, questId, observed) > 0;
+                }
+                for (var entryTask : quest.getTasks().getEntries()) {
+                    if (!(entryTask.getValue() instanceof TaskRetrieval task) || !task.consume) continue;
+                    var ref = new com.github.postyizhan.betterquesting.questing.QuestTickDriver.TaskRef(questId, quest, entryTask.getID(), task);
+                    for (int slot = 0; slot < inv.length; slot++) {
+                        ItemStack stack = inv[slot];
+                        if (stack == null || stack.stackSize <= 0) continue;
+                        HeldItem item = taskItem(stack);
+                        if (item.id() == null) continue;
+                        if (!task.canAcceptItem(actor.id(), item.matchesId(), item.meta(), item.damageable(), item.tags())) {
+                            continue;
+                        }
+                        final int slotIdx = slot;
+                        int taken = session.bridge().onSubmit(actor.id(), tick, ref, item, stack.stackSize, amount -> {
+                            stack.stackSize -= amount;
+                            if (stack.stackSize <= 0) {
+                                inv[slotIdx] = null;
+                            }
+                            player.inventory.onInventoryChanged();
+                        });
+                        if (taken > 0) {
+                            changedAny = true;
+                        }
+                    }
+                }
+            }
+            if (changedAny && player.inventoryContainer != null) {
+                player.inventoryContainer.detectAndSendChanges();
+            }
+        }
+        Scoreboard board = world.getScoreboard();
+        var own = board.func_96510_d(player.getEntityName());
+        var xp = new ExperienceAccess(() -> xpReading(player), player::getExperienceLevel,
+            EntityPlayer::getExperienceRequired, cost -> player.addExperience(-cost));
+        var tasks = QuestTickDriver.pollTasks(QuestDatabase.INSTANCE).stream()
+            .filter(ref -> uniqueIds.contains(ref.questId())).toList();
+        if (!tasks.isEmpty()) {
+            session.polling().pollNow(tick, tasks, new PlayerView(actor, player.playerNetServerHandler,
+                world.provider.dimensionId, player.posX, player.posY, player.posZ, xp, () -> ownScores(player),
+                name -> scoreReading(board, own, name), task -> passesLocationFilters(player, world, task),
+                task -> meetingCount(player, world, task)));
+        }
+        return changedAny;
     }
 
     static boolean skipOptional(ServerPlayer player, UUID quest, int task) {
@@ -427,6 +498,12 @@ public final class MiteQuestEvents {
             Set<UUID> quests = new HashSet<>(changes.globalQuests());
             quests.addAll(changes.players().getOrDefault(id, Set.of()));
             QuestSyncServerWiring.sendProgress(player, quests);
+            Set<UUID> completed = changes.completedQuests().get(id);
+            if (completed != null) {
+                for (UUID questId : completed) {
+                    NoticeServerWiring.sendCompletionNotice(player, questId, QuestDatabase.INSTANCE.get(questId));
+                }
+            }
         }
     }
 

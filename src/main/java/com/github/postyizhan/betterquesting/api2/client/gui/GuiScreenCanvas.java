@@ -23,6 +23,7 @@ import net.minecraft.EnumChatFormatting;
 import net.minecraft.FontRenderer;
 import net.minecraft.GuiButton;
 import net.minecraft.GuiScreen;
+import net.minecraft.Minecraft;
 import net.minecraft.ItemStack;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
@@ -462,6 +463,16 @@ public class GuiScreenCanvas extends GuiScreen implements IScene {
     private void confirmClose(int id) {
         if (id == 0) {
             doClose();
+        }
+    }
+
+    public static void openScreen(GuiScreen screen) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc != null) {
+            mc.displayGuiScreen(screen);
+            if (screen == null && mc.currentScreen == null) {
+                mc.setIngameFocus();
+            }
         }
     }
 

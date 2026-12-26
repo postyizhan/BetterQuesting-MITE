@@ -67,6 +67,28 @@ final class QuestPollingBridge {
         batch.finish();
     }
 
+    /**
+     * Immediate manual poll triggered by {@code DETECT} without requiring {@code tick % 20 == 0}
+     * and without clobbering {@code state.lastTick} used by the scheduled tick poller.
+     */
+    void pollNow(int tick, List<TaskRef> tasks, PlayerView view) {
+        if (!view.actor().canProgress()) {
+            disconnected(view.connection());
+            return;
+        }
+        PlayerPoll state = players.computeIfAbsent(view.connection(), ignored ->
+            new PlayerPoll(view.xp().read().get(), view.initialScores().get()));
+        state.experience.observe(view.xp().read().get());
+        UUID source = view.actor().id();
+        var batch = events.new Batch(tick, source);
+        QuestTickDriver.visitTasks(tasks, 0, Math.min(tasks.size(), QuestEventBridge.TASKS_PER_PLAYER_TICK), ref -> {
+            if (!events.reserve(tick, source)) return false;
+            apply(ref, view, state, batch);
+            return true;
+        });
+        batch.finish();
+    }
+
     private void apply(TaskRef ref, PlayerView view, PlayerPoll state, QuestEventBridge.Batch batch) {
         if (ref.task() instanceof TaskXP xp) {
             long gain = state.experience.gainFor(xp);

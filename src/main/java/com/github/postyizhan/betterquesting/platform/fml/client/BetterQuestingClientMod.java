@@ -1,16 +1,24 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
+import com.github.postyizhan.betterquesting.api.storage.BQ_Settings;
+import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.api2.client.gui.QuestViewContext;
 import com.github.postyizhan.betterquesting.api2.client.gui.panels.content.PanelTextBox;
 import com.github.postyizhan.betterquesting.api2.client.gui.panels.content.ResourceNameTextProcessor;
+import com.github.postyizhan.betterquesting.client.ClientSettingsStorage;
+import com.github.postyizhan.betterquesting.client.QuestNotification;
+import com.github.postyizhan.betterquesting.client.gui2.standard.BQSTextures;
 import com.github.postyizhan.betterquesting.client.themes.ThemeRegistry;
 import com.github.postyizhan.betterquesting.compat.questbook.QuestBookCompat;
 import com.github.postyizhan.betterquesting.network.settings.SettingSyncTransportPackets;
 import com.github.postyizhan.betterquesting.platform.fml.SubmitStationWindow;
 import fi.dy.masa.malilib.event.InitializationHandler;
+import fi.dy.masa.malilib.event.WorldLoadHandler;
+import fi.dy.masa.malilib.interfaces.IWorldLoadListener;
 import net.fabricmc.api.ClientModInitializer;
 import net.minecraft.Minecraft;
 import net.minecraft.ReloadableResourceManager;
+import net.minecraft.WorldClient;
 
 /**
  * Client-only entry point of BetterQuesting, listed under the {@code "client"} entrypoints in
@@ -36,6 +44,14 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
         QuestEditClientWiring.registerReader();
         StandardChannelClientWiring.registerReaders();
         LootSyncClientWiring.registerReader();
+        NoticeClientWiring.registerReader();
+        QuestNotification.registerOverlay();
+        WorldLoadHandler.getInstance().registerWorldLoadPreHandler(new IWorldLoadListener() {
+            @Override
+            public void onWorldLoadPre(WorldClient worldBefore, WorldClient worldAfter, Minecraft mc) {
+                QuestNotification.resetNotices();
+            }
+        });
         SubmitStationWindow.registerClient(GuiSubmitStation::open);
         QuestBookCompat.registerClient(QuestListScreenOpener::openQuestList);
         ResourceNameTextProcessor.register();
@@ -44,10 +60,22 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
         InitializationHandler.getInstance().registerInitializationHandler(() -> {
             QuestListHotkeys.register();
             Minecraft mc = Minecraft.getMinecraft();
+            if (mc != null && mc.mcDataDir != null) {
+                ClientSettingsStorage.load(mc.mcDataDir.toPath().resolve("config").resolve(ClientSettingsStorage.FILE_NAME));
+            }
+            ThemeRegistry.INSTANCE.setThemePersistence(
+                () -> BQ_Settings.curTheme == null || BQ_Settings.curTheme.isBlank()
+                    ? null
+                    : ResourceKey.parse(BQ_Settings.curTheme),
+                id -> {
+                    BQ_Settings.curTheme = id == null ? "betterquesting:light" : id.toString();
+                    ClientSettingsStorage.save();
+                });
             if (mc != null && mc.getResourceManager() instanceof ReloadableResourceManager reloadable) {
                 reloadable.registerReloadListener(ThemeRegistry.INSTANCE);
                 ThemeRegistry.INSTANCE.loadResourceThemes(reloadable);
             }
+            BQSTextures.registerTextures();
         });
     }
 }

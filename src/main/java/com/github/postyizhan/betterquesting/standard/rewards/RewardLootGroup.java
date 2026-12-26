@@ -32,6 +32,10 @@ public final class RewardLootGroup implements IReward {
         return groupId;
     }
 
+    public int rolls() {
+        return rolls;
+    }
+
     @Override
     public boolean canClaim(UUID playerId) {
         return groupId >= 0 && rolls > 0 && rolls <= MAX_ROLLS;

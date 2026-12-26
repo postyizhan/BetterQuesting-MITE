@@ -37,6 +37,10 @@ final class RewardClaimServerWiring {
             RewardClaimTransportPackets.CHANNEL);
     }
 
+    static ClaimAttemptLimiter sharedAttempts() {
+        return attempts;
+    }
+
     static void resetAttempts() {
         attempts = newLimiter();
         proxyAttempts = newLimiter();

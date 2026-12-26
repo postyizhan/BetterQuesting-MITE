@@ -88,6 +88,7 @@ public final class CommonBootstrap {
         QuestEditServerWiring.registerReader();
         StationEditServerWiring.registerReader();
         RewardClaimServerWiring.registerReader();
+        QuestActionServerWiring.registerReader();
         Handlers.Command.register(event -> event.register(new RewardClaimForCommand()));
         Handlers.Command.register(event -> event.register(new LivesAdminCommand()));
         CommandBlockProgressCommand.register();
@@ -129,6 +130,7 @@ public final class CommonBootstrap {
                 loadQuestDatabases(server, recovery);
                 loadQuestProgress(server, recovery);
                 RewardClaimServerWiring.resetAttempts();
+                QuestActionServerWiring.resetAttempts();
                 PartySyncServerWiring.resetRequests();
                 InviteSyncServerWiring.resetConnections();
                 loadParties(server, recovery);
