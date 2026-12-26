@@ -51,7 +51,8 @@ final class LangKeyAudit {
     private static final Pattern KEY = Pattern.compile("[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)+");
     private static final Pattern OWNED = Pattern.compile(
         "(?:betterquesting|bq_standard|untitled|item|tile)\\..+|config\\.(?:name|comment)\\.betterquesting\\..+");
-    private static final Set<String> MINECRAFT_KEYS = Set.of("container.inventory", "commands.generic.permission");
+    private static final Set<String> MINECRAFT_KEYS = Set.of(
+        "container.inventory", "commands.generic.permission", "gui.back", "gui.no", "gui.yes");
     private static final Set<String> TRANSLATORS = Set.of("translate", "I18n.getString", "I18n.getStringParams",
         "StatCollector.translateToLocal", "StatCollector.translateToLocalFormatted",
         "ChatMessageComponent.createFromTranslationKey", "ChatMessageComponent.createFromTranslationWithSubstitutions",

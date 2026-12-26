@@ -8,6 +8,8 @@ import fi.dy.masa.malilib.hotkeys.KeyAction;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntPredicate;
+import org.lwjgl.input.Keyboard;
 
 /**
  * Hotkeys that open the quest book and party screen.
@@ -78,6 +80,22 @@ public final class QuestListHotkeys {
     /** Returns the open-quests hotkey instance that {@link #register()} binds the callback to. */
     static ConfigHotkey openQuests() {
         return OPEN_QUESTS;
+    }
+
+    public static boolean matchesOpenQuestsKey(int keyCode) {
+        return matchesKeyChord(OPEN_QUESTS.getKeybind().getKeys(), keyCode, Keyboard::isKeyDown);
+    }
+
+    public static boolean matchesKeyChord(List<Integer> keys, int triggerKey, IntPredicate isDown) {
+        if (keys == null || keys.isEmpty() || !keys.contains(triggerKey)) {
+            return false;
+        }
+        for (int key : keys) {
+            if (key != triggerKey && !isDown.test(key)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     static String partyKeys() {

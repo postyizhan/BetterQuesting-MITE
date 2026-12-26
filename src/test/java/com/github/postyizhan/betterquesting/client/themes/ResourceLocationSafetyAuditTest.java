@@ -19,8 +19,10 @@ import org.junit.jupiter.api.Test;
  */
 class ResourceLocationSafetyAuditTest {
     private static final List<Path> SCANNED_ROOTS = List.of(
+        Path.of("src/main/java/com/github/postyizhan/betterquesting/api/client"),
         Path.of("src/main/java/com/github/postyizhan/betterquesting/api2"),
         Path.of("src/main/java/com/github/postyizhan/betterquesting/client/themes"),
+        Path.of("src/main/java/com/github/postyizhan/betterquesting/client/util"),
         Path.of("src/main/java/com/github/postyizhan/betterquesting/api/util/BigItemStack.java"),
         Path.of("src/main/java/com/github/postyizhan/betterquesting/api/util/GuiJsonHelper.java"),
         Path.of("src/main/java/com/github/postyizhan/betterquesting/platform/fml/client/MiteResourceLocations.java"));
@@ -32,11 +34,17 @@ class ResourceLocationSafetyAuditTest {
         "com.gtnewhorizon",
         "com.caedis.duradisplay",
         "org.apache.commons.codec",
+        "org.apache.commons.lang3",
         "it.unimi.dsi.fastutil",
         "gnu.trove",
         "JsonParser.parseString",
         "JsonParser.parseReader",
-        ".deepCopy()");
+        ".deepCopy()",
+        "Stopwatch.createStarted",
+        "PositionedSoundRecord",
+        "getSoundHandler(",
+        "fontRendererObj",
+        "keyBindInventory.getKeyCode(");
 
     @Test
     void portedGuiCoreObeysRuntimeAndResourceLocationRules() throws IOException {

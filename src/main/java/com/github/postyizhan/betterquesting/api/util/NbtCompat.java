@@ -81,6 +81,28 @@ public final class NbtCompat {
         return tag.getId() == 10 ? (NBTTagCompound) tag : null;
     }
 
+    /**
+     * Replaces the element at {@code index} in a {@link NBTTagList} without reflection or an
+     * access widener (MITE's {@code NBTTagList} lacks 1.7.10's {@code func_150304_a}).
+     */
+    public static void setTagAt(NBTTagList list, int index, NBTBase tag) {
+        if (list == null || tag == null || index < 0 || index >= list.tagCount()) {
+            return;
+        }
+        int existingType = list.tagAt(0).getId();
+        if (tag.getId() != existingType) {
+            return;
+        }
+        List<NBTBase> copy = elements(list);
+        copy.set(index, tag);
+        while (list.tagCount() > 0) {
+            list.removeTag(list.tagCount() - 1);
+        }
+        for (NBTBase elem : copy) {
+            list.appendTag(elem);
+        }
+    }
+
     /** Copies a definition for value comparisons across the wire. List element names and empty list types are discarded. */
     public static NBTTagCompound copyWithNormalizedLists(NBTTagCompound nbt) {
         NBTTagCompound copy = new NBTTagCompound(nbt.getName());

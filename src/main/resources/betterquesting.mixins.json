@@ -25,6 +25,7 @@
   ],
   "client": [
     "FontRendererMixin",
+    "client.GuiScreenTransitionMixin",
     "client.IntegratedQuestTooltipTickMixin",
     "client.LootChestOpenWindowMixin",
     "client.NetClientHandlerLoginSyncMixin",

@@ -1,5 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
+import com.github.postyizhan.betterquesting.api2.client.gui.panels.content.PanelTextBox;
+import com.github.postyizhan.betterquesting.api2.client.gui.panels.content.ResourceNameTextProcessor;
 import com.github.postyizhan.betterquesting.client.themes.ThemeRegistry;
 import com.github.postyizhan.betterquesting.compat.questbook.QuestBookCompat;
 import com.github.postyizhan.betterquesting.network.settings.SettingSyncTransportPackets;
@@ -35,6 +37,8 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
         LootSyncClientWiring.registerReader();
         SubmitStationWindow.registerClient(GuiSubmitStation::open);
         QuestBookCompat.registerClient(QuestListScreenOpener::openQuestList);
+        ResourceNameTextProcessor.register();
+        PanelTextBox.setQuestDatabaseProvider(QuestSyncClientWiring::activeDatabase);
         InitializationHandler.getInstance().registerInitializationHandler(() -> {
             QuestListHotkeys.register();
             Minecraft mc = Minecraft.getMinecraft();

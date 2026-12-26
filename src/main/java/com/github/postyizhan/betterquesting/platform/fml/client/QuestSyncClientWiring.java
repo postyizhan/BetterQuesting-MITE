@@ -222,6 +222,16 @@ public final class QuestSyncClientWiring {
         return PRODUCTION.completedQuestIds(handler, viewer);
     }
 
+    /** Returns the remote client quest database when connected to a dedicated server, else the host singleton. */
+    static QuestDatabase activeDatabase() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc != null && !mc.isIntegratedServerRunning()
+            && PRODUCTION.connection != null && PRODUCTION.session != null) {
+            return PRODUCTION.database;
+        }
+        return QuestDatabase.INSTANCE;
+    }
+
     static Optional<QuestDetail> currentDetail(NetClientHandler handler, UUID quest) {
         return PRODUCTION.questDetail(handler, quest);
     }
