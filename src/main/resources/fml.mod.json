@@ -32,7 +32,7 @@
     "fishmodloader": ">=3.4.2",
     "minecraft": "1.6.4-mite",
     "java": ">=17",
-    "rusted_iron_core": ">=1.5.0",
+    "rusted_iron_core": ">=1.5.7",
     "many-lib": ">=2.3.1"
   },
   "accessWidener": "betterquesting.accesswidener"

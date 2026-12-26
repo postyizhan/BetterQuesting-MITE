@@ -41,14 +41,14 @@ dependencies {
     // would let the compiler accept methods that throw NoSuchMethodError in game. See docs/platform-probes.md.
     implementation("com.google.code.gson:gson:2.2.2")
 
-    fml "com.github.MinecraftIsTooEasy:FishModLoader:3.4.2"
-    implementation "com.github.MinecraftIsTooEasy:FishModLoader:3.4.2"
+    fml "com.github.MinecraftIsTooEasy:FishModLoader:3.4.3"
+    implementation "com.github.MinecraftIsTooEasy:FishModLoader:3.4.3"
 
     // The most basic dependency library mod, with a status similar to Fabric API
-    implementation "com.github.MinecraftIsTooEasy:RustedIronCore:1.5.0"
+    implementation "com.github.MinecraftIsTooEasy:RustedIronCore:1.5.7"
     implementation "com.github.MinecraftIsTooEasy:ManyLib:2.3.1"
 
-    // FishModLoader 3.4.2 的 @Inject / @At 是 RUNTIME retention，测试用 ASM 同时检查注解和方法调用
+    // FishModLoader 3.4.3 的 @Inject / @At 是 RUNTIME retention，测试用 ASM 同时检查注解和方法调用
     testImplementation "org.ow2.asm:asm:9.6"
 
     testImplementation platform("org.junit:junit-bom:5.10.2")
