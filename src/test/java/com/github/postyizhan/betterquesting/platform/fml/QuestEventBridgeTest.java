@@ -97,12 +97,12 @@ class QuestEventBridgeTest {
     }
 
     @Test
-    void creativePlayerCannotAdvanceBlockTasks() {
+    void creativePlayerCanAdvanceBlockTasks() {
         TaskBlockBreak task = blockTask(quest(QUEST), 2);
-        assertEquals(0, bridge.onBlockBreak(breakAt(new Actor(PLAYER, true, true, false), 32, POSITION), true));
-        assertEquals(0, task.getUsersProgress(PLAYER)[0]);
-        assertTrue(progress.dirtyPlayersSnapshot().isEmpty());
-        assertTrue(synced.isEmpty());
+        assertEquals(1, bridge.onBlockBreak(breakAt(new Actor(PLAYER, true, true, false), 32, POSITION), true));
+        assertEquals(1, task.getUsersProgress(PLAYER)[0]);
+        assertEquals(Set.of(PLAYER), progress.dirtyPlayersSnapshot());
+        assertEquals(1, synced.size());
     }
 
     @Test

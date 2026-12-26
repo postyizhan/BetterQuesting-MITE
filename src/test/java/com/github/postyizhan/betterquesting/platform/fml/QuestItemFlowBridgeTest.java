@@ -162,17 +162,21 @@ class QuestItemFlowBridgeTest {
     }
 
     @Test
-    void craftDisabledWrongSubtypePreviewAndCreativeDoNotCount() {
+    void craftDisabledWrongSubtypeAndPreviewDoNotCountButCreativeDoes() {
         TaskCrafting task = crafting(quests, 0, 6);
         task.allowCraft = false;
         events.onCrafted(SURVIVOR, 1, PLANKS, 4);
         task.allowCraft = true;
         events.onCrafted(SURVIVOR, 1, new HeldItem(PLANKS.id(), 1, false, null, PLANKS.matchesId()), 4);
         events.onCrafted(SURVIVOR, 1, PLANKS, 0);
-        events.onCrafted(new Actor(PLAYER, true, true, false), 1, PLANKS, 4);
         assertEquals(0, task.getUsersProgress(PLAYER)[0]);
         assertTrue(progress.dirtyPlayersSnapshot().isEmpty());
         assertTrue(sent.isEmpty());
+
+        events.onCrafted(new Actor(PLAYER, true, true, false), 1, PLANKS, 4);
+        assertEquals(4, task.getUsersProgress(PLAYER)[0]);
+        assertEquals(Set.of(PLAYER), progress.dirtyPlayersSnapshot());
+        assertEquals(1, sent.size());
     }
 
     @Test

@@ -44,10 +44,13 @@ import net.minecraft.EntityLivingBase;
 import net.minecraft.EntityPlayer;
 import net.minecraft.EnumGameType;
 import net.minecraft.Item;
+import net.minecraft.ItemCoin;
 import net.minecraft.ItemStack;
+import net.minecraft.MITEContainerCrafting;
 import net.minecraft.MathHelper;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.RaycastCollision;
+import net.minecraft.RecipesArmorDyes;
 import net.minecraft.Score;
 import net.minecraft.ScoreObjective;
 import net.minecraft.Scoreboard;
@@ -88,37 +91,72 @@ public final class MiteQuestEvents {
             CommonBootstrap.questLootGroups(server), () -> onlineRewardPlayers(server));
         var bridge = new QuestEventBridge(QuestDatabase.INSTANCE, parties, progress,
             changes -> sync(server, changes), System::currentTimeMillis, partyRewards);
-        current = new Session(server, Thread.currentThread(), bridge, new QuestPollingBridge(bridge));
+        current = new Session(server, Thread.currentThread(), bridge, new QuestPollingBridge(bridge),
+            new MiteInventoryListener());
     }
 
     static void onServerStopping(MinecraftServer server) {
         Session session = current;
-        if (session != null && session.server() == server) current = null;
+        if (session != null && session.server() == server) {
+            session.inventoryListener().cleanup();
+            current = null;
+        }
     }
 
     static void onPlayerLoggedIn(ServerPlayer player) {
         Session session = sessionFor(player);
-        if (session != null && actor(player, player.worldObj).canProgress() && !editMode()) {
-            session.polling().connected(player.playerNetServerHandler, xpReading(player), ownScores(player));
+        if (session == null) return;
+        Actor actor = actor(player, player.worldObj);
+        if (actor.canProgress()) {
+            session.inventoryListener().ensureAttached(actor.id(), player);
+            session.inventoryListener().schedule(actor.id());
+            if (!editMode()) {
+                session.polling().connected(player.playerNetServerHandler, xpReading(player), ownScores(player));
+            }
         }
     }
 
     static void onPlayerLoggedOut(ServerPlayer player) {
         Session session = sessionFor(player);
-        if (session != null) session.polling().disconnected(player.playerNetServerHandler);
+        if (session != null) {
+            session.inventoryListener().removePlayer(player);
+            session.polling().disconnected(player.playerNetServerHandler);
+        }
     }
 
     static void onServerTick(MinecraftServer server) {
         Session session = current;
         if (session == null || session.server() != server || !session.isCurrent()) return;
+        int tick = server.getTickCounter();
+        session.bridge().drainPending(tick);
+        var manager = server.getConfigurationManager();
+        if (manager == null || manager.playerEntityList.isEmpty()) {
+            if (editMode()) session.polling().reset();
+            return;
+        }
+        Map<UUID, ServerPlayer> onlineById = new HashMap<>();
+        for (Object entry : manager.playerEntityList) {
+            if (!(entry instanceof ServerPlayer player)) continue;
+            Actor actor = actor(player, player.worldObj);
+            if (!actor.canProgress()) continue;
+            onlineById.put(actor.id(), player);
+            session.inventoryListener().ensureAttached(actor.id(), player);
+        }
+        for (UUID playerId : session.inventoryListener().drainScheduled()) {
+            ServerPlayer player = onlineById.get(playerId);
+            if (player == null) continue;
+            try {
+                checkInventoryPassive(session, player, playerId, tick);
+            } catch (RuntimeException failure) {
+                BetterQuestingMod.LOGGER.error("Could not run passive BetterQuesting inventory check for {}",
+                    player.getEntityName(), failure);
+            }
+        }
         if (editMode()) {
             session.polling().reset();
             return;
         }
-        int tick = server.getTickCounter();
-        session.bridge().drainPending(tick);
-        var manager = server.getConfigurationManager();
-        if (!QuestPollingBridge.shouldPoll(tick) || manager == null || manager.playerEntityList.isEmpty()) return;
+        if (!QuestPollingBridge.shouldPoll(tick)) return;
         var tasks = QuestTickDriver.pollTasks(QuestDatabase.INSTANCE);
         for (Object entry : manager.playerEntityList) {
             if (!(entry instanceof ServerPlayer player)) continue;
@@ -213,31 +251,90 @@ public final class MiteQuestEvents {
         return session != null && session.server() == server && session.isCurrent() ? session.bridge() : null;
     }
 
+    private static java.util.List<TaskRetrieval.ObservedItem> observeInventory(ItemStack[] inv) {
+        java.util.List<TaskRetrieval.ObservedItem> observed = new java.util.ArrayList<>();
+        if (inv == null) return observed;
+        for (ItemStack stack : inv) {
+            if (stack == null || stack.stackSize <= 0) continue;
+            HeldItem item = taskItem(stack);
+            if (item.id() == null) continue;
+            observed.add(new TaskRetrieval.ObservedItem(item.matchesId(), item.meta(), item.damageable(), item.tags(),
+                stack.stackSize));
+        }
+        return observed;
+    }
+
+    private static void checkInventoryPassive(Session session, ServerPlayer player, UUID playerId, int tick) {
+        var inv = player.inventory == null ? null : player.inventory.mainInventory;
+        if (inv == null) return;
+        boolean changedAny = false;
+        if (session.bridge().hasEligibleDetectTask(playerId)) {
+            java.util.List<TaskRetrieval.ObservedItem> observed = observeInventory(inv);
+            if (!observed.isEmpty()) {
+                changedAny |= session.bridge().onDetectSnapshotAll(playerId, tick, observed) > 0;
+            }
+        }
+        for (var entry : QuestDatabase.INSTANCE.orderedEntries().toList()) {
+            if (!(entry.getValue() instanceof com.github.postyizhan.betterquesting.questing.QuestInstance quest)) {
+                continue;
+            }
+            if (!session.bridge().canProgress(quest, playerId, false)) continue;
+            UUID questId = entry.getKey();
+            for (var entryTask : quest.getTasks().getEntries()) {
+                if (!(entryTask.getValue() instanceof TaskRetrieval task) || !task.consume || !task.autoConsume) {
+                    continue;
+                }
+                if (task.isComplete(playerId)) continue;
+                var ref = new com.github.postyizhan.betterquesting.questing.QuestTickDriver.TaskRef(
+                    questId, quest, entryTask.getID(), task);
+                for (int slot = 0; slot < inv.length; slot++) {
+                    if (task.isComplete(playerId) || !actor(player, player.worldObj).canProgress()) break;
+                    ItemStack stack = inv[slot];
+                    if (stack == null || stack.stackSize <= 0) continue;
+                    HeldItem item = taskItem(stack);
+                    if (item.id() == null
+                        || !task.canAcceptItem(playerId, item.matchesId(), item.meta(), item.damageable(), item.tags())) {
+                        continue;
+                    }
+                    final int slotIdx = slot;
+                    int taken = session.bridge().onSubmit(playerId, tick, ref, item, stack.stackSize, amount -> {
+                        stack.stackSize -= amount;
+                        if (stack.stackSize <= 0) {
+                            inv[slotIdx] = null;
+                        }
+                        player.inventory.onInventoryChanged();
+                    }, false);
+                    if (taken > 0) {
+                        changedAny = true;
+                    }
+                }
+            }
+        }
+        if (changedAny && player.inventoryContainer != null) {
+            player.inventoryContainer.detectAndSendChanges();
+        }
+    }
+
     static boolean detectQuests(ServerPlayer player, java.util.List<UUID> questIds) {
         Session session = sessionFor(player);
-        if (session == null || editMode() || questIds == null || questIds.isEmpty()) return false;
+        if (session == null || questIds == null || questIds.isEmpty()) return false;
         var world = player.worldObj;
         Actor actor = actor(player, world);
         if (!actor.canProgress()) return false;
+        boolean editMode = editMode();
         int tick = session.server().getTickCounter();
         boolean changedAny = false;
         var inv = player.inventory == null ? null : player.inventory.mainInventory;
         var uniqueIds = new java.util.LinkedHashSet<>(questIds);
         if (inv != null) {
-            java.util.List<TaskRetrieval.ObservedItem> observed = new java.util.ArrayList<>();
-            for (ItemStack stack : inv) {
-                if (stack == null || stack.stackSize <= 0) continue;
-                HeldItem item = taskItem(stack);
-                if (item.id() == null) continue;
-                observed.add(new TaskRetrieval.ObservedItem(item.matchesId(), item.meta(), item.damageable(), item.tags(), stack.stackSize));
-            }
+            java.util.List<TaskRetrieval.ObservedItem> observed = observeInventory(inv);
             for (UUID questId : uniqueIds) {
                 if (questId == null || !(QuestDatabase.INSTANCE.get(questId) instanceof com.github.postyizhan.betterquesting.questing.QuestInstance quest)) {
                     continue;
                 }
                 if (!actor.canProgress()) break;
                 if (!observed.isEmpty()) {
-                    changedAny |= session.bridge().onDetectSnapshot(actor.id(), tick, questId, observed) > 0;
+                    changedAny |= session.bridge().onDetectSnapshot(actor.id(), tick, questId, observed, editMode) > 0;
                 }
                 for (var entryTask : quest.getTasks().getEntries()) {
                     if (!(entryTask.getValue() instanceof TaskRetrieval task) || !task.consume) continue;
@@ -257,7 +354,7 @@ public final class MiteQuestEvents {
                                 inv[slotIdx] = null;
                             }
                             player.inventory.onInventoryChanged();
-                        });
+                        }, editMode);
                         if (taken > 0) {
                             changedAny = true;
                         }
@@ -275,11 +372,12 @@ public final class MiteQuestEvents {
         var tasks = QuestTickDriver.pollTasks(QuestDatabase.INSTANCE).stream()
             .filter(ref -> uniqueIds.contains(ref.questId())).toList();
         if (!tasks.isEmpty()) {
-            session.polling().pollNow(tick, tasks, new PlayerView(actor, player.playerNetServerHandler,
+            changedAny |= session.polling().pollNow(tick, tasks, new PlayerView(actor, player.playerNetServerHandler,
                 world.provider.dimensionId, player.posX, player.posY, player.posZ, xp, () -> ownScores(player),
                 name -> scoreReading(board, own, name), task -> passesLocationFilters(player, world, task),
-                task -> meetingCount(player, world, task)));
+                task -> meetingCount(player, world, task)), editMode);
         }
+        changedAny |= session.bridge().onManualDetectCompleteCheck(actor.id(), tick, uniqueIds, editMode) > 0;
         return changedAny;
     }
 
@@ -289,16 +387,78 @@ public final class MiteQuestEvents {
             session.server().getTickCounter(), quest, task);
     }
 
+    static ItemStack resolveCraftStack(SlotCrafting slot, ItemStack stack) {
+        if (slot == null || stack == null) return null;
+        if (stack.stackSize > 0) {
+            return slot.getStack() == stack ? stack : null;
+        }
+        ItemStack slotStack = slot.getStack();
+        if (slotStack != null && slotStack != stack) return null;
+        ItemStack fallback = slot.crafting_result != null ? slot.crafting_result.item_stack : null;
+        if (fallback == null || fallback.stackSize <= 0) return null;
+        if (stack.itemID != fallback.itemID || stack.getItemSubtype() != fallback.getItemSubtype()) return null;
+        return fallback;
+    }
+
+    /**
+     * Replicates the non-stack safety checks of {@code SlotCrafting.canPlayerCraftItem(EntityPlayer)}
+     * (bytecode lines 9..165) for full-stack shift-click where {@code Container.transferStackInSlot}
+     * already called {@code slot.putStack(null)} before {@code onPickupFromSlot}.
+     */
+    static boolean canPlayerCraftDrainedResult(EntityPlayer player, SlotCrafting slot, ItemStack resolved) {
+        if (player == null || slot == null || resolved == null || slot.crafting_result == null) return false;
+        if (player.isUpperBodyInWeb()) return false;
+        Item item = resolved.getItem();
+        if (item == null) return false;
+        if (player.worldObj != null && player.worldObj.areSkillsEnabled()
+            && !player.hasSkillsForCraftingResult(slot.crafting_result)
+            && (!item.hasQuality() || slot.crafting_result.recipe instanceof RecipesArmorDyes)) {
+            return false;
+        }
+        if (item instanceof ItemCoin coin
+            && player.experience < coin.getExperienceValue() * resolved.stackSize) {
+            return false;
+        }
+        if (player.openContainer != null && player.openContainer.repair_fail_condition != 0) return false;
+        var container = slot.getContainer();
+        if (container != null && container.crafting_result_shown_but_prevented) return false;
+        if (container instanceof MITEContainerCrafting mc
+            && mc.craft_matrix != null && mc.craft_matrix.hasDamagedItem()
+            && (mc.current_crafting_result == null || !mc.current_crafting_result.isRepair())) {
+            return false;
+        }
+        return true;
+    }
+
+    static ItemStack captureCraftStack(
+        EntityPlayer player,
+        SlotCrafting slot,
+        ItemStack stack,
+        java.util.function.BooleanSupplier liveCanCraft,
+        java.util.function.Predicate<ItemStack> drainedCanCraft
+    ) {
+        if (player == null || slot == null || stack == null || player.openContainer != slot.getContainer()
+            || !player.openContainer.canInteractWith(player)) {
+            return null;
+        }
+        ItemStack resolved = resolveCraftStack(slot, stack);
+        if (resolved == null) return null;
+        boolean allowed = slot.getStack() != null ? liveCanCraft.getAsBoolean() : drainedCanCraft.test(resolved);
+        return allowed ? resolved : null;
+    }
+
     public static CraftCapture beforeCraftPickup(ServerPlayer player, SlotCrafting slot, ItemStack stack) {
         try {
             Session session = sessionFor(player);
-            if (session == null || editMode() || player.openContainer != slot.getContainer() || stack == null
-                || stack.stackSize <= 0 || slot.getStack() != stack || !player.openContainer.canInteractWith(player)
-                || !slot.canPlayerCraftItem(player)) return null;
+            if (session == null || slot == null || stack == null) return null;
+            ItemStack resolved = captureCraftStack(player, slot, stack,
+                () -> slot.canPlayerCraftItem(player),
+                drained -> canPlayerCraftDrainedResult(player, slot, drained));
+            if (resolved == null) return null;
             Actor actor = actor(player, player.worldObj);
             if (!actor.canProgress()) return null;
-            HeldItem item = taskItem(stack);
-            return item.id() == null ? null : new CraftCapture(session, actor, item, stack.stackSize);
+            HeldItem item = taskItem(resolved);
+            return item.id() == null ? null : new CraftCapture(session, actor, item, resolved.stackSize);
         } catch (RuntimeException failure) {
             BetterQuestingMod.LOGGER.error("Could not capture BetterQuesting crafting result", failure);
             return null;
@@ -507,7 +667,8 @@ public final class MiteQuestEvents {
         }
     }
 
-    private record Session(MinecraftServer server, Thread thread, QuestEventBridge bridge, QuestPollingBridge polling) {
+    private record Session(MinecraftServer server, Thread thread, QuestEventBridge bridge,
+                           QuestPollingBridge polling, MiteInventoryListener inventoryListener) {
         boolean isCurrent() {
             return current == this && Thread.currentThread() == thread
                 && CommonBootstrap.writableQuestProgress(server) != null;

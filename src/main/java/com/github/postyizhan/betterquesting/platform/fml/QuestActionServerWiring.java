@@ -1,7 +1,6 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
-import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
 import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.api.storage.DBEntry;
@@ -18,7 +17,6 @@ import com.github.postyizhan.betterquesting.platform.api.PlayerIdentity;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardChoice;
-import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -27,7 +25,6 @@ import java.util.Set;
 import java.util.UUID;
 import moddedmite.rustedironcore.network.Network;
 import net.minecraft.EntityPlayer;
-import net.minecraft.EnumGameType;
 import net.minecraft.NetServerHandler;
 import net.minecraft.ServerPlayer;
 import net.minecraft.server.MinecraftServer;
@@ -73,9 +70,6 @@ final class QuestActionServerWiring {
     }
 
     private static void handleDetect(ServerPlayer player, UUID playerId, List<UUID> questIds, long tick) {
-        if (Boolean.TRUE.equals(QuestSettings.INSTANCE.getProperty(NativeProps.EDIT_MODE))) return;
-        EnumGameType mode = player.theItemInWorldManager == null ? null : player.theItemInWorldManager.getGameType();
-        if (mode == EnumGameType.CREATIVE || player.capabilities.isCreativeMode) return;
         if (!detectLimiter.allow(playerId, new UUID(0L, 1L), tick)) return;
         MiteQuestEvents.detectQuests(player, questIds);
     }

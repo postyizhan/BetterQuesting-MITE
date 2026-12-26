@@ -42,6 +42,7 @@ import com.github.postyizhan.betterquesting.api2.utils.QuestTranslation;
 import com.github.postyizhan.betterquesting.client.gui2.editors.GuiQuestEditor;
 import com.github.postyizhan.betterquesting.client.gui2.standard.ClientQuestPanelRegistry;
 import com.github.postyizhan.betterquesting.client.util.GuiTextToggles;
+import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardChoice;
 import java.util.AbstractMap;
 import java.util.ArrayList;
@@ -325,7 +326,7 @@ public class GuiQuest extends GuiScreenCanvas implements IPEventListener, INeeds
             yOffset += 14;
 
             IGuiPanel panel = ClientQuestPanelRegistry.createRewardPanel(
-                new GuiRectangle(0, yOffset, listW, 32, 0),
+                new GuiRectangle(0, 0, listW, 32, 0),
                 entryRef,
                 entry.getID(),
                 reward,
@@ -335,8 +336,13 @@ public class GuiQuest extends GuiScreenCanvas implements IPEventListener, INeeds
                     updateButtons();
                 });
             if (panel != null) {
-                csReward.addPanel(panel);
-                yOffset = Math.max(yOffset, panel.getTransform().getY() + panel.getTransform().getHeight()) + 6;
+                panel.initPanel();
+                int contentH = Math.max(16, panel.getTransform().getHeight() - panel.getTransform().getY());
+                CanvasEmpty wrapper = new CanvasEmpty(new GuiRectangle(0, yOffset, listW, contentH, 1));
+                // Add wrapper to csReward FIRST so wrapper.initPanel() clears before panel is attached.
+                csReward.addPanel(wrapper);
+                wrapper.addPanel(panel);
+                yOffset += contentH + 6;
             }
         }
 
@@ -373,31 +379,31 @@ public class GuiQuest extends GuiScreenCanvas implements IPEventListener, INeeds
             ITask task = entry.getValue();
             if (task == null) continue;
 
-            CanvasTextured card = new CanvasTextured(
-                new GuiRectangle(0, yOffset, listW, 20, 0),
-                PresetTexture.PANEL_MAIN.getTexture());
-            card.addPanel(new PanelTextBox(
-                new GuiRectangle(4, 4, Math.max(0, listW - 8), 14, 0),
+            PanelTextBox header = new PanelTextBox(
+                new GuiRectangle(0, yOffset, listW, 12, 0),
                 (i + 1) + ". " + QuestTranslation.translate(task.getUnlocalisedName())
-            ).setColor(PresetColor.TEXT_HEADER.getColor()));
+            ).setAlignment(1).setColor(PresetColor.TEXT_HEADER.getColor());
+            csTask.addPanel(header);
+            yOffset += 12;
 
-            IGuiPanel panel = ClientQuestPanelRegistry.createTaskPanel(
-                new GuiRectangle(4, 18, Math.max(0, listW - 8), 32, 0),
+            IGuiPanel taskGui = ClientQuestPanelRegistry.createTaskPanel(
+                new GuiRectangle(10, 10, Math.max(16, listW - 20), Math.max(32, csTask.getTransform().getHeight()), 0),
                 entryRef,
                 entry.getID(),
                 task,
                 viewContext);
-            int innerH = 16;
-            if (panel != null) {
-                card.addPanel(panel);
-                innerH = Math.max(16, panel.getTransform().getY() + panel.getTransform().getHeight() + 4 - 18);
+            if (taskGui != null) {
+                taskGui.initPanel();
+                int contentH = Math.max(16, taskGui.getTransform().getHeight() - taskGui.getTransform().getY());
+                int cardH = contentH + 20;
+                CanvasTextured card = new CanvasTextured(
+                    new GuiRectangle(0, yOffset, listW, cardH, 1),
+                    PresetTexture.PANEL_MAIN.getTexture());
+                // Add card to csTask FIRST so card.initPanel() clears before taskGui is attached.
+                csTask.addPanel(card);
+                card.addPanel(taskGui);
+                yOffset += cardH + 6;
             }
-            int cardH = 18 + innerH;
-            if (card.getTransform() instanceof GuiRectangle rect) {
-                rect.h = cardH;
-            }
-            csTask.addPanel(card);
-            yOffset += cardH + 4;
 
             if (orLogic && i + 1 < tasks.size()) {
                 csTask.addPanel(new PanelTextBox(
@@ -423,8 +429,21 @@ public class GuiQuest extends GuiScreenCanvas implements IPEventListener, INeeds
                 && viewContext.isRewardClaimable(questId, quest, viewer));
         }
         if (btnDetect != null) {
-            boolean submittable = quest != null && !viewContext.isQuestComplete(questId, quest, viewer)
-                && viewContext.isUnlocked(quest, viewer);
+            boolean submittable = false;
+            if (quest != null) {
+                boolean incomplete = !viewContext.isQuestComplete(questId, quest, viewer);
+                boolean repeatable = quest.getProperty(NativeProps.REPEAT_TIME) >= 0;
+                boolean canRepeatSubmit = repeatable
+                    && (!(quest instanceof QuestInstance instance) || instance.canSubmit(viewer));
+                if (viewContext.isEditMode()) {
+                    submittable = incomplete || canRepeatSubmit;
+                } else {
+                    boolean unlockedOrLockedProgress = viewContext.isUnlocked(quest, viewer)
+                        || Boolean.TRUE.equals(quest.getProperty(NativeProps.LOCKED_PROGRESS));
+                    submittable = unlockedOrLockedProgress && (incomplete
+                        || (repeatable && quest instanceof QuestInstance instance && instance.canSubmit(viewer)));
+                }
+            }
             btnDetect.setActive(submittable);
         }
     }

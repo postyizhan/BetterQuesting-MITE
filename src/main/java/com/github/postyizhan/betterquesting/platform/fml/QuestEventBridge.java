@@ -17,6 +17,7 @@ import com.github.postyizhan.betterquesting.standard.tasks.TaskOptionalRetrieval
 import com.github.postyizhan.betterquesting.standard.tasks.TaskRetrieval;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -121,25 +122,84 @@ final class QuestEventBridge {
     }
 
     int onDetectSnapshot(UUID owner, int tick, UUID questId, List<TaskRetrieval.ObservedItem> observed) {
+        return onDetectSnapshot(owner, tick, questId, observed, false);
+    }
+
+    int onDetectSnapshot(UUID owner, int tick, UUID questId, List<TaskRetrieval.ObservedItem> observed,
+                         boolean ignoreLock) {
         if (owner == null || questId == null || observed == null || observed.isEmpty()) return 0;
-        if (!(quests.get(questId) instanceof QuestInstance quest) || !canProgress(quest, owner)) return 0;
-        Batch batch = new Batch(tick, owner);
+        if (!(quests.get(questId) instanceof QuestInstance quest) || !canProgress(quest, owner, ignoreLock)) return 0;
+        Batch batch = new Batch(tick, owner, ignoreLock);
         for (var entryTask : quest.getTasks().getEntries()) {
             if (!(entryTask.getValue() instanceof TaskRetrieval task) || task.consume) continue;
             var ref = new TaskRef(questId, quest, entryTask.getID(), task);
-            batch.share(ref, player -> task.retrieveItems(player, observed), false);
+            batch.shareImmediate(ref, player -> task.retrieveItems(player, observed));
         }
         batch.finish();
         return batch.changed.size();
     }
 
+    boolean hasEligibleDetectTask(UUID owner) {
+        if (owner == null) return false;
+        Set<UUID> participants = participants(owner);
+        for (var entry : quests.orderedEntries().toList()) {
+            if (!(entry.getValue() instanceof QuestInstance quest)) continue;
+            for (var entryTask : quest.getTasks().getEntries()) {
+                if (!(entryTask.getValue() instanceof TaskRetrieval task) || task.consume) continue;
+                var ref = new TaskRef(entry.getKey(), quest, entryTask.getID(), task);
+                for (UUID player : participants) {
+                    if (eligible(ref, player, false)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    int onDetectSnapshotAll(UUID owner, int tick, List<TaskRetrieval.ObservedItem> observed) {
+        if (owner == null || observed == null || observed.isEmpty()) return 0;
+        Batch batch = new Batch(tick, owner, false);
+        for (var entry : quests.orderedEntries().toList()) {
+            if (!(entry.getValue() instanceof QuestInstance quest)) continue;
+            if (batch.participants.stream().noneMatch(player -> canProgress(quest, player, false))) continue;
+            for (var entryTask : quest.getTasks().getEntries()) {
+                if (!(entryTask.getValue() instanceof TaskRetrieval task) || task.consume) continue;
+                var ref = new TaskRef(entry.getKey(), quest, entryTask.getID(), task);
+                batch.shareImmediate(ref, player -> task.retrieveItems(player, observed));
+            }
+        }
+        batch.finish();
+        return batch.changed.size();
+    }
+
+    int onManualDetectCompleteCheck(UUID owner, int tick, Collection<UUID> questIds, boolean editMode) {
+        if (owner == null || questIds == null || questIds.isEmpty()) return 0;
+        Map<UUID, Set<UUID>> changed = new HashMap<>();
+        Set<UUID> seen = new LinkedHashSet<>();
+        for (UUID questId : questIds) {
+            if (questId == null || !seen.add(questId)) continue;
+            if (!(quests.get(questId) instanceof QuestInstance quest)) continue;
+            if (quest.isComplete(owner) && !quest.canSubmit(owner)) continue;
+            if (!editMode && !quests.isUnlockedFor(quest, owner)) continue;
+            if (quest.isTaskLogicSatisfied(owner)) {
+                recordChange(changed, owner, questId);
+            }
+        }
+        if (changed.isEmpty()) return 0;
+        return finish(changed, participants(owner), quests.orderedEntries().toList(), owner, editMode, editMode);
+    }
+
     int onSubmit(UUID owner, int tick, TaskRef ref, HeldItem item, int amount, IntConsumer debit) {
-        if (ref == null || !(ref.task() instanceof TaskRetrieval task) || !eligible(ref, owner)
+        return onSubmit(owner, tick, ref, item, amount, debit, false);
+    }
+
+    int onSubmit(UUID owner, int tick, TaskRef ref, HeldItem item, int amount, IntConsumer debit,
+                 boolean ignoreLock) {
+        if (ref == null || !(ref.task() instanceof TaskRetrieval task) || !eligible(ref, owner, ignoreLock)
             || !reserve(tick, owner)) return 0;
         int taken = task.submitItem(owner, item.matchesId(), item.meta(), item.damageable(), item.tags(), amount);
         if (taken == 0) return 0;
         debit.accept(taken);
-        Batch batch = new Batch(tick, owner);
+        Batch batch = new Batch(tick, owner, ignoreLock);
         batch.record(owner, ref.questId());
         batch.share(ref, player -> !player.equals(owner) && task.submitItem(player, item.matchesId(),
             item.meta(), item.damageable(), item.tags(), taken) > 0, true);
@@ -210,7 +270,11 @@ final class QuestEventBridge {
     }
 
     boolean eligible(TaskRef ref, UUID player) {
-        return !ref.task().isComplete(player) && canProgress(ref.quest(), player);
+        return eligible(ref, player, false);
+    }
+
+    boolean eligible(TaskRef ref, UUID player, boolean ignoreLock) {
+        return !ref.task().isComplete(player) && canProgress(ref.quest(), player, ignoreLock);
     }
 
     private Set<UUID> participants(UUID source) {
@@ -241,6 +305,17 @@ final class QuestEventBridge {
 
     private int finish(Map<UUID, Set<UUID>> changed, Set<UUID> participants,
                        List<Map.Entry<UUID, IQuest>> definitions, UUID source) {
+        return finish(changed, participants, definitions, source, false);
+    }
+
+    private int finish(Map<UUID, Set<UUID>> changed, Set<UUID> participants,
+                       List<Map.Entry<UUID, IQuest>> definitions, UUID source, boolean ignoreLock) {
+        return finish(changed, participants, definitions, source, ignoreLock, false);
+    }
+
+    private int finish(Map<UUID, Set<UUID>> changed, Set<UUID> participants,
+                       List<Map.Entry<UUID, IQuest>> definitions, UUID source, boolean ignoreLock,
+                       boolean allowCompleteAlreadySatisfied) {
         if (changed.isEmpty()) return 0;
         Set<UUID> global = new HashSet<>();
         Set<QuestPlayer> completedThisEvent = new HashSet<>();
@@ -259,9 +334,11 @@ final class QuestEventBridge {
                     boolean advanced = updates != null && updates.contains(entry.getKey());
                     boolean prefilled = quest.getProperty(NativeProps.LOCKED_PROGRESS) && quest.taskLogicDone(player) > 0;
                     var questPlayer = new QuestPlayer(entry.getKey(), player);
+                    boolean unlocked = quests.isUnlockedFor(quest, player) || (ignoreLock && advanced);
                     if ((!advanced && !prefilled) || completedThisEvent.contains(questPlayer)
-                        || (quest.isComplete(player) && (!advanced || quest.getCompletionInfo(player) == null))
-                        || !quests.isUnlockedFor(quest, player) || !quest.isTaskLogicSatisfied(player)) continue;
+                        || (quest.isComplete(player)
+                            && (!advanced || (quest.getCompletionInfo(player) == null && !allowCompleteAlreadySatisfied)))
+                        || !unlocked || !quest.isTaskLogicSatisfied(player)) continue;
                     boolean firstCompletion = quest.getCompletionInfo(player) == null;
                     if (player.equals(source)) {
                         boolean ownsNewCompletion = firstCompletion || quest.isPartyRewardExcluded(player);
@@ -302,30 +379,40 @@ final class QuestEventBridge {
         }).add(quest);
     }
 
-    private boolean canProgress(QuestInstance quest, UUID player) {
+    boolean canProgress(QuestInstance quest, UUID player) {
+        return canProgress(quest, player, false);
+    }
+
+    boolean canProgress(QuestInstance quest, UUID player, boolean ignoreLock) {
         return quest.canSubmit(player) && (!quest.isComplete(player) || quest.getCompletionInfo(player) != null)
-            && (quest.getProperty(NativeProps.LOCKED_PROGRESS) || quests.isUnlockedFor(quest, player));
+            && (ignoreLock || quest.getProperty(NativeProps.LOCKED_PROGRESS) || quests.isUnlockedFor(quest, player));
     }
 
     final class Batch {
         private final int tick;
         private final UUID source;
+        private final boolean ignoreLock;
         private final Set<UUID> participants;
         private final Map<UUID, Set<UUID>> changed = new HashMap<>();
 
         Batch(int tick, UUID source) {
+            this(tick, source, false);
+        }
+
+        Batch(int tick, UUID source, boolean ignoreLock) {
             this.tick = tick;
             this.source = source;
+            this.ignoreLock = ignoreLock;
             this.participants = participants(source);
         }
 
         boolean hasEligibleRecipient(TaskRef ref) {
-            return participants.stream().anyMatch(player -> eligible(ref, player));
+            return participants.stream().anyMatch(player -> eligible(ref, player, ignoreLock));
         }
 
         void share(TaskRef ref, Predicate<UUID> apply, boolean sourceReserved) {
             for (UUID player : participants) {
-                if (!eligible(ref, player)) continue;
+                if (!eligible(ref, player, ignoreLock)) continue;
                 if ((sourceReserved && player.equals(source)) || reserve(tick, player)) {
                     if (apply.test(player)) record(player, ref.questId());
                 } else {
@@ -335,12 +422,21 @@ final class QuestEventBridge {
             }
         }
 
+        void shareImmediate(TaskRef ref, Predicate<UUID> apply) {
+            for (UUID player : participants) {
+                if (!eligible(ref, player, ignoreLock)) continue;
+                if (apply.test(player)) record(player, ref.questId());
+            }
+        }
+
         private void record(UUID player, UUID quest) {
             recordChange(changed, player, quest);
         }
 
-        void finish() {
-            if (!changed.isEmpty()) QuestEventBridge.this.finish(changed, participants, quests.orderedEntries().toList(), source);
+        boolean finish() {
+            if (changed.isEmpty()) return false;
+            QuestEventBridge.this.finish(changed, participants, quests.orderedEntries().toList(), source, ignoreLock);
+            return true;
         }
     }
 
@@ -349,7 +445,7 @@ final class QuestEventBridge {
 
     record Actor(UUID id, boolean connected, boolean creative, boolean spectator) {
         boolean canProgress() {
-            return id != null && connected && !creative && !spectator;
+            return id != null && connected && !spectator;
         }
     }
 

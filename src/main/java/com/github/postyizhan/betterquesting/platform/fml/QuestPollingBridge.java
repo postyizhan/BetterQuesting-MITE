@@ -61,7 +61,7 @@ final class QuestPollingBridge {
         var batch = events.new Batch(tick, source);
         state.cursor = QuestTickDriver.visitTasks(tasks, state.cursor, QuestEventBridge.TASKS_PER_PLAYER_TICK, ref -> {
             if (!events.reserve(tick, source)) return false;
-            apply(ref, view, state, batch);
+            apply(ref, view, state, batch, false);
             return true;
         });
         batch.finish();
@@ -71,31 +71,36 @@ final class QuestPollingBridge {
      * Immediate manual poll triggered by {@code DETECT} without requiring {@code tick % 20 == 0}
      * and without clobbering {@code state.lastTick} used by the scheduled tick poller.
      */
-    void pollNow(int tick, List<TaskRef> tasks, PlayerView view) {
+    boolean pollNow(int tick, List<TaskRef> tasks, PlayerView view) {
+        return pollNow(tick, tasks, view, false);
+    }
+
+    boolean pollNow(int tick, List<TaskRef> tasks, PlayerView view, boolean ignoreLock) {
         if (!view.actor().canProgress()) {
             disconnected(view.connection());
-            return;
+            return false;
         }
         PlayerPoll state = players.computeIfAbsent(view.connection(), ignored ->
             new PlayerPoll(view.xp().read().get(), view.initialScores().get()));
         state.experience.observe(view.xp().read().get());
         UUID source = view.actor().id();
-        var batch = events.new Batch(tick, source);
+        var batch = events.new Batch(tick, source, ignoreLock);
         QuestTickDriver.visitTasks(tasks, 0, Math.min(tasks.size(), QuestEventBridge.TASKS_PER_PLAYER_TICK), ref -> {
             if (!events.reserve(tick, source)) return false;
-            apply(ref, view, state, batch);
+            apply(ref, view, state, batch, ignoreLock);
             return true;
         });
-        batch.finish();
+        return batch.finish();
     }
 
-    private void apply(TaskRef ref, PlayerView view, PlayerPoll state, QuestEventBridge.Batch batch) {
+    private void apply(TaskRef ref, PlayerView view, PlayerPoll state, QuestEventBridge.Batch batch,
+                       boolean ignoreLock) {
         if (ref.task() instanceof TaskXP xp) {
             long gain = state.experience.gainFor(xp);
             if (gain <= 0 || !batch.hasEligibleRecipient(ref)) return;
             if (xp.consume) {
                 UUID source = view.actor().id();
-                if (!events.eligible(ref, source)) return;
+                if (!events.eligible(ref, source, ignoreLock)) return;
                 long remaining = xp.remainingGain(source);
                 if (remaining == 0) {
                     batch.share(ref, player -> xp.remainingGain(player) == 0 && xp.applyEarnedXp(player, 1), true);
