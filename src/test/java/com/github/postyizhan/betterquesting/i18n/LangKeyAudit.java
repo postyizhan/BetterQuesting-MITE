@@ -52,7 +52,8 @@ final class LangKeyAudit {
     private static final Pattern OWNED = Pattern.compile(
         "(?:betterquesting|bq_standard|untitled|item|tile)\\..+|config\\.(?:name|comment)\\.betterquesting\\..+");
     private static final Set<String> MINECRAFT_KEYS = Set.of(
-        "advMode.command", "container.inventory", "commands.generic.permission", "gui.back", "gui.done", "gui.no", "gui.yes");
+        "advMode.command", "container.inventory", "commands.generic.permission",
+        "gui.back", "gui.done", "gui.no", "gui.yes", "options.on", "options.off");
     private static final Set<String> TRANSLATORS = Set.of("translate", "I18n.getString", "I18n.getStringParams",
         "StatCollector.translateToLocal", "StatCollector.translateToLocalFormatted",
         "ChatMessageComponent.createFromTranslationKey", "ChatMessageComponent.createFromTranslationWithSubstitutions",
@@ -156,7 +157,9 @@ final class LangKeyAudit {
             public Void visitNewClass(NewClassTree node, Boolean operand) {
                 if (node.getIdentifier() != null && !node.getArguments().isEmpty()) {
                     String type = node.getIdentifier().toString();
-                    if (type.equals("ConfigHotkey")) {
+                    if (type.equals("ConfigHotkey") || type.equals("ConfigString") || type.equals("ConfigBoolean")
+                        || type.equals("ConfigDouble") || type.equals("ConfigInteger")
+                        || type.startsWith("ConfigEnum")) {
                         for (String name : strings(source, node.getArguments().get(0))) {
                             registerName("config.name.", name, "");
                             addUsed("config.comment." + name);

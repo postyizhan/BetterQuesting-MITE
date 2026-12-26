@@ -22,6 +22,7 @@ public final class QuestBookCompat {
     static final Identifier ITEM_ID = new Identifier(BetterQuestingConstants.MOD_ID, "quest_book");
     private static final String ENABLED_PROPERTY = "bq.compat.questBook";
     private static BooleanSupplier openQuestList;
+    private static Item registeredBook;
 
     private final Path recipeFile;
     private RecipeArgs queuedRecipe;
@@ -48,7 +49,12 @@ public final class QuestBookCompat {
     void registerContent(CraftingRecipeRegisterEvent event, SimpleRegistryCompat<?, Item> items) {
         Item registered = items.getValue(items.toKeyType(ITEM_ID));
         Item book = registered instanceof QuestBookItem ? registered : registerItem(items, registered);
+        registeredBook = book;
         applyRecipe(event, book, QuestBookRecipeConfig.load(recipeFile, items));
+    }
+
+    public static Item registeredItem() {
+        return registeredBook;
     }
 
     private static Item registerItem(SimpleRegistryCompat<?, Item> items, Item registered) {

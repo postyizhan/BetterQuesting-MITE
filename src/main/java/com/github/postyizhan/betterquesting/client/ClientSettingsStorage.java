@@ -24,8 +24,13 @@ public final class ClientSettingsStorage {
     private static final JsonParser JSON_PARSER = new JsonParser();
     private static final AtomicFileStorage STORAGE = new AtomicFileStorage();
     private static Path configuredPath;
+    private static Runnable syncListener;
 
     private ClientSettingsStorage() {
+    }
+
+    public static void setSyncListener(Runnable listener) {
+        syncListener = listener;
     }
 
     public static void setPath(Path path) {
@@ -106,6 +111,18 @@ public final class ClientSettingsStorage {
         BQ_Settings.notificationTitleOffsetY = clampInt(readInt(obj, "notificationTitleOffsetY", BQ_Settings.notificationTitleOffsetY), -1000, 1000);
         BQ_Settings.notificationEffectTier = clampInt(readInt(obj, "notificationEffectTier", BQ_Settings.notificationEffectTier), 0, 6);
         BQ_Settings.notificationHintSeen = readBool(obj, "notificationHintSeen", BQ_Settings.notificationHintSeen);
+        BQ_Settings.guiWidth = clampInt(readInt(obj, "guiWidth", BQ_Settings.guiWidth), -1, 4096);
+        BQ_Settings.guiHeight = clampInt(readInt(obj, "guiHeight", BQ_Settings.guiHeight), -1, 4096);
+        BQ_Settings.textWidthCorrection = clampFloat(readFloat(obj, "textWidthCorrection", BQ_Settings.textWidthCorrection), 0.01F, 10.0F);
+        BQ_Settings.viewModeAllQuestLine = readBool(obj, "viewModeAllQuestLine", BQ_Settings.viewModeAllQuestLine);
+        notifySyncListener();
+    }
+
+    private static void notifySyncListener() {
+        Runnable listener = syncListener;
+        if (listener != null) {
+            listener.run();
+        }
     }
 
     public static void saveTo(Path path) {
@@ -151,9 +168,14 @@ public final class ClientSettingsStorage {
                 w.name("notificationTitleOffsetY").value(BQ_Settings.notificationTitleOffsetY);
                 w.name("notificationEffectTier").value(BQ_Settings.notificationEffectTier);
                 w.name("notificationHintSeen").value(BQ_Settings.notificationHintSeen);
+                w.name("guiWidth").value(BQ_Settings.guiWidth);
+                w.name("guiHeight").value(BQ_Settings.guiHeight);
+                w.name("textWidthCorrection").value(finiteFloat(BQ_Settings.textWidthCorrection, 1.0F));
+                w.name("viewModeAllQuestLine").value(BQ_Settings.viewModeAllQuestLine);
                 w.endObject();
                 w.flush();
             });
+            notifySyncListener();
         } catch (IOException ex) {
             BetterQuestingMod.LOGGER.warn("Failed to save client settings to {}", path, ex);
         }

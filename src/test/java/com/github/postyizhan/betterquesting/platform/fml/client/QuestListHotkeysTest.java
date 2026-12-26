@@ -29,12 +29,13 @@ class QuestListHotkeysTest {
 
         assertEquals("betterquesting", configs.getName());
         List<ConfigHotkey> hotkeys = configs.getHotkeys();
-        assertEquals(2, hotkeys.size());
+        assertEquals(3, hotkeys.size());
         assertEquals("betterquesting.openQuests", hotkeys.get(0).getName());
         assertEquals("B", hotkeys.get(0).getKeybind().getStringValue());
         assertSame(QuestListHotkeys.openQuests(), hotkeys.get(0));
         assertEquals("betterquesting.openParty", hotkeys.get(1).getName());
         assertEquals("P", hotkeys.get(1).getKeybind().getStringValue());
+        assertEquals("betterquesting.openConfig", hotkeys.get(2).getName());
         assertEquals("P", QuestListHotkeys.partyKeys());
     }
 

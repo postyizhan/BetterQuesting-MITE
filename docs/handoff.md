@@ -12,9 +12,17 @@
   - Batch 1（`6e10a21`，`4901 / 0 / 0 / 3`）：移植 `INeedsRefresh`、`ClientSettingsStorage`（Gson 2.2.2 + `AtomicFileStorage`）、`NoticeConfig` + `betterquesting:notification` S2C 通道 + ManyLib `RenderEventHandler` 版 `QuestNotification` 经典横幅、`betterquesting:quest_action` C2S 通道（`DETECT` 含 `QuestPollingBridge.pollNow` + `CLAIM_ALL` 复用共享限流器与服务端活性校验）、`BQSTextures`、`ItemSpecResolver`、`ClientQuestPanelRegistry`、全部 12 个任务面板与 7 个奖励面板。
   - Batch 2（`7d8a11d`，`4904 / 0 / 0 / 3`）：移植 `ClientGuiRefresh`、`QuestBookProgress`、扩展 `QuestViewContext`/`ClientQuestViewBridge`（权威 `QuestClaimSession` 与 `questCompletion`、书签持久化返回值、`HomeSplash` 多人同步），移植全部 8 个 Tier 1 界面（`GuiHome`、`GuiQuestLines`、`GuiQuest`、`GuiQuestSearch`、`GuiBookmarks`、`GuiThemes`、`GuiQuestHelp`、`GuiNotificationSettings`）并接入 `WorldLoadHandler` 跨世界状态清理。
   - Batch 3（`4513 / 0 / 0 / 3`，443 份 JUnit XML）：将 `QuestListScreenOpener` 切换至新版 `GuiHome`/`GuiQuestLines`（严格对齐上游 `EventHandler.java:108-122`：`useBookmark` 复用书签并清空 `previousScreen`、`useBookmark && skipHome` 打开包裹 `HOME` 的 `GuiQuestLines`、否则打开 `PresetGUIs.HOME`）；清理被替换的 45 个 Stage 5 扁平任务书主源码及 35 个旧版测试文件，解耦并保留 `PartyPanel`/`MitePartyScreen`/`GuiSubmitStation`（M3 替换）及 `network/quest/*`/`QuestEdit*Wiring`（M4 复用）；更新 `QuestListScreenWiringTest` 与 `LangKeyAudit`。注：`src/guiEvidence/`（仅 `-PbqEvidenceRun` 启用）仍引用旧 Stage 5 类，待后续按新版 `api2`/`gui2` 重写。
-- **交叉审核协议变更（用户明确指示）**：后续每个批次改用**独立只读 `research` 子代理**做对抗式交叉审核，不再调用 `codex`。M2 Batch 1/2/3 均按此执行。
-- **待办里程碑（暂停等待用户 `runClient` 实机目检 M2 后继续）**：
-  - M3：Tier 2 队伍（`GuiPartyCreate`/`Manage`/`Invite`）、提交站（`GuiSubmitStation`）、战利品箱物品/GUI（移除非上游 `LootChestBlock`）、额外生命值/指南书/创造栏、完整命令集（`/bq_admin` 13 子命令等）、ManyLib `SimpleConfigs` 统一配置。
+- **M3（Tier 2 队伍、提交站、战利品箱物品、额外生命三形态、指南书、创造栏、完整命令集与 ManyLib 统一配置）** 已全部完成：
+  - Batch 1（`deb4f1b`，`4398 / 0 / 0 / 3`，428 份 JUnit XML）：移植 `betterquesting:party_action` 通道与服务端限流/权限/邀请门控、解耦 `PartySyncClientWiring`/`InviteSyncClientWiring`、支持 `MEMBER_LIVES`（`LifeDatabase.peekLives`），落地新版 `GuiPartyCreate`/`GuiPartyManage`/`GuiPartyInvite` 与邀请横幅；清理最后 58 个 Stage 5 残留文件（32 主源码 + 5 资源 + 21 测试）。
+  - Batch 2（`76df62d`，`4394 / 0 / 0 / 3`，428 份 JUnit XML）：新增 `CreativeTabQuesting`、`ItemGuideBook`、`MiteExtraLifeItem` 三形态（full/half/quarter + 6 条转换配方），移除非上游 `LootChestBlock` 栈（6 主源码 + 2 测试 + 2 Mixin），移植 `ItemLootChest` + `bq_standard:loot_claim` + `GuiLootChest` 与 `MiteItemLookup.LEGACY_ALIASES`；升级 `TileSubmitStation`/`ContainerSubmitStation`/`SubmitStationWindow` 与新版 `GuiSubmitStation`（`GuiContainerCanvas`）。
+  - Batch 3（本提交，`4407 / 0 / 0 / 3`，431 份 JUnit XML）：移植 `ServerConfigStorage`（`config/betterquesting-server.json`，Gson 2.2.2 + `AtomicFileStorage`）、`QuestDefaultsIo`（严格路径校验 + 先校验 NBT 类型再暂存切换 + 导出 `template.lang` 转义 `%`）、完整命令集（`/bq_admin` 13 子命令、`/bq_user` 4 子命令、`/bq_copyquests`、`/bqs_loot`、`/bq_client show <uuid>` + `ClientCommandChatMixin`）以及 ManyLib `SimpleConfigs` 三页签统一配置（`general`/`notifications`/`hotkey`），补全 29 个新配置项 EN/ZH 译文并通过独立只读子代理交叉审核修复 P0–P3 全部问题（含 `loadStartup()` 避免 ManyLib 过期 JSON 覆盖 `ClientSettingsStorage`、`reset`/`delete` 禁无参清库、移除 `/bq_admin` 中 `QuestEditors.txt` 越权、`/bq_user recover` 在健康存档下拒领并持久化、移除 `/bqs_loot` 的 `unrestrictAdminCommands` 绕过、`options.on/off` 本地化、`handleLives` 空安全、`migrateprogress` 如实提示不支持、结构变更调用 `QuestSyncServerWiring.sendAll` 与 `CommonBootstrap.refreshLootCatalog`）。
+- **遗留/推迟项（带入后续里程碑）**：
+  - `src/guiEvidence/`（仅 `-PbqEvidenceRun` 启用）仍引用已删除的 Stage 5 类，待后续按新版 `api2`/`gui2` 重写。
+  - `ServerConfigStorage` 当前运行时生效：`unrestrictAdminCommands`、`defaultDir`；其余 6 项（`loadDefaultsOnStartup`、`logNullQuests`、`noRewards`、`spawnWithBook`、`syncQuestRewards`、`hideUpdates`）目前仅持久化，待后续里程碑接线。
+  - `NameSyncClientWiring` 使用全量回包（邀请接受时无 NameCache 增量推送）。
+  - `QuestLoot.json` 在磁盘上仍保持只读（`/bqs_loot` 会刷新内存 `lootCatalog`）。
+- **交叉审核协议变更（用户明确指示）**：后续每个批次改用**独立只读 `research` 子代理**做对抗式交叉审核，不再调用 `codex`。M2 Batch 1/2/3 与 M3 Batch 1/2/3 均按此执行。
+- **待办里程碑（暂停等待用户 `runClient` 实机目检 M3 后继续）**：
   - M4：Tier 3 核心编辑器（`GuiDesigner`、任务线/任务/前置/任务目标/奖励/富文本/通知覆盖编辑器）。
   - M5：Tier 4 高级编辑器与选择器（`GuiNbtEditor`、物品/实体选择器、战利品编辑、文件浏览器、导入器）。
   - M6：生态对齐（`CB4BQ` 4 个物理红石方块、`retroEMI-MITE` 插件）。

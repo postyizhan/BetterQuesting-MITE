@@ -78,6 +78,17 @@ public final class QuestSyncServerWiring {
         PRODUCTION.receive(player.mcServer, player, new QuestSyncRequest(false, true, List.copyOf(questIds)));
     }
 
+    static void sendAll(MinecraftServer server) {
+        if (server == null || server.getConfigurationManager() == null) return;
+        for (Object entry : server.getConfigurationManager().playerEntityList) {
+            if (entry instanceof ServerPlayer player
+                && LoginSyncServerWiring.currentConnectionToken(
+                    player.mcServer, player.playerNetServerHandler).isPresent()) {
+                PRODUCTION.receive(player.mcServer, player, new QuestSyncRequest(true, true, List.of()));
+            }
+        }
+    }
+
     /**
      * 处理一条请求。任一参数为 null、gate 不可用、或处理过程中抛出
      * {@link RuntimeException} / {@link Error} 时返回 0 且不抛出——RIC 直接从

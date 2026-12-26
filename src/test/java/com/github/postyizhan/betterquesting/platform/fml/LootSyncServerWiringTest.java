@@ -89,7 +89,7 @@ class LootSyncServerWiringTest {
         PacketReader.serverReaders.remove(CHANNEL);
         LootSyncServerWiring.registerReader();
         assertNotNull(PacketReader.serverReaders.get(CHANNEL));
-        assertEquals(Set.of("initialize/registerReader", "loadQuestLoot/capture"),
+        assertEquals(Set.of("initialize/registerReader", "loadQuestLoot/capture", "refreshLootCatalog/capture"),
             calls(CommonBootstrap.class, LootSyncServerWiring.class));
         assertEquals(Set.of("receiveFromRic/sendOnLogin"),
             calls(LoginSyncServerWiring.class, LootSyncServerWiring.class));

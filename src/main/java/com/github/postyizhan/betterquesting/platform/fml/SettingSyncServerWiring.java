@@ -58,6 +58,15 @@ final class SettingSyncServerWiring {
         }
     }
 
+    static void broadcast(net.minecraft.server.MinecraftServer server) {
+        if (server == null || server.getConfigurationManager() == null) return;
+        for (Object entry : server.getConfigurationManager().playerEntityList) {
+            if (entry instanceof ServerPlayer player) {
+                sendOnLogin(player);
+            }
+        }
+    }
+
     void receive(Object server, Object player, String name, UUID token, SettingSyncCodec.Request request) {
         if (request == SettingSyncCodec.Request.WRITE) {
             RejectionThrottle.Decision report = writeLogs.onRejection(name, clock.getAsLong());

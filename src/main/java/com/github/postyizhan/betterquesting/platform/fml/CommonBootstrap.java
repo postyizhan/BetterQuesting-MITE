@@ -92,7 +92,10 @@ public final class CommonBootstrap {
         RewardClaimServerWiring.registerReader();
         QuestActionServerWiring.registerReader();
         Handlers.Command.register(event -> event.register(new RewardClaimForCommand()));
-        Handlers.Command.register(event -> event.register(new LivesAdminCommand()));
+        Handlers.Command.register(event -> event.register(new BqAdminCommand()));
+        Handlers.Command.register(event -> event.register(new BqUserCommand()));
+        Handlers.Command.register(event -> event.register(new BqCopyProgressCommand()));
+        Handlers.Command.register(event -> event.register(new BqsLootCommand()));
         CommandBlockProgressCommand.register();
         StandardChannelServerWiring.registerReaders();
         LootSyncServerWiring.registerReader();
@@ -126,6 +129,11 @@ public final class CommonBootstrap {
             @Override
             public void onServerStarted(MinecraftServer server) {
                 BetterQuestingMod.LOGGER.info("Dedicated/integrated server start probe observed");
+                if (FishModLoader.CONFIG_DIR != null) {
+                    com.github.postyizhan.betterquesting.storage.ServerConfigStorage.load(
+                        FishModLoader.CONFIG_DIR.toPath().resolve(
+                            com.github.postyizhan.betterquesting.storage.ServerConfigStorage.FILE_NAME));
+                }
                 StorageRecoveryReport recovery = new StorageRecoveryReport();
                 loadIdentityMappings(server);
                 loadQuestSettings(server, recovery);
@@ -426,6 +434,12 @@ public final class CommonBootstrap {
 
     static Catalog lootCatalog(Object server) {
         return server == questLootServer ? lootCatalog : null;
+    }
+
+    static void refreshLootCatalog(MinecraftServer server) {
+        if (server == questLootServer) {
+            lootCatalog = questLootGroups == null ? null : LootSyncServerWiring.capture(questLootGroups);
+        }
     }
 
     static LoadLog questLootLoadLog(QuestLootPersistence.AnalysisResult result) {

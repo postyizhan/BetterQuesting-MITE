@@ -91,6 +91,8 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
             if (mc != null && mc.mcDataDir != null) {
                 ClientSettingsStorage.load(mc.mcDataDir.toPath().resolve("config").resolve(ClientSettingsStorage.FILE_NAME));
             }
+            ClientSettingsStorage.setSyncListener(QuestListHotkeys::syncFromSettings);
+            QuestListHotkeys.configs().loadStartup();
             ThemeRegistry.INSTANCE.setThemePersistence(
                 () -> BQ_Settings.curTheme == null || BQ_Settings.curTheme.isBlank()
                     ? null
