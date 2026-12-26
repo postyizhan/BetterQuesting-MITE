@@ -87,7 +87,7 @@ final class BqUserCommand extends CommandBase {
     }
 
     private static void handleHelp(ServerPlayer player) {
-        Item guide = ItemGuideBook.registeredItem();
+        Item guide = MiteStandardItems.registeredGuideBook();
         if (guide != null) {
             player.inventory.addItemStackToInventoryOrDropIt(new ItemStack(guide, 1, 0));
             if (player.inventoryContainer != null) {

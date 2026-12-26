@@ -12,13 +12,10 @@ import com.github.postyizhan.betterquesting.standard.loot.LootRegistry;
 import com.github.postyizhan.betterquesting.standard.loot.MiteVanillaLootTables;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
 import com.github.postyizhan.betterquesting.storage.QuestSettings;
-import huix.glacier.api.registry.RegistryIds;
-import huix.glacier.api.registry.sync.remappers.RegistryRemapper;
 import huix.glacier.util.Identifier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
-import moddedmite.rustedironcore.api.event.Handlers;
 import moddedmite.rustedironcore.network.Network;
 import net.minecraft.ChatMessageComponent;
 import net.minecraft.CreativeTabs;
@@ -30,18 +27,18 @@ import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
 import net.minecraft.ServerPlayer;
 import net.minecraft.Slot;
-import net.xiaoyu233.fml.reload.utils.IdUtil;
 
 /**
  * Right-click Loot Chest item ported from upstream {@code bq_standard.items.ItemLootChest}
  * (lines 32-257), replacing the non-upstream block chest.
+ * Registration lives in {@link MiteStandardItems} to avoid triggering {@code Item.<clinit>}
+ * during mod entrypoint initialization.
  */
 public final class ItemLootChest extends Item {
     static final Identifier ITEM_ID = new Identifier("bq_standard", "loot_chest");
     private static final int NUM_SUBTYPES = 105;
-    private static ItemLootChest registeredChest;
 
-    private ItemLootChest(int id) {
+    ItemLootChest(int id) {
         super(id, "bq_standard:loot_chest", NUM_SUBTYPES);
         setMaterial(Material.wood);
         setUnlocalizedName("bq_standard.loot_chest");
@@ -50,26 +47,7 @@ public final class ItemLootChest extends Item {
     }
 
     public static Item registeredItem() {
-        return registeredChest;
-    }
-
-    static void register() {
-        Handlers.Crafting.register(event -> {
-            var registry = RegistryRemapper.<Item>getRegistryRemapper(RegistryIds.ITEMS).getRegistry();
-            Item existing = registry.getValue(registry.toKeyType(ITEM_ID));
-            if (existing instanceof ItemLootChest chest) {
-                registeredChest = chest;
-                return;
-            }
-            int id = IdUtil.getNextItemID();
-            int raw = id + 256;
-            if (raw >= Item.itemsList.length || Item.itemsList[raw] != null || existing != null) {
-                throw new IllegalStateException("Loot chest item ID is unavailable: " + raw);
-            }
-            var chest = new ItemLootChest(id);
-            registry.register(chest.itemID, ITEM_ID, chest);
-            registeredChest = chest;
-        });
+        return MiteStandardItems.registeredLootChest();
     }
 
     @Override

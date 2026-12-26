@@ -76,8 +76,7 @@ public final class CommonBootstrap {
         BetterQuestingRegistry.registerTileEntities();
         QuestBookCompat.register();
         MiteExtraLifeItem.register();
-        ItemGuideBook.register();
-        ItemLootChest.register();
+        MiteStandardItems.register();
         ProbePackets.register();
         LoginSyncServerWiring.registerReader();
         SettingSyncServerWiring.registerReader();

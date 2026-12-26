@@ -19,7 +19,7 @@ import com.github.postyizhan.betterquesting.client.themes.ThemeRegistry;
 import com.github.postyizhan.betterquesting.compat.questbook.QuestBookCompat;
 import com.github.postyizhan.betterquesting.network.loot.LootClaimTransportPackets;
 import com.github.postyizhan.betterquesting.network.settings.SettingSyncTransportPackets;
-import com.github.postyizhan.betterquesting.platform.fml.ItemGuideBook;
+import com.github.postyizhan.betterquesting.platform.fml.MiteStandardItems;
 import com.github.postyizhan.betterquesting.platform.fml.SubmitStationWindow;
 import fi.dy.masa.malilib.event.InitializationHandler;
 import fi.dy.masa.malilib.event.WorldLoadHandler;
@@ -73,7 +73,7 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
             }
         });
         SubmitStationWindow.registerClient(GuiSubmitStation::handleMessage);
-        ItemGuideBook.registerClient(() -> {
+        MiteStandardItems.registerGuideClient(() -> {
             Minecraft mc = Minecraft.getMinecraft();
             if (mc != null) {
                 com.github.postyizhan.betterquesting.api2.client.gui.GuiScreenCanvas.openScreen(
