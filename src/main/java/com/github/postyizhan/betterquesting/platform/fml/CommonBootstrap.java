@@ -90,6 +90,7 @@ public final class CommonBootstrap {
         EditorQuestServerWiring.registerReader();
         EditorChapterServerWiring.registerReader();
         EditorImportServerWiring.registerReader();
+        EditorLootServerWiring.registerReader();
         EditorSettingServerWiring.registerReader();
         StationEditServerWiring.registerReader();
         RewardClaimServerWiring.registerReader();
@@ -122,6 +123,7 @@ public final class CommonBootstrap {
                 EditorQuestServerWiring.onPlayerLoggedOut(event.player());
                 EditorChapterServerWiring.onPlayerLoggedOut(event.player());
                 EditorImportServerWiring.onPlayerLoggedOut(event.player());
+                EditorLootServerWiring.onPlayerLoggedOut(event.player());
             }
         });
         Handlers.Tick.register(new ITickListener() {
@@ -153,6 +155,7 @@ public final class CommonBootstrap {
                 EditorQuestServerWiring.resetConnections();
                 EditorChapterServerWiring.resetConnections();
                 EditorImportServerWiring.resetConnections();
+                EditorLootServerWiring.resetConnections();
                 loadParties(server, recovery);
                 loadNameCache(server, recovery);
                 loadLifeDatabase(server, recovery);
@@ -448,6 +451,13 @@ public final class CommonBootstrap {
     static void refreshLootCatalog(MinecraftServer server) {
         if (server == questLootServer) {
             lootCatalog = questLootGroups == null ? null : LootSyncServerWiring.capture(questLootGroups);
+        }
+    }
+
+    static void replaceQuestLootGroups(MinecraftServer server, LootRegistry next) {
+        if (server == questLootServer) {
+            questLootGroups = next;
+            refreshLootCatalog(server);
         }
     }
 
@@ -1125,6 +1135,7 @@ public final class CommonBootstrap {
         EditorQuestServerWiring.resetConnections();
         EditorChapterServerWiring.resetConnections();
         EditorImportServerWiring.resetConnections();
+        EditorLootServerWiring.resetConnections();
         onQuestServerStopping(server, worldBeingDeleted);
         if (server == questSettingsServer && questSettingsLifecycle != null) {
             try {

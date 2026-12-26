@@ -20,17 +20,21 @@
 - **M4（Tier 3 核心编辑器）** 已全部完成：
   - Batch 1（`0f05de4`，`4417 / 0 / 0 / 3`）：编辑器网络协议与服务端/客户端接线（`betterquesting:edq` / `betterquesting:edc` 等分片传输、服务端权限校验与增量同步）。
   - Batch 2（`7595e5e`，`4433 / 0 / 0 / 3`）：移植可视化任务设计器 `GuiDesigner`、`PanelToolController` 与全部 12 个工具箱工具（`ToolboxTabMain` / `ToolboxRegistry`）。
-  - Batch 3（本提交，`4447 / 0 / 0 / 3`，436 份 JUnit XML）：移植 `TextEditorSyntaxHighlighter`、`GuiTextEditor`（注册 `PresetGUIs.EDIT_TEXT`）、`GuiQuestLinesEditor`（修复上游 `btnVis` 未即时 `editChapter` 与 `btnDesign` 重叠缺陷）、`GuiQuestLineAddRemove`、`GuiQuestEditor`、`GuiPrerequisiteEditor`、`GuiTaskEditor`、`GuiRewardEditor`、`GuiQuestNotificationSettings`（并补齐 `NoticeConfig.fromQuest` 的 `COMPLETION_PARTICLE`/`COMPLETION_ANIMATION`/`PARTICLE_COUNT` 与 `QuestNotification.previewNotice`/`wouldShow`），接入 `GuiHome` / `GuiQuestLines` / `GuiQuest` Tier 1 `canUserEdit()` 入口。经独立只读子代理交叉审核修复全部 P1–P3 问题（`GuiQuestLinesEditor` 子界面返回防旧快照覆盖及未选中时禁用输入框/按钮，`EditorQuestServerWiring` 删除孤儿任务引用时标记 `chaptersChanged` 并保存广播，清除 `CONFETTI_ICON`/`ICON` 时走 `removeProperty`，`GuiTextEditor` 确认放弃关闭跳过回调，`GuiPrerequisiteEditor` 禁止自前置，`GuiTaskEditor`/`GuiRewardEditor`/`GuiPrerequisiteEditor` 在 `initPanel()` 刷新任务引用）。
+  - Batch 3（`4447 / 0 / 0 / 3`，436 份 JUnit XML）：移植 `TextEditorSyntaxHighlighter`、`GuiTextEditor`（注册 `PresetGUIs.EDIT_TEXT`）、`GuiQuestLinesEditor`（修复上游 `btnVis` 未即时 `editChapter` 与 `btnDesign` 重叠缺陷）、`GuiQuestLineAddRemove`、`GuiQuestEditor`、`GuiPrerequisiteEditor`、`GuiTaskEditor`、`GuiRewardEditor`、`GuiQuestNotificationSettings`（并补齐 `NoticeConfig.fromQuest` 的 `COMPLETION_PARTICLE`/`COMPLETION_ANIMATION`/`PARTICLE_COUNT` 与 `QuestNotification.previewNotice`/`wouldShow`），接入 `GuiHome` / `GuiQuestLines` / `GuiQuest` Tier 1 `canUserEdit()` 入口。经独立只读子代理交叉审核修复全部 P1–P3 问题（`GuiQuestLinesEditor` 子界面返回防旧快照覆盖及未选中时禁用输入框/按钮，`EditorQuestServerWiring` 删除孤儿任务引用时标记 `chaptersChanged` 并保存广播，清除 `CONFETTI_ICON`/`ICON` 时走 `removeProperty`，`GuiTextEditor` 确认放弃关闭跳过回调，`GuiPrerequisiteEditor` 禁止自前置，`GuiTaskEditor`/`GuiRewardEditor`/`GuiPrerequisiteEditor` 在 `initPanel()` 刷新任务引用）。
+- **M5（Tier 4 高级编辑器、选择器、导入器与 `bq_standard` 专用编辑器）** 已全部完成：
+  - Batch 1（`4ab6ab4`，`4457 / 0 / 0 / 3`，437 份 JUnit XML）：`PopMessage` 对比度修复、`GuiNbtEditor`、`PanelScrollingNBT`（同质 `NBTTagList` 元素类型锁定）、`GuiNbtAdd`、`GuiNbtType`、`GuiItemSelection`（打开时拷贝 + `stackSize >= 1` + 通配符 `32767`）、`GuiEntitySelection`，并注册 `PresetGUIs.EDIT_NBT` / `EDIT_ITEM` / `EDIT_ENTITY`。
+  - Batch 2（`fc0347b`，`4464 / 0 / 0 / 3`，438 份 JUnit XML）：`GuiFileBrowser`、`ImporterRegistry`、`NativeJsonImporter`（防符号链接逃逸、支持 `FORMAT 3.1.0` 与旧整型 ID、不含 HQM）、`GuiImporters`、`betterquesting:imp` 分片同步通道（缓冲前权限校验、导入挂载 `DirtyPlayerSink`、全量线格式预检），并注册 `PresetGUIs.FILE_EXPLORE`。
+  - Batch 3（本提交，`4474 / 0 / 0 / 3`，439 份 JUnit XML）：移植 `GuiEditTaskHunt`、`GuiEditTaskMeeting`、`GuiEditTaskScoreboard` 并注册至 `ClientQuestEditorRegistry`；新增 `betterquesting:edl` 分片战利品编辑通道（不触碰 `LootSyncServerWiring` 既有 ASM 调用边）；移植 `GuiEditLootGroup`、`GuiEditLootEntry`；通过 `MiteStandardItems` 接入 `ItemLootChest` 子类型 `102` 客户端 OP/单人房主门控回调。经独立只读子代理交叉审核修复全部 P1–P3 问题（`ItemLootChest` 102 客户端非 OP 拦截与服务端对齐 `EditorLootServerWiring.isAuthorized`、`GuiEditLootGroup`/`GuiEditLootEntry` 在 `initPanel()` 重解析数据库引用、`RequestSync` 登录令牌门控、新建组/条目后立即刷新权重百分比）。
 - **遗留/推迟项（带入后续里程碑）**：
-  - M5 推迟的高级编辑器与选择器（当前均以 `PopMessage(betterquesting.msg.editor_unavailable)` 优雅兜底）：`PresetGUIs.EDIT_NBT` / `GuiNbtEditor`、`PresetGUIs.EDIT_ITEM` / `GuiItemSelection`、`GuiEntitySelection`、`GuiFluidSelection`、`GuiImporters`、`GuiFileBrowser`、`GuiEditTaskHunt`/`Meeting`/`Scoreboard`、`GuiEditLootGroup`/`Entry`、`GuiTextEditor` Swing 图片文件选择器。
+  - `QuestLoot.json` 在磁盘上仍保持只读（经 `betterquesting:edl` 导入的内存编辑通过 `/bqs_loot default save` 写入 `DefaultLoot.json`）。
+  - HQM 导入器与 Fluid 语义解析/流体选择器（`GuiFluidSelection`）仍按约定排除/推迟。
+  - `GuiTextEditor` Swing 图片文件选择器继续推迟（保持 `PopMessage` 兜底）。
   - `src/guiEvidence/`（仅 `-PbqEvidenceRun` 启用）仍引用已删除的 Stage 5 类，待后续按新版 `api2`/`gui2` 重写。
   - `ServerConfigStorage` 当前运行时生效：`unrestrictAdminCommands`、`defaultDir`；其余 6 项（`loadDefaultsOnStartup`、`logNullQuests`、`noRewards`、`spawnWithBook`、`syncQuestRewards`、`hideUpdates`）目前仅持久化，待后续里程碑接线。
   - `NameSyncClientWiring` 使用全量回包（邀请接受时无 NameCache 增量推送）。
-  - `QuestLoot.json` 在磁盘上仍保持只读（`/bqs_loot` 会刷新内存 `lootCatalog`）。
 - **交叉审核协议变更（用户明确指示）**：后续每个批次改用**独立只读 `research` 子代理**做对抗式交叉审核，不再调用 `codex`。M2 Batch 1/2/3 与 M3 Batch 1/2/3 均按此执行。
-- **待办里程碑（暂停等待用户 `runClient` 实机目检 M4 后继续 M5 → M6）**：
-  - M5：Tier 4 高级编辑器与选择器（`GuiNbtEditor`、物品/实体/流体选择器、任务/战利品专项编辑、文件浏览器、导入器）。
-  - M6：生态对齐（`CB4BQ` 4 个物理红石方块、`retroEMI-MITE` 插件）。
+- **待办里程碑（暂停等待用户 `runClient` 实机目检 M5 后启动 M6）**：
+  - M6：生态对齐（`CB4BQ` 4 个物理红石方块、`retroEMI-MITE` 集成）。
 
 **早期批次记录**在干净副本 `07fdaae` 上接通目标和奖励的条目保存，见 §12.191。最近真机批次为基于 `e6b3c03` 的 Mac 点节点与领奖取证，字节码、截图、收发日志及两次变异见 §12.188。
 

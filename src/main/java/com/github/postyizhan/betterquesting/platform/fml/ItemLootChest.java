@@ -20,6 +20,7 @@ import moddedmite.rustedironcore.network.Network;
 import net.minecraft.ChatMessageComponent;
 import net.minecraft.CreativeTabs;
 import net.minecraft.EntityPlayer;
+import net.minecraft.EnumChatFormatting;
 import net.minecraft.Item;
 import net.minecraft.ItemStack;
 import net.minecraft.Material;
@@ -130,16 +131,18 @@ public final class ItemLootChest extends Item {
     public boolean onItemRightClick(EntityPlayer player, float partialTicks, boolean ctrlIsDown) {
         ItemStack held = player.getHeldItemStack();
         if (held == null || held.getItem() != this) return false;
-        if (player.onClient()) return true;
-        if (!(player instanceof ServerPlayer serverPlayer)) return false;
-
         int meta = held.getItemSubtype();
         boolean creative = player.capabilities != null && player.capabilities.isCreativeMode;
-        var database = CommonBootstrap.writableQuestDatabase(serverPlayer.mcServer);
-        var identities = ServerIdentityContext.current(serverPlayer.mcServer).orElse(null);
-        var identity = identities == null ? null
-            : new MitePlayerIdentityAdapter(identities).resolve(serverPlayer).identity().orElse(null);
-        boolean canEdit = QuestEditServerWiring.isEditor(serverPlayer, database, identity == null ? null : identity.id());
+        if (player.onClient()) {
+            LootChestRules.UsePlan clientPlan = LootChestRules.plan(meta, creative, true, 0F);
+            if (clientPlan.mode() == LootChestRules.Mode.EDITOR && clientPlan.openEditor()) {
+                MiteStandardItems.openLootEditor();
+            }
+            return true;
+        }
+        if (!(player instanceof ServerPlayer serverPlayer)) return false;
+
+        boolean canEdit = EditorLootServerWiring.isAuthorized(serverPlayer.mcServer, serverPlayer);
 
         Random rng = serverPlayer.worldObj != null ? serverPlayer.worldObj.rand : itemRand;
         LootChestRules.UsePlan plan = LootChestRules.plan(meta, creative, canEdit, rng.nextFloat());
@@ -160,9 +163,9 @@ public final class ItemLootChest extends Item {
                 grantAndNotify(serverPlayer, "Loot", specs);
             }
             case EDITOR -> {
-                if (plan.openEditor()) {
+                if (!plan.openEditor()) {
                     serverPlayer.sendChatToPlayer(ChatMessageComponent.createFromText(
-                        "[BetterQuesting] Loot group editor GUI is planned for Milestone 5."));
+                        "You need to be OP to edit loot groups!").setColor(EnumChatFormatting.RED));
                 }
                 return true;
             }

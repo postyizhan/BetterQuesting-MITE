@@ -1,0 +1,181 @@
+package com.github.postyizhan.betterquesting.client.gui2.standard.editors.tasks;
+
+import com.github.postyizhan.betterquesting.api.client.gui.misc.IVolatileScreen;
+import com.github.postyizhan.betterquesting.api.questing.IQuest;
+import com.github.postyizhan.betterquesting.api2.client.gui.GuiScreenCanvas;
+import com.github.postyizhan.betterquesting.api2.client.gui.QuestViewContext;
+import com.github.postyizhan.betterquesting.api2.client.gui.controls.PanelButton;
+import com.github.postyizhan.betterquesting.api2.client.gui.controls.PanelTextField;
+import com.github.postyizhan.betterquesting.api2.client.gui.controls.filters.FieldFilterNumber;
+import com.github.postyizhan.betterquesting.api2.client.gui.controls.io.ValueFuncIO;
+import com.github.postyizhan.betterquesting.api2.client.gui.misc.GuiAlign;
+import com.github.postyizhan.betterquesting.api2.client.gui.misc.GuiPadding;
+import com.github.postyizhan.betterquesting.api2.client.gui.misc.GuiTransform;
+import com.github.postyizhan.betterquesting.api2.client.gui.panels.CanvasTextured;
+import com.github.postyizhan.betterquesting.api2.client.gui.panels.content.PanelEntityPreview;
+import com.github.postyizhan.betterquesting.api2.client.gui.panels.content.PanelTextBox;
+import com.github.postyizhan.betterquesting.api2.client.gui.themes.gui_args.GArgsCallback;
+import com.github.postyizhan.betterquesting.api2.client.gui.themes.gui_args.GArgsNBT;
+import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetColor;
+import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetGUIs;
+import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetTexture;
+import com.github.postyizhan.betterquesting.api2.utils.QuestTranslation;
+import com.github.postyizhan.betterquesting.client.themes.ThemeRegistry;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskMeeting;
+import java.util.Collections;
+import java.util.UUID;
+import javax.annotation.Nullable;
+import net.minecraft.Entity;
+import net.minecraft.EntityList;
+import net.minecraft.EntityVillager;
+import net.minecraft.GuiScreen;
+import net.minecraft.Minecraft;
+import net.minecraft.NBTTagCompound;
+import org.lwjgl.input.Keyboard;
+
+/**
+ * Meeting task editor ported from upstream
+ * {@code bq_standard.client.gui.editors.tasks.GuiEditTaskMeeting}.
+ */
+public class GuiEditTaskMeeting extends GuiScreenCanvas implements IVolatileScreen {
+    private final UUID questId;
+    private final IQuest quest;
+    private final TaskMeeting task;
+    private final QuestViewContext viewContext;
+    private PanelTextField<Integer> amountField;
+
+    public GuiEditTaskMeeting(GuiScreen parent, UUID questId, IQuest quest, TaskMeeting task) {
+        this(parent, questId, quest, task, QuestViewContext.live());
+    }
+
+    public GuiEditTaskMeeting(GuiScreen parent, UUID questId, IQuest quest, TaskMeeting task,
+        @Nullable QuestViewContext viewContext) {
+        super(parent);
+        this.questId = questId;
+        this.quest = quest;
+        this.task = task;
+        this.viewContext = viewContext != null ? viewContext : QuestViewContext.live();
+        this.setVolatile(true);
+    }
+
+    @Override
+    public void initPanel() {
+        super.initPanel();
+        if (Keyboard.isCreated()) {
+            Keyboard.enableRepeatEvents(true);
+        }
+
+        CanvasTextured cvBackground = new CanvasTextured(new GuiTransform(), PresetTexture.PANEL_MAIN.getTexture());
+        this.addPanel(cvBackground);
+
+        cvBackground.addPanel(new PanelTextBox(
+            new GuiTransform(GuiAlign.TOP_EDGE, new GuiPadding(16, 16, 16, -32), 0),
+            QuestTranslation.translate("bq_standard.title.edit_meeting"))
+            .setAlignment(1)
+            .setColor(PresetColor.TEXT_HEADER.getColor()));
+
+        final Entity target = GuiEditTaskHunt.createPreviewEntity(task.idName, task.ignoreNBT ? null : task.targetTags);
+        this.addPanel(new PanelEntityPreview(
+            new GuiTransform(GuiAlign.HALF_TOP, new GuiPadding(16, 32, 16, 0), 0),
+            target)
+            .setRotationDriven(
+                new ValueFuncIO<>(() -> 15F),
+                new ValueFuncIO<>(() -> (float) (Minecraft.getSystemTime() % 30000L / 30000D * 360D))));
+
+        cvBackground.addPanel(new PanelTextBox(
+            new GuiTransform(GuiAlign.MID_CENTER, -100, 4, 96, 12, 0),
+            QuestTranslation.translate("bq_standard.gui.amount"))
+            .setAlignment(2)
+            .setColor(PresetColor.TEXT_MAIN.getColor()));
+
+        amountField = new PanelTextField<>(
+            new GuiTransform(GuiAlign.MID_CENTER, 0, 0, 100, 16, 0),
+            Integer.toString(Math.max(1, task.amount)),
+            FieldFilterNumber.INT);
+        amountField.setCallback(value -> {
+            int raw = value == null ? 1 : value;
+            int clamped = Math.max(1, raw);
+            if (clamped != raw) {
+                amountField.setText(Integer.toString(clamped));
+            }
+            task.amount = clamped;
+        });
+        cvBackground.addPanel(amountField);
+
+        final GuiScreen screenRef = this;
+        cvBackground.addPanel(new PanelButton(
+            new GuiTransform(GuiAlign.MID_CENTER, -100, 16, 200, 16, 0),
+            -1,
+            QuestTranslation.translate("bq_standard.btn.select_mob")) {
+            @Override
+            public void onButtonClick() {
+                GuiScreen picker = ThemeRegistry.INSTANCE.getGui(
+                    PresetGUIs.EDIT_ENTITY,
+                    new GArgsCallback<>(screenRef, target, value -> {
+                        Minecraft client = mc != null ? mc : Minecraft.getMinecraft();
+                        Entity tmp = value != null
+                            ? value
+                            : (client != null && client.theWorld != null ? new EntityVillager(client.theWorld) : null);
+                        if (tmp != null) {
+                            String res = EntityList.getEntityString(tmp);
+                            task.idName = res != null ? res : TaskMeeting.DEFAULT_TARGET_ID;
+                            task.targetTags = new NBTTagCompound();
+                            tmp.writeToNBTOptional(task.targetTags);
+                        } else {
+                            task.idName = TaskMeeting.DEFAULT_TARGET_ID;
+                            task.targetTags = new NBTTagCompound();
+                        }
+                        sendChanges();
+                    }));
+                if (picker != null) {
+                    openScreen(picker);
+                }
+            }
+        });
+
+        cvBackground.addPanel(new PanelButton(
+            new GuiTransform(GuiAlign.MID_CENTER, -100, 32, 200, 16, 0),
+            -1,
+            QuestTranslation.translate("betterquesting.btn.advanced")) {
+            @Override
+            public void onButtonClick() {
+                GuiScreen nbtEditor = ThemeRegistry.INSTANCE.getGui(
+                    PresetGUIs.EDIT_NBT,
+                    new GArgsNBT<>(
+                        screenRef,
+                        task.writeToNBT(new NBTTagCompound()),
+                        value -> {
+                            if (value instanceof NBTTagCompound compound) {
+                                task.readFromNBT(compound);
+                                sendChanges();
+                            }
+                        },
+                        null));
+                if (nbtEditor != null) {
+                    openScreen(nbtEditor);
+                }
+            }
+        });
+
+        cvBackground.addPanel(new PanelButton(
+            new GuiTransform(GuiAlign.BOTTOM_CENTER, -100, -16, 200, 16, 0),
+            -1,
+            QuestTranslation.translate("gui.back")) {
+            @Override
+            public void onButtonClick() {
+                sendChanges();
+                openScreen(parent);
+            }
+        });
+    }
+
+    public PanelTextField<Integer> getAmountField() {
+        return amountField;
+    }
+
+    public void sendChanges() {
+        if (questId != null && quest != null) {
+            viewContext.editQuests(Collections.singletonMap(questId, quest));
+        }
+    }
+}

@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml.mixin.client;
 
 import com.github.postyizhan.betterquesting.platform.fml.client.EditorChapterClientWiring;
+import com.github.postyizhan.betterquesting.platform.fml.client.EditorLootClientWiring;
 import com.github.postyizhan.betterquesting.platform.fml.client.EditorQuestClientWiring;
 import com.github.postyizhan.betterquesting.platform.fml.client.InviteSyncClientWiring;
 import com.github.postyizhan.betterquesting.platform.fml.client.LoginSyncClientWiring;
@@ -39,6 +40,7 @@ public abstract class NetClientHandlerLoginSyncMixin {
         InviteSyncClientWiring.onLogin((NetClientHandler) (Object) this);
         EditorQuestClientWiring.resetConnection();
         EditorChapterClientWiring.resetConnection();
+        EditorLootClientWiring.resetConnection();
     }
 
     @Inject(
@@ -89,5 +91,6 @@ public abstract class NetClientHandlerLoginSyncMixin {
         LootSyncClientWiring.onTerminal((NetClientHandler) (Object) this);
         EditorQuestClientWiring.resetConnection();
         EditorChapterClientWiring.resetConnection();
+        EditorLootClientWiring.resetConnection();
     }
 }

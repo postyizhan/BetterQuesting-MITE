@@ -20,7 +20,12 @@ import com.github.postyizhan.betterquesting.client.gui2.editors.nbt.GuiItemSelec
 import com.github.postyizhan.betterquesting.client.gui2.editors.nbt.GuiNbtEditor;
 import com.github.postyizhan.betterquesting.client.gui2.party.PartyViewContext;
 import com.github.postyizhan.betterquesting.client.gui2.standard.BQSTextures;
+import com.github.postyizhan.betterquesting.client.gui2.standard.ClientQuestEditorRegistry;
 import com.github.postyizhan.betterquesting.client.gui2.standard.GuiLootChest;
+import com.github.postyizhan.betterquesting.client.gui2.standard.editors.GuiEditLootGroup;
+import com.github.postyizhan.betterquesting.client.gui2.standard.editors.tasks.GuiEditTaskHunt;
+import com.github.postyizhan.betterquesting.client.gui2.standard.editors.tasks.GuiEditTaskMeeting;
+import com.github.postyizhan.betterquesting.client.gui2.standard.editors.tasks.GuiEditTaskScoreboard;
 import com.github.postyizhan.betterquesting.client.importers.ImporterRegistry;
 import com.github.postyizhan.betterquesting.client.importers.NativeJsonImporter;
 import com.github.postyizhan.betterquesting.client.themes.ThemeRegistry;
@@ -32,10 +37,17 @@ import com.github.postyizhan.betterquesting.network.loot.LootClaimTransportPacke
 import com.github.postyizhan.betterquesting.network.settings.SettingSyncTransportPackets;
 import com.github.postyizhan.betterquesting.platform.fml.MiteStandardItems;
 import com.github.postyizhan.betterquesting.platform.fml.SubmitStationWindow;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskHunt;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskMeeting;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskScoreboard;
+import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskHunt;
+import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskMeeting;
+import com.github.postyizhan.betterquesting.standard.tasks.factory.FactoryTaskScoreboard;
 import fi.dy.masa.malilib.event.InitializationHandler;
 import fi.dy.masa.malilib.event.WorldLoadHandler;
 import fi.dy.masa.malilib.interfaces.IWorldLoadListener;
 import net.fabricmc.api.ClientModInitializer;
+import net.minecraft.EnumChatFormatting;
 import net.minecraft.Minecraft;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
@@ -67,6 +79,7 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
         QuestEditClientWiring.registerReader();
         EditorQuestClientWiring.registerReader();
         EditorChapterClientWiring.registerReader();
+        EditorLootClientWiring.registerReader();
         StandardChannelClientWiring.registerReaders();
         LootSyncClientWiring.registerReader();
         LootClaimTransportPackets.registerClient((player, frame) -> {
@@ -84,6 +97,7 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
                 QuestNotification.resetNotices();
                 EditorQuestClientWiring.resetConnection();
                 EditorChapterClientWiring.resetConnection();
+                EditorLootClientWiring.resetConnection();
                 GuiHome.resetSessionState();
                 GuiQuestLines.resetSessionState();
                 GuiQuest.resetSessionState();
@@ -97,6 +111,21 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
                 com.github.postyizhan.betterquesting.api2.client.gui.GuiScreenCanvas.openScreen(
                     new GuiQuestHelp(mc.currentScreen));
             }
+        });
+        MiteStandardItems.registerLootEditorClient(() -> {
+            Minecraft mc = Minecraft.getMinecraft();
+            if (mc == null || mc.thePlayer == null) {
+                return;
+            }
+            boolean allowed = mc.isIntegratedServerRunning()
+                || NameSyncClientWiring.isOperator(MiteQuestTooltips.viewerId(mc.thePlayer));
+            if (!allowed) {
+                mc.thePlayer.receiveChatMessage(
+                    EnumChatFormatting.RED + "You need to be OP to edit loot groups!");
+                return;
+            }
+            com.github.postyizhan.betterquesting.api2.client.gui.GuiScreenCanvas.openScreen(
+                new GuiEditLootGroup(mc.currentScreen));
         });
         QuestBookCompat.registerClient(QuestListScreenOpener::openQuestList);
         ResourceNameTextProcessor.register();
@@ -124,6 +153,18 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
                 ThemeRegistry.INSTANCE.loadResourceThemes(reloadable);
             }
             BQSTextures.registerTextures();
+            ClientQuestEditorRegistry.registerTaskEditor(
+                FactoryTaskHunt.INSTANCE.getRegistryName(),
+                (parent, questId, quest, task) -> task instanceof TaskHunt hunt
+                    ? new GuiEditTaskHunt(parent, questId, quest, hunt) : null);
+            ClientQuestEditorRegistry.registerTaskEditor(
+                FactoryTaskMeeting.INSTANCE.getRegistryName(),
+                (parent, questId, quest, task) -> task instanceof TaskMeeting meeting
+                    ? new GuiEditTaskMeeting(parent, questId, quest, meeting) : null);
+            ClientQuestEditorRegistry.registerTaskEditor(
+                FactoryTaskScoreboard.INSTANCE.getRegistryName(),
+                (parent, questId, quest, task) -> task instanceof TaskScoreboard scoreboard
+                    ? new GuiEditTaskScoreboard(parent, questId, quest, scoreboard) : null);
             ThemeRegistry.INSTANCE.setDefaultGui(PresetGUIs.HOME, arg -> new GuiHome(arg.parent));
             ThemeRegistry.INSTANCE.setDefaultGui(PresetGUIs.EDIT_TEXT, arg -> new GuiTextEditor(arg.parent, arg.value, arg.callback));
             ThemeRegistry.INSTANCE.setDefaultGui(PresetGUIs.EDIT_NBT, arg -> {

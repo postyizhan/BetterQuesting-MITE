@@ -18,6 +18,7 @@ public final class MiteStandardItems {
     private static Item registeredGuideBook;
     private static Item registeredLootChest;
     private static Runnable openGuideAction;
+    private static Runnable openLootEditorAction;
 
     private MiteStandardItems() {
     }
@@ -36,6 +37,17 @@ public final class MiteStandardItems {
 
     static void openGuideBook() {
         Runnable action = openGuideAction;
+        if (action != null) {
+            action.run();
+        }
+    }
+
+    public static void registerLootEditorClient(Runnable openLootEditor) {
+        openLootEditorAction = openLootEditor;
+    }
+
+    static void openLootEditor() {
+        Runnable action = openLootEditorAction;
         if (action != null) {
             action.run();
         }
