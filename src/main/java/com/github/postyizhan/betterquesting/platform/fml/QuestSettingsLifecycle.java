@@ -124,4 +124,8 @@ public final class QuestSettingsLifecycle {
     public boolean isRetryOnWorldSave() {
         return retryOnWorldSave;
     }
+
+    boolean isWritesDisabled() {
+        return persistence.isWritesDisabled() || retryOnWorldSave;
+    }
 }

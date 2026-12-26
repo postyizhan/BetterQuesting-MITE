@@ -19,12 +19,14 @@ import com.github.postyizhan.betterquesting.questing.QuestLineEntry;
 import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import java.util.AbstractMap;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.minecraft.Minecraft;
+import net.minecraft.NBTTagCompound;
 import net.minecraft.NetClientHandler;
 
 /**
@@ -230,6 +232,79 @@ public final class ClientQuestViewBridge implements QuestViewContext {
     @Override
     public void openParty() {
         PartyScreenOpener.open();
+    }
+
+    @Override
+    public void editQuests(Map<UUID, IQuest> quests) {
+        EditorQuestClientWiring.requestEdit(quests);
+    }
+
+    @Override
+    public void deleteQuests(Collection<UUID> questIds) {
+        EditorQuestClientWiring.requestDelete(questIds);
+    }
+
+    @Override
+    public void createQuests(Map<UUID, IQuest> templates) {
+        EditorQuestClientWiring.requestCreate(templates);
+    }
+
+    @Override
+    public void completeQuests(Collection<UUID> questIds, boolean complete) {
+        EditorQuestClientWiring.requestComplete(questIds, complete);
+    }
+
+    @Override
+    public void editChapter(UUID lineId, IQuestLine line) {
+        EditorChapterClientWiring.requestEdit(lineId, line);
+    }
+
+    @Override
+    public void editChapterNbt(UUID lineId, NBTTagCompound config) {
+        EditorChapterClientWiring.requestEditNbt(lineId, config);
+    }
+
+    @Override
+    public void deleteChapters(Collection<UUID> lineIds) {
+        EditorChapterClientWiring.requestDelete(lineIds);
+    }
+
+    @Override
+    public void reorderChapters(List<UUID> orderedLineIds) {
+        EditorChapterClientWiring.requestReorder(orderedLineIds);
+    }
+
+    @Override
+    public void createChapter(@Nullable UUID requestedId, @Nullable NBTTagCompound config) {
+        EditorChapterClientWiring.requestCreate(requestedId, config);
+    }
+
+    @Override
+    public void editSettings(NBTTagCompound settingsTag) {
+        EditorSettingClientWiring.requestEdit(settingsTag);
+    }
+
+    @Override
+    public NBTTagCompound questSettingsSnapshot() {
+        if (!isRemoteMultiplayer()) {
+            return QuestSettings.INSTANCE.writeToNBT(new NBTTagCompound());
+        }
+        QuestSettings copy = new QuestSettings();
+        ClientQuestSettingsState.INSTANCE.current().ifPresent(s -> {
+            copy.setProperty(NativeProps.PACK_NAME, s.packName());
+            copy.setProperty(NativeProps.PACK_VER, s.packVersion());
+            copy.setProperty(NativeProps.PARTY_ENABLE, s.partyEnabled());
+            copy.setProperty(NativeProps.EDIT_MODE, s.editMode());
+            copy.setProperty(NativeProps.HARDCORE, s.hardcore());
+            copy.setProperty(NativeProps.LIVES_DEF, s.defaultLives());
+            copy.setProperty(NativeProps.LIVES_MAX, s.maximumLives());
+            copy.setProperty(NativeProps.HOME_IMAGE, s.homeImage());
+            copy.setProperty(NativeProps.HOME_ANC_X, s.homeAnchorX());
+            copy.setProperty(NativeProps.HOME_ANC_Y, s.homeAnchorY());
+            copy.setProperty(NativeProps.HOME_OFF_X, s.homeOffsetX());
+            copy.setProperty(NativeProps.HOME_OFF_Y, s.homeOffsetY());
+        });
+        return copy.writeToNBT(new NBTTagCompound());
     }
 
     private static QuestBookmarks.Profile activeBookmarkProfile() {

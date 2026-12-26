@@ -264,6 +264,31 @@ public final class QuestSyncClientWiring {
         }
     }
 
+    /** Removes server-deleted quests from the remote client database and refreshes open GUIs. */
+    public static void applyDeletedQuests(java.util.Collection<UUID> questIds) {
+        if (questIds == null || questIds.isEmpty()) {
+            return;
+        }
+        if (PRODUCTION.integratedServer.integratedServerRunning()) {
+            com.github.postyizhan.betterquesting.client.gui2.ClientGuiRefresh.refreshIfNeeded();
+            return;
+        }
+        boolean removedAny = false;
+        for (UUID id : questIds) {
+            if (id != null && PRODUCTION.database.remove(id) != null) {
+                removedAny = true;
+            }
+        }
+        if (removedAny) {
+            try {
+                PRODUCTION.tooltips.rebuild();
+            } catch (RuntimeException | LinkageError failure) {
+                logFailure("reindex client item tooltips after delete", failure);
+            }
+        }
+        com.github.postyizhan.betterquesting.client.gui2.ClientGuiRefresh.refreshIfNeeded();
+    }
+
     Set<UUID> completedQuestIds(Object handler, UUID viewer) {
         return handler != null && handler == connection && session != null
             ? session.completedQuestIds(viewer) : Set.of();

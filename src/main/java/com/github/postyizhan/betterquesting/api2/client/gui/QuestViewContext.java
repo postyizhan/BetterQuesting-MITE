@@ -20,6 +20,7 @@ import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.questing.QuestLine;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
 import com.github.postyizhan.betterquesting.storage.QuestSettings;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +32,7 @@ import java.util.function.Supplier;
 import javax.annotation.Nullable;
 import net.minecraft.Item;
 import net.minecraft.Minecraft;
+import net.minecraft.NBTTagCompound;
 
 /**
  * Client-side view abstraction bridging upstream {@code api2.client.gui} quest widgets onto
@@ -107,6 +109,40 @@ public interface QuestViewContext {
     }
 
     default void openParty() {
+    }
+
+    default void editQuests(Map<UUID, IQuest> quests) {
+    }
+
+    default void deleteQuests(Collection<UUID> questIds) {
+    }
+
+    default void createQuests(Map<UUID, IQuest> templates) {
+    }
+
+    default void completeQuests(Collection<UUID> questIds, boolean complete) {
+    }
+
+    default void editChapter(UUID lineId, IQuestLine line) {
+    }
+
+    default void editChapterNbt(UUID lineId, NBTTagCompound config) {
+    }
+
+    default void deleteChapters(Collection<UUID> lineIds) {
+    }
+
+    default void reorderChapters(List<UUID> orderedLineIds) {
+    }
+
+    default void createChapter(@Nullable UUID requestedId, @Nullable NBTTagCompound config) {
+    }
+
+    default void editSettings(NBTTagCompound settingsTag) {
+    }
+
+    default NBTTagCompound questSettingsSnapshot() {
+        return QuestSettings.INSTANCE.writeToNBT(new NBTTagCompound());
     }
 
     default int bookmarkIndex(UUID questId) {

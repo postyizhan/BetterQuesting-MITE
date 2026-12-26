@@ -19,6 +19,24 @@ public final class ClientChapterState {
         }
     }
 
+    /**
+     * Replaces the active chapter snapshot from a server-pushed editor sync without relaxing
+     * {@link ConnectionLease#publish}'s single-publication login invariant.
+     *
+     * @return {@code true} if an open login lease exists and the snapshot was updated
+     */
+    public boolean replaceFromSync(LoginChapterSnapshot candidate) {
+        Objects.requireNonNull(candidate, "snapshot");
+        synchronized (lifecycleLock) {
+            if (newestLease == null || newestLease.closed) {
+                return false;
+            }
+            snapshot = candidate;
+            publicationOwner = newestLease;
+            return true;
+        }
+    }
+
     public ConnectionLease openConnectionLease() {
         synchronized (lifecycleLock) {
             ConnectionLease lease = new ConnectionLease();

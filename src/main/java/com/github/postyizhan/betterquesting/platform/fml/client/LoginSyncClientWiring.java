@@ -310,13 +310,18 @@ public final class LoginSyncClientWiring {
     }
 
     void receiveSettings(Object handler, SettingSyncCodec.Snapshot snapshot) {
+        boolean refreshed = false;
         synchronized (lifecycleLock) {
             Binding binding = currentBinding(handler);
             if (settingsState != null && binding != null
                 && binding.session.state() == LoginSyncSession.State.PUBLISHED
                 && binding.session.connectionToken().filter(snapshot.connectionToken()::equals).isPresent()) {
                 settingsState.refresh(snapshot.settings());
+                refreshed = true;
             }
+        }
+        if (refreshed) {
+            com.github.postyizhan.betterquesting.client.gui2.ClientGuiRefresh.refreshIfNeeded();
         }
     }
 

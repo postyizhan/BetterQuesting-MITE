@@ -52,6 +52,8 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
         SettingSyncTransportPackets.registerClient(LoginSyncClientWiring::receiveSettingsFromRic);
         RewardClaimClientWiring.registerReader();
         QuestEditClientWiring.registerReader();
+        EditorQuestClientWiring.registerReader();
+        EditorChapterClientWiring.registerReader();
         StandardChannelClientWiring.registerReaders();
         LootSyncClientWiring.registerReader();
         LootClaimTransportPackets.registerClient((player, frame) -> {
@@ -67,6 +69,8 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
             @Override
             public void onWorldLoadPre(WorldClient worldBefore, WorldClient worldAfter, Minecraft mc) {
                 QuestNotification.resetNotices();
+                EditorQuestClientWiring.resetConnection();
+                EditorChapterClientWiring.resetConnection();
                 GuiHome.resetSessionState();
                 GuiQuestLines.resetSessionState();
                 GuiQuest.resetSessionState();
