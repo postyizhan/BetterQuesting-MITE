@@ -185,40 +185,20 @@ final class LangKeyAudit {
 
     private void scanGeneratedKeys(Path assets) throws IOException {
         // These keys come from finite sets of IDs or suffixes declared in the production sources.
-        include("QuestListPanelLayout", prefixBefore("QuestListPanelLayout", "id"),
-            source("QuestListPanelLayout").assigned("ALL_TAB_IDS"));
         includeEnum("IQuest", "RequirementType", prefixBefore("IQuest", "name().toLowerCase(Locale.ROOT)"), Set.of());
         includeEnum("ObservationStationScan", "Status", prefix("ObservationStationDisplay", "KEY_PREFIX"), Set.of());
         include("ObservationStationDisplay", prefix("ObservationStationDisplay", "KEY_PREFIX"),
             source("ObservationStationDisplay").arguments("appendCount", 1));
-        include("QuestSearch", prefixBefore("QuestSearch", "key"), enumArguments("QuestSearch", "Filter"));
-        include("QuestBookmarksPage", prefix("QuestBookmarksPage", "LANG"), enumArguments("QuestBookmarksPage", "Status"));
         include("PartyPanel", prefix("PartyPanel", "KEY"), source("PartyPanel").arguments("label", 0));
         include("PartyPanel", prefix("PartyPanel", "KEY") + prefixBefore("PartyPanel", "action.key"),
             enumArguments("PartyPanel", "InvitationAction"));
-        include("QuestThemePicker", prefix("QuestThemePicker", "LABEL"), source("QuestThemePicker").assigned("actions"));
-        try (var themes = Files.list(assets.resolve("themes"))) {
-            String prefix = prefix("QuestThemePicker", "THEME_NAME");
-            themes.filter(Files::isRegularFile).map(path -> path.getFileName().toString())
-                .filter(name -> name.endsWith(".json")).forEach(name -> addUsed(prefix + name.substring(0, name.length() - 5)));
-        }
         scanEditorKeys();
     }
 
     private void scanEditorKeys() {
-        Source detail = source("QuestDetailPanel");
-        String detailPrefix = prefix(detail.name(), "LANG");
-        String editPrefix = prefix(detail.name(), "EDIT_LANG");
-        String historyPrefix = prefix("QuestEditHistory", "LANG");
-        include(detail.name(), detailPrefix, detail.assigned("label"));
-        include(detail.name(), editPrefix, Stream.concat(detail.assigned("editNotice"), detail.arguments("editButton", 0)));
+        String detailPrefix = "betterquesting.gui.quest_detail.";
+        String editPrefix = "betterquesting.gui.quest_edit.";
         includeEnum("QuestClaimSession", "State", detailPrefix, Set.of("UNKNOWN", "READY"));
-        Source choice = source("RewardChoiceDialog");
-        include(choice.name(), detailPrefix,
-            Stream.concat(choice.returns("configurationError"), choice.assignedIn("drawMessage", "key")));
-        Source editor = source("QuestEditor");
-        include(editor.name(), editPrefix, Stream.of(editor.arguments("text", 0), editor.arguments("addInput", 0),
-            editor.returns("textError")).flatMap(stream -> stream));
         include("QuestEditEntry", editPrefix, enumArguments("QuestEditEntry", "Kind"));
         include("QuestEditEntry", editPrefix, source("QuestEditEntry").returns("error"));
         for (VariableTree value : source("QuestEditEntry").enumValues("Kind")) {
@@ -227,38 +207,6 @@ final class LangKeyAudit {
                 strings(source("QuestEditEntry"), args.get(0)).forEach(label -> addUsed(editPrefix + "error_" + label));
             }
         }
-
-        Source tree = source("QuestTreeEditor");
-        Source line = source("QuestLineManagement");
-        String treePrefix = prefix(tree.name(), "LANG");
-        String linePrefix = prefix(line.name(), "LANG");
-        include(tree.name(), treePrefix, Stream.of(tree.arguments("text", 0), tree.arguments("format", 0),
-            tree.assigned("notice"), tree.arguments("failure", 1), tree.returns("failure")).flatMap(stream -> stream));
-        strings(tree, tree.arguments("addButtons", 2)).forEach(id ->
-            addUsed((id.equals("undo") || id.equals("redo") ? historyPrefix : treePrefix) + id));
-        include(tree.name(), historyPrefix, tree.arguments("historyText", 0));
-        include(detail.name(), historyPrefix, detail.arguments("historyButton", 0));
-        include(line.name(), linePrefix, Stream.of(line.assigned("notice"), line.arguments("failure", 1),
-            line.returns("failure"), line.arguments("refresh", 1), line.arguments("form", 0), line.arguments("form", 2),
-            line.arguments("detailsForm", 0), line.assigned("ids"), line.assigned("edit")).flatMap(stream -> stream));
-        scanRejectionKeys(treePrefix, linePrefix);
-    }
-
-    private void scanRejectionKeys(String treePrefix, String linePrefix) {
-        // Chapter requests and tree requests share the enum but use different sets of reasons.
-        String reason = "result.reason().name().toLowerCase(Locale.ROOT)";
-        String treeRejected = treePrefix + prefixBefore("QuestTreeEditor", reason);
-        String lineRejected = linePrefix + prefixBefore("QuestLineManagement", reason);
-        Set<String> lineMethods = Set.of("dispatchLine", "createLine", "setLineIcon");
-        Source edit = source("QuestEditTransaction");
-        for (MethodTree method : nodes(edit.unit(), MethodTree.class).toList()) {
-            String prefix = lineMethods.contains(method.getName().toString()) ? lineRejected : treeRejected;
-            reasons(method).forEach(suffix -> addUsed(prefix + suffix));
-        }
-        nodes(source("QuestEditServerWiring").unit(), MethodTree.class)
-            .filter(method -> method.getName().contentEquals("editLines")).flatMap(LangKeyAudit::reasons)
-            .forEach(suffix -> addUsed(lineRejected + suffix));
-        addUsed(lineRejected + "stale_revision");
     }
 
     private static Stream<String> reasons(Tree tree) {

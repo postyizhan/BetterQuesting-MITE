@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -323,58 +324,23 @@ class QuestSyncClientWiringTest {
         reward.items.add(item);
         quest.getRewards().add(0, reward);
         wiring.loginConnection(handler);
-        assertTrue(wiring.questDetail(handler, id).isEmpty());
+        assertNull(wiring.questCompletion(handler, id, VIEWER));
 
         for (QuestingFragment fragment : fragmentsOf(server, true)) {
             wiring.receive(handler, fragment);
         }
-        var detail = wiring.questDetail(handler, id).orElseThrow();
-        assertEquals("Remote title", detail.title());
-        assertEquals("Remote description", detail.description());
-        assertEquals(List.of("bq_standard.task.checkbox"), detail.objectives());
-        var stack = detail.rewards().get(0).items().get(0);
-        assertEquals("minecraft:diamond", stack.item().itemId);
-        assertEquals(3, stack.count());
-
-        wiring.loginConnection(new Object());
-        assertTrue(wiring.questDetail(handler, id).isEmpty());
-    }
-
-    @Test
-    void searchReadsAppliedDefinitionsAfterFullSyncAndReusesThemForProgressOnlyUpdates() {
-        var wiring = new QuestSyncClientWiring(new QuestDatabase(), () -> false, System::nanoTime, ignored -> {});
-        Object handler = new Object();
-        UUID id = new UUID(0, 1);
-        QuestDatabase server = new QuestDatabase();
-        var quest = server.createNew(id);
-        quest.setProperty(NativeProps.NAME, "Iron");
-        var edit = new QuestSyncRequest(true, false, List.of(id));
-        wiring.loginConnection(handler);
-
-        fragmentsOf(server, edit).forEach(fragment -> wiring.receive(handler, fragment));
-        assertTrue(wiring.searchDefinitions(handler).isEmpty(), "An early delta is still a partial catalog");
-        fragmentsOf(server, true).forEach(fragment -> wiring.receive(handler, fragment));
-        var definitions = wiring.searchDefinitions(handler).orElseThrow();
-        assertEquals("Iron", definitions.get(id).title());
+        assertEquals(Boolean.FALSE, wiring.questCompletion(handler, id, VIEWER));
 
         quest.setComplete(VIEWER, 3L);
         fragmentsOf(server, new QuestSyncRequest(false, true, List.of(id)))
             .forEach(fragment -> wiring.receive(handler, fragment));
+        assertEquals(Boolean.TRUE, wiring.questCompletion(handler, id, VIEWER));
         assertEquals(Set.of(id), wiring.completedQuestIds(handler, VIEWER));
-        assertSame(definitions, wiring.searchDefinitions(handler).orElseThrow());
-
-        quest.setProperty(NativeProps.NAME, "Steel");
-        quest.setProperty(NativeProps.DESC, "Updated description");
-        fragmentsOf(server, edit).forEach(fragment -> wiring.receive(handler, fragment));
-        var updated = wiring.searchDefinitions(handler).orElseThrow();
-        assertEquals("Steel", updated.get(id).title());
-        assertEquals("Updated description", updated.get(id).description());
-        assertEquals("Iron", definitions.get(id).title());
 
         Object next = new Object();
         wiring.loginConnection(next);
-        assertTrue(wiring.searchDefinitions(handler).isEmpty());
-        assertTrue(wiring.searchDefinitions(next).isEmpty());
+        assertNull(wiring.questCompletion(handler, id, VIEWER));
+        assertNull(wiring.questCompletion(next, id, VIEWER));
     }
 
     /** 单任务回包只有一片，直接取出。 */

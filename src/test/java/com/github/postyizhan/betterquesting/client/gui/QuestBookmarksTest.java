@@ -28,7 +28,7 @@ class QuestBookmarksTest {
     private static final String WORLD = "world:Adventure";
     private static final String SERVER = "server:example.test:25565";
     private static final QuestBookmarks.Entry FIRST =
-        new QuestBookmarks.Entry(new UUID(0, 1), null, QuestLineSource.ALL_QUESTS_TITLE, "找铁");
+        new QuestBookmarks.Entry(new UUID(0, 1), null, "All Quests", "找铁");
     private static final QuestBookmarks.Entry SECOND =
         new QuestBookmarks.Entry(new UUID(0, 2), new UUID(1, 2), "Caves", "Find gold");
     private static final String FIRST_ENTRY = "\"00000000-0000-0000-0000-000000000001\"";

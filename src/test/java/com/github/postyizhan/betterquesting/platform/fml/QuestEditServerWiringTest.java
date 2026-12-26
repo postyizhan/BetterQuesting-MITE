@@ -14,7 +14,6 @@ import com.github.postyizhan.betterquesting.api.placeholders.tasks.TaskPlacehold
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuest.RequirementType;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
-import com.github.postyizhan.betterquesting.client.gui.SnapshotQuestLineSource;
 import com.github.postyizhan.betterquesting.core.storage.DirectoryWorldStorage;
 import com.github.postyizhan.betterquesting.core.storage.json.JsonDocumentStore;
 import com.github.postyizhan.betterquesting.network.PacketLimits;
@@ -901,21 +900,15 @@ class QuestEditServerWiringTest {
         Result legacy = roundTripReply("refresh-lines", results.get(1), false);
         assertEquals("", legacy.lines().chapters().get(0).iconId());
         assertEquals(List.of(A), legacy.lines().chapters().get(0).members());
-        var connected = new SnapshotQuestLineSource(() -> Optional.of(LoginQuestSnapshot.capture(world.quests())),
-            () -> Optional.of(login), () -> Set.of(A), id -> Optional.empty(),
-            () -> Optional.of(refreshed.lines()), Optional::empty);
-
         World reloaded = world();
         var pull = LoginChapterSnapshotCodec.decode(LoginChapterSnapshotCodec.encode(
             LoginChapterSnapshot.capture(reloaded.lines())));
-        var reconnected = new SnapshotQuestLineSource(() -> Optional.of(LoginQuestSnapshot.capture(reloaded.quests())),
-            () -> pull, () -> Set.of(A));
-        assertEquals("矿石 🚀", connected.load(LINE).orElseThrow().name());
-        assertEquals(Set.of(A), connected.load(LINE).orElseThrow().requirements().keySet());
-        assertEquals(connected.load(LINE), reconnected.load(LINE));
-        assertEquals(connected.tabs(), reconnected.tabs());
-        assertEquals("minecraft:book", reconnected.tabs().orElseThrow().get(0).iconId());
+        assertTrue(pull.isPresent());
+        assertEquals("minecraft:book", pull.orElseThrow().chapters().get(0).iconId());
         assertEquals("Keep this lore", reloaded.lines().get(LINE).getProperty(NativeProps.DESC));
+        assertEquals("矿石 🚀", reloaded.lines().get(LINE).getProperty(NativeProps.NAME));
+        assertEquals(List.of(A), pull.orElseThrow().chapters().get(0).nodes().stream()
+            .map(LoginChapterSnapshot.Node::questId).toList());
     }
 
     @Test

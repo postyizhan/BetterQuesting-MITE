@@ -1,10 +1,6 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
-import com.github.postyizhan.betterquesting.client.gui.DatabaseQuestLineSource;
-import com.github.postyizhan.betterquesting.client.gui.QuestDetail;
-import com.github.postyizhan.betterquesting.client.gui.QuestLineSource.Definition;
-import com.github.postyizhan.betterquesting.client.gui.QuestObjective;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncClientSession;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncPayload;
@@ -14,9 +10,7 @@ import com.github.postyizhan.betterquesting.platform.fml.client.QuestTooltipInde
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import fi.dy.masa.malilib.event.TickHandler;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -112,9 +106,6 @@ public final class QuestSyncClientWiring {
     private QuestSyncClientSession session;
     private Object connection;
     private int ticksSinceExpire;
-    private boolean fullDefinitionsReceived;
-    private long searchDefinitionRevision;
-    private Map<UUID, Definition> searchDefinitions;
 
     QuestSyncClientWiring(
         QuestDatabase database,
@@ -223,8 +214,12 @@ public final class QuestSyncClientWiring {
     }
 
     static Boolean currentQuestCompletion(NetClientHandler handler, UUID questId, UUID viewer) {
-        QuestSyncClientSession current = PRODUCTION.session;
-        if (handler == null || handler != PRODUCTION.connection || current == null || questId == null) {
+        return PRODUCTION.questCompletion(handler, questId, viewer);
+    }
+
+    Boolean questCompletion(Object handler, UUID questId, UUID viewer) {
+        QuestSyncClientSession current = session;
+        if (handler == null || handler != connection || current == null || questId == null) {
             return null;
         }
         return current.questCompletion(questId, viewer);
@@ -238,31 +233,6 @@ public final class QuestSyncClientWiring {
             return PRODUCTION.database;
         }
         return QuestDatabase.INSTANCE;
-    }
-
-    static Optional<QuestDetail> currentDetail(NetClientHandler handler, UUID quest) {
-        return PRODUCTION.questDetail(handler, quest);
-    }
-
-    static Optional<List<QuestObjective>> currentObjectives(NetClientHandler handler, UUID quest, UUID viewer) {
-        return PRODUCTION.questObjectives(handler, quest, viewer);
-    }
-
-    static Optional<Map<UUID, Definition>> currentSearchDefinitions(NetClientHandler handler) {
-        return PRODUCTION.searchDefinitions(handler);
-    }
-
-    /** Captures searchable text after full sync and reuses it across progress packets. */
-    Optional<Map<UUID, Definition>> searchDefinitions(Object handler) {
-        if (handler == null || handler != connection || session == null || !fullDefinitionsReceived) {
-            return Optional.empty();
-        }
-        long revision = session.definitionRevision();
-        if (searchDefinitions == null || searchDefinitionRevision != revision) {
-            searchDefinitions = DatabaseQuestLineSource.captureDefinitions(database);
-            searchDefinitionRevision = revision;
-        }
-        return Optional.of(searchDefinitions);
     }
 
     static QuestTooltipView currentTooltip(NetClientHandler handler) {
@@ -294,18 +264,6 @@ public final class QuestSyncClientWiring {
         }
     }
 
-    Optional<QuestDetail> questDetail(Object handler, UUID quest) {
-        return handler != null && handler == connection && session != null
-            ? Optional.ofNullable(database.get(quest)).map(QuestDetail::capture) : Optional.empty();
-    }
-
-    Optional<List<QuestObjective>> questObjectives(Object handler, UUID quest, UUID viewer) {
-        QuestSyncClientSession current = session;
-        if (handler == null || handler != connection || current == null) return Optional.empty();
-        return Optional.ofNullable(database.get(quest))
-            .map(value -> QuestObjective.capture(value, viewer, index -> current.hasTaskProgress(quest, index)));
-    }
-
     Set<UUID> completedQuestIds(Object handler, UUID viewer) {
         return handler != null && handler == connection && session != null
             ? session.completedQuestIds(viewer) : Set.of();
@@ -328,7 +286,6 @@ public final class QuestSyncClientWiring {
             integratedServer::integratedServerRunning,
             nanoClock,
             payload -> {
-                fullDefinitionsReceived |= !payload.merge();
                 debugLog.log("assembled payload (" + payload.entries().size() + " entries, merge="
                     + payload.merge() + ", resetCompletion=" + payload.resetCompletion() + ")");
             });
@@ -424,8 +381,6 @@ public final class QuestSyncClientWiring {
         QuestSyncClientSession current = session;
         connection = null;
         session = null;
-        fullDefinitionsReceived = false;
-        searchDefinitions = null;
         tooltips.clear();
         if (current != null) {
             current.close();

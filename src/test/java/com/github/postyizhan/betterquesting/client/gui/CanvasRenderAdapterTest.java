@@ -139,89 +139,6 @@ class CanvasRenderAdapterTest {
     }
 
     @Test
-    void drawsTheControllerPublishedProjectionThroughTheScreenAdapter() {
-        PanelLayoutSnapshot layout = PanelLayoutSnapshot.builder(new CanvasRect(0, 0, 100, 80))
-            .canvas(CanvasModel.builder()
-                .addRectangle(new CanvasRect(0, 0, 100, 80), HALF_BLUE)
-                .addText(1, 1, "root", WHITE)
-                .build())
-            .addChild(
-                "details",
-                new CanvasRect(0, 0, 20, 20),
-                CanvasModel.builder().addText(2, 2, "details", OPAQUE_RED).build())
-            .build();
-        PanelInteractionController controller = new PanelInteractionController(
-            new PanelInteractionState(
-                new PanelFocusModel(layout, List.of("details")),
-                PanelHistorySnapshotAdapter.from(PanelHistoryModel.of(4).push("home"))));
-        RecordingCanvasDrawTarget target = new RecordingCanvasDrawTarget();
-        CanvasRenderAdapter renderer = new CanvasRenderAdapter(target, controller);
-        ProbeScreen screen = new ProbeScreen(CanvasModel.empty(), controller, renderer);
-
-        // Detached: the draw path must stay silent rather than draw an unclipped or stale model.
-        assertDoesNotThrow(() -> screen.drawScreen(0, 0, 0.0F));
-        assertEquals(List.of(), target.events());
-
-        screen.resize(100, 80).initGui();
-        assertTrue(controller.isAttached());
-        screen.drawScreen(5, 6, 0.25F);
-
-        assertEquals(Optional.of(controller), renderer.controller());
-        assertEquals(List.of(
-            "clip:0,0,100,80",
-            "fill:0,0,100,80,#800000FF",
-            "text:1,1,'root',#FFFFFFFF",
-            "text:2,2,'details',#FFFF0000",
-            "endClip"), target.events());
-        assertEquals(1, target.clipScopes());
-        assertEquals(0, target.openClips());
-        // The dispatched order is exactly what the projection published, not a re-derivation.
-        assertEquals(controller.projection().commands(), controller.canvasModel().commands());
-
-        screen.onGuiClosed();
-        assertFalse(controller.isAttached());
-        assertDoesNotThrow(() -> screen.drawScreen(1, 2, 0.0F));
-        assertEquals(1, target.clipScopes());
-    }
-
-    @Test
-    void dispatchesTheProjectsPublishedCommandsVerbatimAtTheHalfOpenEdge() {
-        CanvasRect bounds = new CanvasRect(0, 0, 100, 80);
-        // (83,66) at scale 1.2 resolves to (99.6,79.2): inside the half-open clip when selected in
-        // content space, but it rounds to (100,79) and x=100 is the first column outside the clip.
-        // The projection publishes it deliberately; the wired adapter must draw exactly that.
-        CanvasTextCommand edgeText = new CanvasTextCommand(83, 66, "edge", WHITE);
-        CanvasScrollTransform zoomed = CanvasScrollTransform.of(bounds, 200, 200, 1.2);
-        PanelLayoutSnapshot layout = PanelLayoutSnapshot.builder(bounds)
-            .addChild("zoomed", bounds, CanvasModel.of(List.of(edgeText)), zoomed)
-            .build();
-        PanelInteractionController controller = new PanelInteractionController(
-            new PanelInteractionState(
-                new PanelFocusModel(layout, List.of("zoomed")),
-                PanelHistorySnapshotAdapter.from(PanelHistoryModel.of(4).push("home"))));
-        RecordingCanvasDrawTarget target = new RecordingCanvasDrawTarget();
-        CanvasRenderAdapter renderer = new CanvasRenderAdapter(target, controller);
-        ProbeScreen screen = new ProbeScreen(CanvasModel.empty(), controller, renderer);
-
-        screen.resize(100, 80).initGui();
-        renderer.onDraw(CanvasModel.empty(), 0, 0, 0.0F);
-
-        assertEquals(List.of(new CanvasTextCommand(100, 79, "edge", WHITE)),
-            controller.projection().commands());
-        assertEquals(List.of(
-            "clip:0,0,100,80",
-            "text:100,79,'edge',#FFFFFFFF",
-            "endClip"), target.events());
-
-        // The raw-model entry still applies anchor containment: a resolved-space model handed to it
-        // is filtered exactly as before, so the two paths stay deliberately distinct.
-        RecordingCanvasDrawTarget rawTarget = new RecordingCanvasDrawTarget();
-        assertEquals(0, new CanvasRenderAdapter(rawTarget).draw(
-            CanvasModel.of(List.of(new CanvasTextCommand(100, 79, "edge", WHITE))), bounds));
-        assertEquals(List.of(), rawTarget.events());
-    }
-
-    @Test
     void theDrawSeamKeepsNoPlatformRenderingDependency() throws IOException {
         List<String> forbidden = List.of(
             "net." + "minecraft", "org." + "lwjgl", "GL" + "11", "Tessellator", "Font" + "Renderer");
@@ -237,46 +154,13 @@ class CanvasRenderAdapterTest {
             }
         }
 
-        // Stronger standing invariant: the screen bridge remains the only platform-touching file
-        // in client/gui, so no later seam can quietly widen that surface.
         try (Stream<Path> files = Files.walk(seamRoot)) {
             for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
-                if (file.getFileName().toString().equals("GuiScreenCanvasAdapter.java")) {
-                    continue;
-                }
                 String source = Files.readString(file);
                 for (String token : forbidden) {
                     assertFalse(source.contains(token), file + " must not reference " + token);
                 }
             }
-        }
-    }
-
-    private static final class ProbeScreen extends GuiScreenCanvasAdapter {
-        private ProbeScreen(
-            CanvasModel model, PanelInteractionController controller, CanvasAdapterListener renderer
-        ) {
-            super(model, controller, renderer);
-            buttonList = new EmptyButtonList();
-        }
-
-        private ProbeScreen resize(int width, int height) {
-            this.width = width;
-            this.height = height;
-            return this;
-        }
-    }
-
-    /** Empty stand-in for the superclass button list, which its draw path reads before iterating. */
-    private static final class EmptyButtonList extends AbstractList<Object> {
-        @Override
-        public int size() {
-            return 0;
-        }
-
-        @Override
-        public Object get(int index) {
-            throw new IndexOutOfBoundsException(index);
         }
     }
 }

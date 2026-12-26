@@ -100,11 +100,6 @@ public final class CanvasRenderAdapter implements CanvasAdapterListener {
         return dispatch(model.commands());
     }
 
-    /** Draws quest-line commands already confined to the content viewport. */
-    public int drawQuestLine(QuestLineCanvasModel model) {
-        return dispatch(model.commands());
-    }
-
     /**
      * Dispatches the commands the composition keeps for {@code clip}, in order, inside one balanced
      * clip scope. A clip that is null or has no positive area draws nothing.

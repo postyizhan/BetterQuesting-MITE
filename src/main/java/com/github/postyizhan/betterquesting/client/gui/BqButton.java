@@ -3,7 +3,7 @@ package com.github.postyizhan.betterquesting.client.gui;
 import java.util.Objects;
 
 /** A button in scaled GUI coordinates. Pointer state is owned by its {@link BqControls}. */
-public sealed class BqButton permits BqTab {
+public class BqButton {
     private final String id;
     private final CanvasRect bounds;
     private final String labelKey;
@@ -66,7 +66,7 @@ public sealed class BqButton permits BqTab {
         addBackground(canvas, theme);
         if (!label.isEmpty()) {
             int x = bounds.x() + labelPadding(bounds, theme) + leadingSpace;
-            int y = bounds.y() + Math.max(0, (bounds.height() - QuestListCanvasModel.LINE_HEIGHT) / 2);
+            int y = bounds.y() + Math.max(0, (bounds.height() - 10) / 2);
             int end = Math.min(label.length(), CanvasTextCommand.MAX_TEXT_LENGTH);
             if (end < label.length() && Character.isSurrogatePair(label.charAt(end - 1), label.charAt(end))) {
                 end--;

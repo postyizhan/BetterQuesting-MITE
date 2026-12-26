@@ -40,9 +40,9 @@ public record BQTheme(
 
     /** Emergency copy of the packaged default, used if the resource itself cannot be read. */
     public static final BQTheme DEFAULT = new BQTheme(
-        CanvasPanelChrome.BACKGROUND_COLOR, CanvasPanelChrome.BORDER_COLOR,
-        0xFF282828, QuestListCanvasModel.TITLE_COLOR, 0xFF1A1A1A, 0xFF779AC5, 0xFF686868,
-        QuestListCanvasModel.PADDING, CanvasPanelChrome.BORDER_THICKNESS, 16, null);
+        0xE0101010, 0xFF3C3C3C,
+        0xFF282828, 0xFFFFFFFF, 0xFF1A1A1A, 0xFF779AC5, 0xFF686868,
+        6, 1, 16, null);
 
     /** Creates a theme with the default quest-line dimensions. */
     public BQTheme(

@@ -10,7 +10,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,8 +18,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Function;
-import java.util.function.Predicate;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -189,32 +186,5 @@ public final class QuestBookmarks {
             json.endObject();
         }
         json.endObject();
-    }
-
-    record Chapter(UUID id, String name, Collection<UUID> quests) {}
-
-    static Map<UUID, QuestLineSource.BookmarkTarget> resolve(List<Entry> bookmarks, List<Chapter> chapters,
-                                                            Function<UUID, String> title, Predicate<UUID> completed) {
-        Map<UUID, Entry> requested = new HashMap<>();
-        bookmarks.forEach(entry -> requested.put(entry.questId(), entry));
-        Map<UUID, Chapter> locations = new HashMap<>();
-        for (Chapter chapter : chapters) {
-            for (UUID id : chapter.quests()) {
-                Entry entry = requested.get(id);
-                if (entry == null) continue;
-                if (chapter.id().equals(entry.lineId())) locations.put(id, chapter);
-                else locations.putIfAbsent(id, chapter);
-            }
-        }
-        Map<UUID, QuestLineSource.BookmarkTarget> targets = new HashMap<>();
-        for (Entry entry : bookmarks) {
-            UUID id = entry.questId();
-            String name = title.apply(id);
-            if (name == null) continue;
-            Chapter chapter = locations.get(id);
-            targets.put(id, new QuestLineSource.BookmarkTarget(id, chapter == null ? null : chapter.id(),
-                chapter == null ? QuestLineSource.ALL_QUESTS_TITLE : chapter.name(), name, completed.test(id)));
-        }
-        return targets;
     }
 }
