@@ -81,6 +81,8 @@ public final class MiteExtraLifeItem {
             setMaterial(Material.leather);
             setUnlocalizedName("betterquesting.extra_life");
             setMaxStackSize(1);
+            setCraftingDifficultyAsComponent(25.0F);
+            setLowestCraftingDifficultyToProduce(25.0F);
             setCreativeTab(CreativeTabQuesting.tab());
         }
 
