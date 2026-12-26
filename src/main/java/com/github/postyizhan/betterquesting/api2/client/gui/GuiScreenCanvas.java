@@ -460,8 +460,12 @@ public class GuiScreenCanvas extends GuiScreen implements IScene {
         }
     }
 
+    protected void onConfirmedDiscard() {
+    }
+
     private void confirmClose(int id) {
         if (id == 0) {
+            onConfirmedDiscard();
             doClose();
         }
     }

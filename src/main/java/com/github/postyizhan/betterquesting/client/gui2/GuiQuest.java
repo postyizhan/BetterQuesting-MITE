@@ -39,6 +39,7 @@ import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.Prese
 import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetLine;
 import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetTexture;
 import com.github.postyizhan.betterquesting.api2.utils.QuestTranslation;
+import com.github.postyizhan.betterquesting.client.gui2.editors.GuiQuestEditor;
 import com.github.postyizhan.betterquesting.client.gui2.standard.ClientQuestPanelRegistry;
 import com.github.postyizhan.betterquesting.client.util.GuiTextToggles;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardChoice;
@@ -154,10 +155,21 @@ public class GuiQuest extends GuiScreenCanvas implements IPEventListener, INeeds
             GuiTextToggles.applyMonochromeIfEnabled(QuestTranslation.translateQuestName(questId, quest))
         ).setAlignment(1).setColor(PresetColor.TEXT_HEADER.getColor()));
 
-        cvBackground.addPanel(new PanelButton(
-            new GuiTransform(GuiAlign.BOTTOM_CENTER, -100, -16, 200, 16, 0),
-            0,
-            QuestTranslation.translate("gui.back")));
+        if (viewContext.canUserEdit()) {
+            cvBackground.addPanel(new PanelButton(
+                new GuiTransform(GuiAlign.BOTTOM_CENTER, -100, -16, 100, 16, 0),
+                0,
+                QuestTranslation.translate("gui.back")));
+            cvBackground.addPanel(new PanelButton(
+                new GuiTransform(GuiAlign.BOTTOM_CENTER, 0, -16, 100, 16, 0),
+                1,
+                QuestTranslation.translate("betterquesting.btn.edit")));
+        } else {
+            cvBackground.addPanel(new PanelButton(
+                new GuiTransform(GuiAlign.BOTTOM_CENTER, -100, -16, 200, 16, 0),
+                0,
+                QuestTranslation.translate("gui.back")));
+        }
 
         PanelButton copyButton = new PanelButton(new GuiTransform(GuiAlign.TOP_LEFT, 16, 10, 16, 16, 0), 8, "");
         copyButton.setIcon(PresetIcon.ICON_COPY.getTexture());
@@ -423,6 +435,11 @@ public class GuiQuest extends GuiScreenCanvas implements IPEventListener, INeeds
         IPanelButton btn = buttonEvent.getButton();
         switch (btn.getButtonID()) {
             case 0 -> displayParent();
+            case 1 -> {
+                if (viewContext.canUserEdit()) {
+                    openScreen(new GuiQuestEditor(this, questId, viewContext));
+                }
+            }
             case 6 -> viewContext.requestClaim(questId, choiceSelections);
             case 7 -> viewContext.requestDetect(List.of(questId));
             case 8 -> {

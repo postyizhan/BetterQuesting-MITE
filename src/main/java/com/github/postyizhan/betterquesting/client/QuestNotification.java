@@ -92,6 +92,29 @@ public final class QuestNotification implements IRenderer {
         return true;
     }
 
+    /** Fire a one-off notice for the editor preview, using the same resolution path. */
+    public static void previewNotice(
+        String mainTxt,
+        String subTxt,
+        @Nullable ItemStack icon,
+        String sound,
+        @Nullable NoticeConfig config
+    ) {
+        NoticeConfig eff = config == null ? new NoticeConfig() : config;
+        if ("off".equalsIgnoreCase(effectiveStyle(eff))) return;
+        NOTICES.add(new QuestNotice(
+            mainTxt == null ? "" : mainTxt,
+            subTxt == null ? "" : subTxt,
+            icon,
+            sound == null ? "" : sound,
+            eff));
+    }
+
+    /** False when this config would resolve to no notification (player "off" or quest "off"). */
+    public static boolean wouldShow(@Nullable NoticeConfig config) {
+        return !"off".equalsIgnoreCase(effectiveStyle(config));
+    }
+
     public static String effectiveStyle(@Nullable NoticeConfig config) {
         // Player "off" / disabled notices always win over per-quest overrides (upstream QuestNotification.java:78-81).
         if (!BQ_Settings.questNotices || "off".equalsIgnoreCase(BQ_Settings.notificationStyle)) {

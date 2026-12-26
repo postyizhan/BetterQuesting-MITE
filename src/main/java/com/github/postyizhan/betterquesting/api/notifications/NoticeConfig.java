@@ -56,6 +56,12 @@ public class NoticeConfig {
         if (px != null) c.posX = px;
         Integer py = quest.getProperty(NativeProps.NOTIFICATION_POS_Y);
         if (py != null) c.posY = py;
+        String particle = quest.getProperty(NativeProps.COMPLETION_PARTICLE);
+        if (particle != null && !particle.isEmpty()) c.particle = particle;
+        String animation = quest.getProperty(NativeProps.COMPLETION_ANIMATION);
+        if (animation != null && !animation.isEmpty()) c.animation = animation;
+        Integer pc = quest.getProperty(NativeProps.PARTICLE_COUNT);
+        if (pc != null) c.particleCount = pc;
         Integer tier = quest.getProperty(NativeProps.NOTIFICATION_EFFECT);
         if (tier != null) c.effectTier = tier;
         return c;

@@ -48,6 +48,8 @@ import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.Prese
 import com.github.postyizhan.betterquesting.api2.utils.QuestTranslation;
 import com.github.postyizhan.betterquesting.client.ClientSettingsStorage;
 import com.github.postyizhan.betterquesting.client.QuestBookProgress;
+import com.github.postyizhan.betterquesting.client.gui2.editors.GuiQuestLinesEditor;
+import com.github.postyizhan.betterquesting.client.gui2.editors.designer.GuiDesigner;
 import com.github.postyizhan.betterquesting.client.util.GuiTextToggles;
 import com.github.postyizhan.betterquesting.misc.QuestSearchEntry;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardChoice;
@@ -174,13 +176,34 @@ public class GuiQuestLines extends GuiScreenCanvas implements IPEventListener, I
         btnBookmarks.setTooltip(Collections.singletonList(QuestTranslation.translate("betterquesting.gui.bookmarks")));
         cvBackground.addPanel(btnBookmarks);
 
-        PanelButton btnHelp = new PanelButton(new GuiTransform(GuiAlign.BOTTOM_LEFT, 8, -72, 32, 16, 0), -1, "")
+        boolean canEdit = viewContext.canUserEdit();
+        if (canEdit) {
+            PanelButton btnEdit = new PanelButton(new GuiTransform(GuiAlign.BOTTOM_LEFT, 8, -72, 16, 16, 0), -1, "")
+                .setIcon(PresetIcon.ICON_GEAR.getTexture());
+            btnEdit.setClickAction(b -> openScreen(new GuiQuestLinesEditor(this, viewContext)));
+            btnEdit.setTooltip(Collections.singletonList(QuestTranslation.translate("betterquesting.btn.edit")));
+            cvBackground.addPanel(btnEdit);
+
+            PanelButton btnDesign = new PanelButton(new GuiTransform(GuiAlign.BOTTOM_LEFT, 24, -72, 16, 16, 0), -1, "")
+                .setIcon(PresetIcon.ICON_SORT.getTexture());
+            btnDesign.setClickAction(b -> {
+                if (selectedLine != null) {
+                    openScreen(new GuiDesigner(this, selectedLineId, selectedLine, viewContext));
+                }
+            });
+            btnDesign.setTooltip(Collections.singletonList(QuestTranslation.translate("betterquesting.btn.designer")));
+            cvBackground.addPanel(btnDesign);
+        }
+
+        int helpY = canEdit ? -88 : -72;
+        PanelButton btnHelp = new PanelButton(new GuiTransform(GuiAlign.BOTTOM_LEFT, 8, helpY, 32, 16, 0), -1, "")
             .setIcon(PresetIcon.ICON_BOOKS.getTexture());
         btnHelp.setClickAction(b -> openScreen(new GuiQuestHelp(this)));
         btnHelp.setTooltip(Collections.singletonList(QuestTranslation.translate("item.betterquesting.guide.name")));
         cvBackground.addPanel(btnHelp);
 
-        PanelButton btnNotif = new PanelButton(new GuiTransform(GuiAlign.BOTTOM_LEFT, 8, -88, 32, 16, 0), -1, "");
+        int notifY = canEdit ? -104 : -88;
+        PanelButton btnNotif = new PanelButton(new GuiTransform(GuiAlign.BOTTOM_LEFT, 8, notifY, 32, 16, 0), -1, "");
         if (BQ_Settings.notificationHintSeen) {
             btnNotif.setIcon(PresetIcon.ICON_NOTICE.getTexture());
         } else {

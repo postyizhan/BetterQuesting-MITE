@@ -19,15 +19,21 @@ import com.github.postyizhan.betterquesting.api2.client.gui.misc.GuiTransform;
 import com.github.postyizhan.betterquesting.api2.client.gui.panels.CanvasEmpty;
 import com.github.postyizhan.betterquesting.api2.client.gui.panels.CanvasTextured;
 import com.github.postyizhan.betterquesting.api2.client.gui.panels.content.PanelTextBox;
+import com.github.postyizhan.betterquesting.api2.client.gui.popups.PopMessage;
 import com.github.postyizhan.betterquesting.api2.client.gui.resources.textures.IGuiTexture;
 import com.github.postyizhan.betterquesting.api2.client.gui.resources.textures.SimpleTexture;
+import com.github.postyizhan.betterquesting.api2.client.gui.themes.gui_args.GArgsNBT;
 import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetColor;
+import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetGUIs;
+import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetIcon;
 import com.github.postyizhan.betterquesting.api2.client.gui.themes.presets.PresetTexture;
 import com.github.postyizhan.betterquesting.api2.utils.QuestTranslation;
 import com.github.postyizhan.betterquesting.client.ClientSettingsStorage;
+import com.github.postyizhan.betterquesting.client.themes.ThemeRegistry;
 import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import java.util.Collections;
 import net.minecraft.GuiScreen;
+import net.minecraft.NBTTagCompound;
 
 /**
  * Home screen ported from upstream {@code betterquesting.client.gui2.GuiHome} (lines 54-235).
@@ -138,6 +144,15 @@ public class GuiHome extends GuiScreenCanvas implements IPEventListener {
             ).setAlignment(2).setColor(PresetColor.TEXT_HEADER.getColor()));
         }
 
+        if (viewContext.canUserEdit()) {
+            PanelButton btnEdit = new PanelButton(
+                new GuiTransform(GuiAlign.TOP_LEFT, new GuiPadding(0, 0, -16, -16), 0),
+                4,
+                "").setIcon(PresetIcon.ICON_GEAR.getTexture());
+            btnEdit.setTooltip(Collections.singletonList(QuestTranslation.translate("betterquesting.btn.edit")));
+            inCan.addPanel(btnEdit);
+        }
+
         PanelButton btnHelp = new PanelButton(
             new GuiTransform(GuiAlign.TOP_RIGHT, -16, 0, 16, 16, 0),
             6,
@@ -160,6 +175,22 @@ public class GuiHome extends GuiScreenCanvas implements IPEventListener {
             case 1 -> openScreen(new GuiQuestLines(this, viewContext));
             case 2 -> viewContext.openParty();
             case 3 -> openScreen(new GuiThemes(this));
+            case 4 -> {
+                if (viewContext.canUserEdit()) {
+                    GuiScreen editor = ThemeRegistry.INSTANCE.getGui(
+                        PresetGUIs.EDIT_NBT,
+                        new GArgsNBT<>(this, viewContext.questSettingsSnapshot(), value -> {
+                            if (value instanceof NBTTagCompound compound) {
+                                viewContext.editSettings(compound);
+                            }
+                        }, null));
+                    if (editor != null) {
+                        openScreen(editor);
+                    } else {
+                        openPopup(new PopMessage(QuestTranslation.translate("betterquesting.msg.editor_unavailable")));
+                    }
+                }
+            }
             case 6 -> openScreen(new GuiQuestHelp(this));
             case 420 -> openScreen(new GuiNotificationSettings(this));
             default -> {

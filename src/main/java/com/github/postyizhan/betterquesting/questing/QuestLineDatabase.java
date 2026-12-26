@@ -53,13 +53,19 @@ public class QuestLineDatabase extends UuidDatabase<IQuestLine> implements IQues
 
     @Override
     public void removeQuest(UUID questId) {
+        removeQuestAndReport(questId);
+    }
+
+    public boolean removeQuestAndReport(UUID questId) {
         // Null lines are a supported map state here, so guard the dereference. Upstream lacks this guard and
         // throws NullPointerException whenever a null line is present.
-        values().forEach(line -> {
-            if (line != null) {
-                line.remove(questId);
+        boolean removedAny = false;
+        for (IQuestLine line : values()) {
+            if (line != null && line.remove(questId) != null) {
+                removedAny = true;
             }
-        });
+        }
+        return removedAny;
     }
 
     @Override

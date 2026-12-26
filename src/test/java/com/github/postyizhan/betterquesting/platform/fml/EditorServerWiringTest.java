@@ -100,6 +100,15 @@ class EditorServerWiringTest {
         assertTrue(createOut.touchedIds().contains(q2));
         assertNotNull(quests.get(q2));
         assertEquals("Renamed", quests.get(q2).getProperty(NativeProps.NAME));
+
+        // DELETE orphan quest ID missing from QuestDatabase still reports chaptersChanged = true
+        UUID orphanId = new UUID(99, 99);
+        line.put(orphanId, new QuestLineEntry(30, 40, 24, 24));
+        var orphanOut = EditorQuestServerWiring.applyRequest(null, null, player,
+            new DeleteQuests(List.of(orphanId)), quests, lines, 700L);
+        assertTrue(orphanOut.deletedIds().isEmpty());
+        assertTrue(orphanOut.chaptersChanged());
+        assertNull(line.get(orphanId));
     }
 
     @Test

@@ -165,19 +165,26 @@ final class EditorQuestServerWiring {
         }
         if (request instanceof DeleteQuests del) {
             Set<UUID> deleted = new LinkedHashSet<>();
+            boolean chaptersChanged = false;
             for (UUID id : del.questIds()) {
                 if (quests.remove(id) != null) {
                     quests.retireQuest(id);
                     deleted.add(id);
                 }
-                lines.removeQuest(id);
+                if (lines.removeQuestAndReport(id)) {
+                    chaptersChanged = true;
+                }
             }
-            if (!deleted.isEmpty() && server != null) {
+            if ((!deleted.isEmpty() || chaptersChanged) && server != null) {
                 CommonBootstrap.onQuestWorldSave(server, false);
-                broadcastDelete(server, deleted);
-                EditorChapterServerWiring.broadcastSync(server);
+                if (!deleted.isEmpty()) {
+                    broadcastDelete(server, deleted);
+                }
+                if (chaptersChanged) {
+                    EditorChapterServerWiring.broadcastSync(server);
+                }
             }
-            return new Outcome(Set.of(), List.copyOf(deleted), !deleted.isEmpty());
+            return new Outcome(Set.of(), List.copyOf(deleted), chaptersChanged);
         }
         if (request instanceof CompleteQuests comp) {
             if (senderId == null) {

@@ -12,6 +12,7 @@ import com.github.postyizhan.betterquesting.client.gui2.GuiHome;
 import com.github.postyizhan.betterquesting.client.gui2.GuiQuest;
 import com.github.postyizhan.betterquesting.client.gui2.GuiQuestHelp;
 import com.github.postyizhan.betterquesting.client.gui2.GuiQuestLines;
+import com.github.postyizhan.betterquesting.client.gui2.editors.GuiTextEditor;
 import com.github.postyizhan.betterquesting.client.gui2.editors.designer.PanelToolController;
 import com.github.postyizhan.betterquesting.client.gui2.party.PartyViewContext;
 import com.github.postyizhan.betterquesting.client.gui2.standard.BQSTextures;
@@ -116,6 +117,7 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
             }
             BQSTextures.registerTextures();
             ThemeRegistry.INSTANCE.setDefaultGui(PresetGUIs.HOME, arg -> new GuiHome(arg.parent));
+            ThemeRegistry.INSTANCE.setDefaultGui(PresetGUIs.EDIT_TEXT, arg -> new GuiTextEditor(arg.parent, arg.value, arg.callback));
             ToolboxRegistry.INSTANCE.registerToolTab(
                 new ResourceKey(BetterQuestingConstants.MOD_ID, "main"),
                 ToolboxTabMain.INSTANCE);
