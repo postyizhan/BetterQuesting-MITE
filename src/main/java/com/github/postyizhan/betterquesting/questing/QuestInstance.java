@@ -861,6 +861,7 @@ public class QuestInstance implements IQuest {
         synchronized (completeUsers) {
             target.addAll(completeUsers.keySet());
             target.addAll(commandProgress.keySet());
+            tasks.getUsersWithProgressData(target);
         }
     }
 

@@ -279,8 +279,9 @@ public class GuiScreenCanvas extends GuiScreen implements IScene {
             return;
         }
         if (this.onKeyTyped(c, keyCode)) return;
-        if (keyCode == 14 && this.mc.currentScreen instanceof GuiScreenCanvas canvas && canvas.parent != null) {
-            mc.displayGuiScreen(canvas.parent);
+        if (keyCode == 14 && (popup == null || !popup.isEnabled()) && this.mc.currentScreen == this
+            && canNavigateBack() && this.parent != null) {
+            openScreen(this.parent);
         }
     }
 
@@ -319,14 +320,14 @@ public class GuiScreenCanvas extends GuiScreen implements IScene {
     }
 
     protected boolean canNavigateBack() {
-        return true;
+        return !isVolatileScreen();
     }
 
     protected boolean navigateBack() {
         if (!(parent instanceof GuiScreenCanvas) || !canNavigateBack()) {
             return false;
         }
-        mc.displayGuiScreen(parent);
+        openScreen(parent);
         return true;
     }
 
@@ -393,13 +394,14 @@ public class GuiScreenCanvas extends GuiScreen implements IScene {
         if (!used && (QuestListHotkeys.matchesOpenQuestsKey(keycode)
             || mc.gameSettings.keyBindInventory.keyCode == keycode)) {
             requestClose();
+            used = true;
         }
 
         return used;
     }
 
     private void requestClose() {
-        if (this.isVolatile || this instanceof IVolatileScreen) {
+        if (isVolatileScreen()) {
             openPopup(new PopChoice(
                 QuestTranslation.translate("betterquesting.gui.closing_warning") + "\n\n"
                     + QuestTranslation.translate("betterquesting.gui.closing_confirm"),

@@ -8,11 +8,15 @@ import com.github.postyizhan.betterquesting.api.storage.IDatabaseNBT;
 import com.github.postyizhan.betterquesting.api.storage.SimpleDatabase;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
+import com.github.postyizhan.betterquesting.standard.tasks.base.TaskBase;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import net.minecraft.NBTBase;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
+import net.minecraft.NBTTagString;
 
 public class TaskStorage extends SimpleDatabase<ITask> implements IDatabaseNBT<ITask, NBTTagList, NBTTagList> {
     @Override
@@ -83,6 +87,47 @@ public class TaskStorage extends SimpleDatabase<ITask> implements IDatabaseNBT<I
                     task.readProgressFromNBT(tag.getCompoundTag("orig_prog"), merge);
                 }
             }
+        }
+    }
+
+    public void getUsersWithProgressData(Set<UUID> target) {
+        if (target == null) return;
+        for (DBEntry<ITask> entry : getEntries()) {
+            ITask task = entry.getValue();
+            if (task instanceof TaskBase base) {
+                base.getUsersWithProgressData(target);
+            } else if (task instanceof TaskPlaceholder placeholder) {
+                collectPlaceholderUsers(placeholder.getTaskProgressData(), target);
+            }
+        }
+    }
+
+    private static void collectPlaceholderUsers(NBTTagCompound progress, Set<UUID> target) {
+        if (progress == null || progress.hasNoTags()) return;
+        collectUuidStrings(NbtCompat.getListOrEmpty(progress, "completeUsers"), target);
+        collectUuidStrings(NbtCompat.getListOrEmpty(progress, "skippedUsers"), target);
+        NBTTagList entries = NbtCompat.getListOrEmpty(progress, "userProgress");
+        for (NBTBase element : NbtCompat.elements(entries)) {
+            if (element instanceof NBTTagCompound compound && NbtCompat.getTagId(compound, "uuid") == 8) {
+                addUuid(compound.getString("uuid"), target);
+            }
+        }
+    }
+
+    private static void collectUuidStrings(NBTTagList list, Set<UUID> target) {
+        for (NBTBase element : NbtCompat.elements(list)) {
+            if (element instanceof NBTTagString str && str.data != null) {
+                addUuid(str.data, target);
+            }
+        }
+    }
+
+    private static void addUuid(String raw, Set<UUID> target) {
+        if (raw == null || raw.isEmpty()) return;
+        try {
+            target.add(UUID.fromString(raw));
+        } catch (IllegalArgumentException ignored) {
+            // Malformed legacy entry must not prevent collecting remaining player IDs.
         }
     }
 }

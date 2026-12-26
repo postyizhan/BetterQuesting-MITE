@@ -19,7 +19,9 @@ public final class MiteRewardCommands {
     private static final Set<String> BLOCKED = Set.of(
         "op", "deop", "ban", "ban-ip", "banlist", "pardon", "pardon-ip", "kick", "whitelist",
         "stop", "restart", "reload", "save-all", "save-off", "save-on", "publish", "debug",
-        "execute", "function", "bq_admin", "bq_claim_for", "setblock", "fill", "clone");
+        "setidletimeout", "clear", "gamemode", "spreadplayers", "gamerule",
+        "execute", "function", "bq_admin", "bq_claim_for", "bq_copyquests", "bqs_loot",
+        "bq_cb", "bq_user", "bq_skip", "setblock", "fill", "clone");
 
     private final boolean allowlistConfigured;
     private final List<String> prefixes;

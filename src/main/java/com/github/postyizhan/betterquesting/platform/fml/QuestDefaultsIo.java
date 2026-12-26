@@ -147,7 +147,7 @@ final class QuestDefaultsIo {
         }
 
         settings.readFromNBT(stagedSettings.writeToNBT(new NBTTagCompound()));
-        quests.replaceDefinitions(stagedQuests);
+        quests.replaceDefinitionsAndMarkDirty(stagedQuests);
         lines.replaceDefinitions(stagedLines);
 
         for (Map.Entry<UUID, NBTTagCompound> entry : savedProgress.entrySet()) {

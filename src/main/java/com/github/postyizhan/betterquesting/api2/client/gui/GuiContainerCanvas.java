@@ -348,6 +348,7 @@ public class GuiContainerCanvas extends GuiContainer implements IScene {
         if (!used && (QuestListHotkeys.matchesOpenQuestsKey(keycode)
             || mc.gameSettings.keyBindInventory.keyCode == keycode)) {
             requestClose();
+            used = true;
         }
 
         return used;

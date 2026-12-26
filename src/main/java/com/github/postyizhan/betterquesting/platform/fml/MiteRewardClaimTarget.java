@@ -1,17 +1,23 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import java.util.Arrays;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.IntConsumer;
 import java.util.function.LongPredicate;
 import net.minecraft.ChatMessageComponent;
 import net.minecraft.ChunkCoordinates;
 import net.minecraft.EntityPlayer;
+import net.minecraft.ICommand;
+import net.minecraft.ICommandManager;
 import net.minecraft.ICommandSender;
 import net.minecraft.Item;
 import net.minecraft.ItemStack;
 import net.minecraft.NBTTagCompound;
+import net.minecraft.PlayerSelector;
 import net.minecraft.Score;
 import net.minecraft.ScoreObjectiveCriteria;
 import net.minecraft.Scoreboard;
@@ -88,7 +94,69 @@ final class MiteRewardClaimTarget implements RewardClaimTarget {
     }
 
     private int executeCommand(String command, boolean asPlayer) {
-        return player.mcServer.getCommandManager().executeCommand(rewardSender(player, asPlayer), command, false);
+        return dispatchCommand(player.mcServer.getCommandManager(), rewardSender(player, asPlayer), command);
+    }
+
+    /**
+     * Dispatches a reward command directly through {@link ICommandManager#getCommands()} to avoid
+     * MITE's {@code CommandHandler.executeCommand} NPE when the sender is a non-player command block.
+     */
+    static int dispatchCommand(ICommandManager manager, ICommandSender sender, String command) {
+        if (manager == null || sender == null || command == null) return 0;
+        String trimmed = command.trim();
+        if (trimmed.startsWith("/")) trimmed = trimmed.substring(1).trim();
+        if (trimmed.isEmpty()) return 0;
+
+        String[] parts = trimmed.split(" +");
+        String verb = parts[0];
+        String[] args = Arrays.copyOfRange(parts, 1, parts.length);
+
+        Map<?, ?> map = manager.getCommands();
+        Object raw = map == null ? null : map.get(verb);
+        if (!(raw instanceof ICommand cmd)) return 0;
+        if (!cmd.canCommandSenderUseCommand(sender)) return 0;
+
+        int selectorIdx = -1;
+        for (int i = 0; i < args.length; i++) {
+            if (cmd.isUsernameIndex(args, i) && PlayerSelector.hasArguments(args[i])) {
+                selectorIdx = i;
+                break;
+            }
+        }
+
+        int count = 0;
+        if (selectorIdx >= 0) {
+            ServerPlayer[] matched;
+            try {
+                matched = PlayerSelector.matchPlayers(sender, args[selectorIdx]);
+            } catch (RuntimeException failure) {
+                BetterQuestingMod.LOGGER.warn("BetterQuesting reward command '{}' selector failed: {}",
+                    verb, failure.getMessage());
+                return 0;
+            }
+            if (matched == null || matched.length == 0) return 0;
+            for (ServerPlayer target : matched) {
+                if (target == null) continue;
+                String[] runArgs = args.clone();
+                runArgs[selectorIdx] = target.getEntityName();
+                try {
+                    cmd.processCommand(sender, runArgs);
+                    count++;
+                } catch (RuntimeException failure) {
+                    BetterQuestingMod.LOGGER.warn("BetterQuesting reward command '{}' failed for '{}': {}",
+                        verb, target.getEntityName(), failure.getMessage());
+                }
+            }
+        } else {
+            try {
+                cmd.processCommand(sender, args);
+                count = 1;
+            } catch (RuntimeException failure) {
+                BetterQuestingMod.LOGGER.warn("BetterQuesting reward command '{}' failed: {}",
+                    verb, failure.getMessage());
+            }
+        }
+        return count;
     }
 
     static ICommandSender rewardSender(ServerPlayer player, boolean asPlayer) {
@@ -123,7 +191,8 @@ final class MiteRewardClaimTarget implements RewardClaimTarget {
 
         @Override
         public boolean canCommandSenderUseCommand(int level, String command) {
-            return true;
+            // Cap at command-block level (2) to prevent server-admin (3-4) escalation.
+            return level <= 2;
         }
 
         @Override

@@ -169,8 +169,17 @@ public class PanelItemSlot extends PanelButtonStorage<BigItemStack> {
         BigItemStack ttStack = getStoredValue();
         if (ttStack == null || !getTransform().contains(mx, my)) return null;
 
+        ItemStack base = ttStack.getBaseStack();
+        if (base == null) return null;
+
         Minecraft mc = Minecraft.getMinecraft();
-        return ttStack.getBaseStack().getTooltip(mc.thePlayer, mc.gameSettings.advancedItemTooltips, null);
+        if (mc == null || mc.thePlayer == null || mc.gameSettings == null) return null;
+
+        try {
+            return base.getTooltip(mc.thePlayer, mc.gameSettings.advancedItemTooltips, null);
+        } catch (NullPointerException ignored) {
+            return null;
+        }
     }
 
     @SuppressWarnings("unchecked")

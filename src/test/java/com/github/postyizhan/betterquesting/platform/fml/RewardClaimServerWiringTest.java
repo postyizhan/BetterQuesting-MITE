@@ -50,11 +50,15 @@ import moddedmite.rustedironcore.network.PacketReader;
 import moddedmite.rustedironcore.network.PacketSupplier;
 import net.minecraft.ChatMessageComponent;
 import net.minecraft.ChunkCoordinates;
+import net.minecraft.CommandException;
+import net.minecraft.ICommand;
+import net.minecraft.ICommandManager;
 import net.minecraft.ICommandSender;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.Score;
 import net.minecraft.ScoreObjectiveCriteria;
 import net.minecraft.Scoreboard;
+import net.minecraft.TileEntityCommandBlock;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -399,14 +403,21 @@ class RewardClaimServerWiringTest {
         assertEquals(List.of("say ok"), nullPolicy.commands);
 
         for (String command : List.of("/op Owner", "/stop", "/execute Owner ~ ~ ~ say hi",
-            "/bq_admin reset", "/say hello\nstop", "say hello; stop", "say hello | stop", "minecraft:say hi")) {
+            "/bq_admin reset", "/bq_copyquests", "/bqs_loot",
+            "/clear Owner", "/gamemode 1 Owner", "/setidletimeout 1", "/spreadplayers 0 0 1 2 false Owner",
+            "/gamerule keepInventory true", "/bq_cb", "/bq_user", "/bq_skip",
+            "/say hello\nstop", "say hello; stop", "say hello | stop", "minecraft:say hi")) {
             assertFalse(defaultTarget.runCommand(command, false), command);
         }
         assertEquals(List.of("say hello", "say Owner", "say hi"), defaultTarget.commands);
 
-        var allowlisted = new NativeTarget("say,op,stop,execute");
+        var allowlisted = new NativeTarget(
+            "say,op,stop,execute,bq_copyquests,bqs_loot,clear,gamemode,setidletimeout,spreadplayers,gamerule,bq_cb,bq_user,bq_skip");
         for (String command : List.of("sayhi", "/say hello\nstop", "say hello; stop",
-            "say hello | stop", "/op Owner", "/stop", "/execute Owner ~ ~ ~ say hi", "minecraft:say hi")) {
+            "say hello | stop", "/op Owner", "/stop", "/execute Owner ~ ~ ~ say hi",
+            "/bq_copyquests", "/bqs_loot", "/clear Owner", "/gamemode 1 Owner",
+            "/setidletimeout 1", "/spreadplayers 0 0 1 2 false Owner",
+            "/gamerule keepInventory true", "/bq_cb", "/bq_user", "/bq_skip", "minecraft:say hi")) {
             assertFalse(allowlisted.runCommand(command, false), command);
         }
         assertEquals(List.of(), allowlisted.commands);
@@ -476,14 +487,78 @@ class RewardClaimServerWiringTest {
 
         var sender = new MiteRewardClaimTarget.AdminExecuteSender(wrapped);
         var chat = ChatMessageComponent.createFromText("reward ok");
-        assertTrue(sender.canCommandSenderUseCommand(4, "op"));
-        assertFalse(wrapped.canCommandSenderUseCommand(4, "op"));
+        assertTrue(sender.canCommandSenderUseCommand(0, "say"));
+        assertTrue(sender.canCommandSenderUseCommand(1, "say"));
+        assertTrue(sender.canCommandSenderUseCommand(2, "give"));
+        assertFalse(sender.canCommandSenderUseCommand(3, "kick"));
+        assertFalse(sender.canCommandSenderUseCommand(4, "op"));
+        assertFalse(wrapped.canCommandSenderUseCommand(2, "give"));
         assertEquals("Owner", sender.getCommandSenderName());
         assertSame(coords, sender.getPlayerCoordinates());
         assertNull(sender.getEntityWorld());
         assertEquals(1, worldCalls[0]);
         sender.sendChatToPlayer(chat);
         assertEquals(List.of(chat), messages);
+    }
+
+    @Test
+    void dispatchCommandSupportsNonPlayerSenderAndEnforcesPermissionAndFailure() {
+        var calls = new ArrayList<String[]>();
+        var allowed = new boolean[]{true};
+        var usernameIdx = new int[]{-1};
+        var failure = new RuntimeException[1];
+        ICommand echo = new ICommand() {
+            @Override public String getCommandName() { return "echo"; }
+            @Override public String getCommandUsage(ICommandSender s) { return "/echo"; }
+            @Override public List<?> getCommandAliases() { return List.of(); }
+            @Override public boolean canCommandSenderUseCommand(ICommandSender s) { return allowed[0]; }
+            @Override public List<?> addTabCompletionOptions(ICommandSender s, String[] a) { return List.of(); }
+            @Override public boolean isUsernameIndex(String[] a, int i) { return i == usernameIdx[0]; }
+            @Override public int compareTo(Object o) { return 0; }
+            @Override public void processCommand(ICommandSender s, String[] args) {
+                if (failure[0] != null) throw failure[0];
+                calls.add(args);
+            }
+        };
+        ICommandManager manager = new ICommandManager() {
+            @Override public int executeCommand(ICommandSender s, String c, boolean b) {
+                throw new AssertionError("Must not call MITE CommandHandler.executeCommand");
+            }
+            @Override public List<?> getPossibleCommands(ICommandSender s, String c) { return List.of(); }
+            @Override public List<?> getPossibleCommands(ICommandSender s) { return List.of(); }
+            @Override public Map<String, ICommand> getCommands() { return Map.of("echo", echo); }
+        };
+        TileEntityCommandBlock commandBlock = new TileEntityCommandBlock();
+        commandBlock.setCommandSenderName("BetterQuesting");
+
+        assertEquals(1, MiteRewardClaimTarget.dispatchCommand(manager, commandBlock, "  /echo  hello   world "));
+        assertEquals(1, calls.size());
+        assertEquals(List.of("hello", "world"), Arrays.asList(calls.get(0)));
+
+        // Unknown, empty, null commands return 0 cleanly.
+        assertEquals(0, MiteRewardClaimTarget.dispatchCommand(manager, commandBlock, "unknown arg"));
+        assertEquals(0, MiteRewardClaimTarget.dispatchCommand(manager, commandBlock, "   /  "));
+        assertEquals(0, MiteRewardClaimTarget.dispatchCommand(null, commandBlock, "echo hi"));
+        assertEquals(0, MiteRewardClaimTarget.dispatchCommand(manager, null, "echo hi"));
+
+        // Denied permission returns 0 without invoking processCommand.
+        allowed[0] = false;
+        calls.clear();
+        assertEquals(0, MiteRewardClaimTarget.dispatchCommand(manager, commandBlock, "echo secret"));
+        assertTrue(calls.isEmpty());
+
+        // Throwing CommandException or RuntimeException returns 0 so MiteRewardCommands.run fails cleanly.
+        allowed[0] = true;
+        failure[0] = new CommandException("boom");
+        assertEquals(0, MiteRewardClaimTarget.dispatchCommand(manager, commandBlock, "echo boom"));
+        failure[0] = new IllegalStateException("boom2");
+        assertEquals(0, MiteRewardClaimTarget.dispatchCommand(manager, commandBlock, "echo boom2"));
+
+        // PlayerSelector.matchPlayers throws NPE without a running MinecraftServer, caught by dispatchCommand.
+        failure[0] = null;
+        usernameIdx[0] = 0;
+        assertEquals(0, MiteRewardClaimTarget.dispatchCommand(manager, commandBlock, "echo @p"));
+        assertTrue(calls.isEmpty());
     }
 
     @Test

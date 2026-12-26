@@ -274,14 +274,7 @@ final class BqAdminCommand extends CommandBase {
     private static void handleDelete(ICommandSender sender, MinecraftServer server, String[] args) {
         boolean all = "all".equalsIgnoreCase(args[1]);
         if (all) {
-            Set<UUID> affected = new HashSet<>();
-            for (IQuest quest : QuestDatabase.INSTANCE.values()) {
-                if (quest instanceof QuestInstance qi) {
-                    qi.getUsersWithProgressData(affected);
-                }
-            }
-            QuestDatabase.INSTANCE.markDefinitionProgressDirty(affected);
-            QuestDatabase.INSTANCE.clear();
+            QuestDatabase.INSTANCE.retireAllAndClear();
             QuestLineDatabase.INSTANCE.clear();
             send(sender, "betterquesting.cmd.delete.all");
         } else {

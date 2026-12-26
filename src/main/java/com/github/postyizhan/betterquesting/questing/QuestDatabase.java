@@ -47,11 +47,55 @@ public class QuestDatabase extends UuidDatabase<IQuest> implements IQuestDatabas
         return copy;
     }
 
-    public synchronized void replaceDefinitions(QuestDatabase definitions) {
-        clear();
-        putAll(definitions);
-        retiredQuestIds.addAll(definitions.retiredQuestIds);
-        setDirtyPlayerSink(dirtyPlayers);
+    public void replaceDefinitions(QuestDatabase definitions) {
+        synchronized (this) {
+            Set<UUID> priorRetired = new HashSet<>(retiredQuestIds);
+            for (Map.Entry<UUID, IQuest> entry : super.entrySet()) {
+                UUID id = entry.getKey();
+                if (id != null && !definitions.containsKey(id)) {
+                    priorRetired.add(id);
+                }
+            }
+            clear();
+            putAll(definitions);
+            retiredQuestIds.addAll(priorRetired);
+            retiredQuestIds.addAll(definitions.retiredQuestIds);
+            retiredQuestIds.removeIf(super::containsKey);
+            setDirtyPlayerSink(dirtyPlayers);
+        }
+    }
+
+    /**
+     * Replaces definitions while retiring removed quest IDs and marking players who held progress
+     * on any removed quest dirty (used by direct callers outside {@code QuestEditTransaction}).
+     */
+    public void replaceDefinitionsAndMarkDirty(QuestDatabase definitions) {
+        Set<UUID> affectedPlayers = new HashSet<>();
+        synchronized (this) {
+            for (Map.Entry<UUID, IQuest> entry : super.entrySet()) {
+                UUID id = entry.getKey();
+                if (id != null && !definitions.containsKey(id)) {
+                    affectedPlayers.addAll(progressUsers(entry.getValue()));
+                }
+            }
+            replaceDefinitions(definitions);
+        }
+        markDefinitionProgressDirty(affectedPlayers);
+    }
+
+    public void retireAllAndClear() {
+        Set<UUID> affectedPlayers = new HashSet<>();
+        DirtyPlayerSink sink;
+        synchronized (this) {
+            for (Map.Entry<UUID, IQuest> entry : entrySet()) {
+                UUID questId = entry.getKey();
+                if (questId != null) retiredQuestIds.add(questId);
+                affectedPlayers.addAll(progressUsers(entry.getValue()));
+            }
+            super.clear();
+            sink = dirtyPlayers;
+        }
+        if (!affectedPlayers.isEmpty()) sink.markDirty(affectedPlayers);
     }
 
     public synchronized void retireQuest(UUID id) {
@@ -123,7 +167,10 @@ public class QuestDatabase extends UuidDatabase<IQuest> implements IQuestDatabas
     private Removal removeLocked(UUID questId) {
         Set<UUID> affectedPlayers = progressUsers(get(questId));
         IQuest removed = super.remove(questId);
-        if (removed != null) values().forEach(quest -> removeRequirement(quest, questId));
+        if (removed != null) {
+            retiredQuestIds.add(questId);
+            values().forEach(quest -> removeRequirement(quest, questId));
+        }
         return new Removal(removed, affectedPlayers, dirtyPlayers);
     }
 
