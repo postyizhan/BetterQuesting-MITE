@@ -124,6 +124,10 @@ public final class NameSyncClientWiring {
         return remoteNames == null ? null : remoteNames.getName(id);
     }
 
+    static boolean isOperator(UUID id) {
+        return remoteNames != null && id != null && remoteNames.isOP(id);
+    }
+
     /** 只注册一次 tick handler；重复调用不抛异常（ManyLib 侧不保证幂等）。 */
     private static boolean tickHandlerRegistered;
 

@@ -11,6 +11,7 @@ import com.github.postyizhan.betterquesting.client.QuestNotification;
 import com.github.postyizhan.betterquesting.client.gui2.GuiHome;
 import com.github.postyizhan.betterquesting.client.gui2.GuiQuest;
 import com.github.postyizhan.betterquesting.client.gui2.GuiQuestLines;
+import com.github.postyizhan.betterquesting.client.gui2.party.PartyViewContext;
 import com.github.postyizhan.betterquesting.client.gui2.standard.BQSTextures;
 import com.github.postyizhan.betterquesting.client.themes.ThemeRegistry;
 import com.github.postyizhan.betterquesting.compat.questbook.QuestBookCompat;
@@ -41,8 +42,9 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
         QuestSyncClientWiring.registerReader();
         NameSyncClientWiring.registerReader();
         PartySyncClientWiring.registerReader();
+        PartyActionClientWiring.registerReader();
         InviteSyncClientWiring.registerReader();
-        MitePartyScreen.register();
+        PartyScreenOpener.register();
         SettingSyncTransportPackets.registerClient(LoginSyncClientWiring::receiveSettingsFromRic);
         RewardClaimClientWiring.registerReader();
         QuestEditClientWiring.registerReader();
@@ -64,6 +66,7 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
         ResourceNameTextProcessor.register();
         PanelTextBox.setQuestDatabaseProvider(QuestSyncClientWiring::activeDatabase);
         QuestViewContext.setLiveProvider(ClientQuestViewBridge::current);
+        PartyViewContext.setLiveProvider(ClientPartyViewBridge::current);
         InitializationHandler.getInstance().registerInitializationHandler(() -> {
             QuestListHotkeys.register();
             Minecraft mc = Minecraft.getMinecraft();

@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
  * in non-client sources, but it skips every file whose path contains {@code /client/} or
  * {@code /mixin/}. That exemption is correct for the files that live there, yet it leaves a
  * blind spot: the client-only classes under {@code platform/fml/client/}
- * ({@code MiteCanvasScreen}, {@code MiteCanvasDrawTarget}, {@code QuestListScreenOpener},
+ * ({@code PartyScreenOpener}, {@code QuestListScreenOpener},
  * {@code QuestListHotkeys}, {@code BetterQuestingClientMod}) are themselves inside the skipped
  * path, so nothing fails when a common class such as {@code CommonBootstrap},
  * {@code BetterQuestingMod} or anything under {@code network/} references them. The mod still
@@ -50,7 +50,7 @@ class ClientOnlyTypeIsolationTest {
         CLIENT_PACKAGE_DIR + "/BetterQuestingClientMod.java";
     private static final String MOD_JSON = "src/main/resources/fml.mod.json";
     private static final String[] CLIENT_ONLY_TOKENS = {
-        "MiteCanvas",
+        "PartyScreenOpener",
         "QuestListHotkeys",
         "BetterQuestingClientMod",
         "QuestListScreenOpener",
@@ -75,16 +75,16 @@ class ClientOnlyTypeIsolationTest {
         assertTrue(clientPackageFiles.size() >= 1,
             "expected at least one java file under " + CLIENT_PACKAGE_DIR
                 + "; the exemption rule would otherwise skip nothing and prove nothing");
-        boolean clientPackageMentionsCanvas = false;
+        boolean clientPackageMentionsOpener = false;
         for (Path file : clientPackageFiles) {
-            if (Files.readString(file).contains("MiteCanvas")) {
-                clientPackageMentionsCanvas = true;
+            if (Files.readString(file).contains("PartyScreenOpener")) {
+                clientPackageMentionsOpener = true;
                 break;
             }
         }
-        assertTrue(clientPackageMentionsCanvas,
+        assertTrue(clientPackageMentionsOpener,
             "expected at least one file under " + CLIENT_PACKAGE_DIR
-                + " to mention MiteCanvas; this positive control proves the scan sees the"
+                + " to mention PartyScreenOpener; this positive control proves the scan sees the"
                 + " client-only types before the exemption skips them");
 
         List<String> offenders = new ArrayList<>();

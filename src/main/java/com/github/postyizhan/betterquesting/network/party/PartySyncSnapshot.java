@@ -3,9 +3,11 @@ package com.github.postyizhan.betterquesting.network.party;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.party.IParty;
 import com.github.postyizhan.betterquesting.api.storage.DBEntry;
+import com.github.postyizhan.betterquesting.api.storage.ILifeDatabase;
 import com.github.postyizhan.betterquesting.network.party.PartySyncReply.Status;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.party.PartyManager;
+import com.github.postyizhan.betterquesting.storage.LifeDatabase;
 import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -19,11 +21,17 @@ public final class PartySyncSnapshot {
     public static final String INVITE_EXPIRY = "inviteExpiry";
     public static final String COMPLETED_QUESTS = "completedQuests";
     public static final String MEMBER_COMPLETED_QUESTS = "memberCompletedQuests";
+    public static final String MEMBER_LIVES = "memberLives";
 
     private PartySyncSnapshot() {}
 
     public static PartySyncReply capture(PartyManager parties, QuestDatabase quests, UUID viewer,
                                         PartySyncRequest request) {
+        return capture(parties, quests, null, viewer, request);
+    }
+
+    public static PartySyncReply capture(PartyManager parties, QuestDatabase quests, ILifeDatabase lives,
+                                        UUID viewer, PartySyncRequest request) {
         if (viewer == null || parties == null) return PartySyncReply.empty(Status.UNAVAILABLE, request);
         // The rules skip snapshot construction for an explicit empty selector. Acknowledge it on the wire.
         if (PartySyncRules.sendsNothing(request.idsSpecified(), request.partyIdCount() == 0, true, false)) {
@@ -37,7 +45,7 @@ public final class PartySyncSnapshot {
         List<PartySyncEntry> visible = new ArrayList<>();
         if (member != null && (request.requestsEverything() || selected.contains(member.getID()))) {
             if (quests == null) return PartySyncReply.empty(Status.UNAVAILABLE, request);
-            visible.add(memberEntry(member, quests));
+            visible.add(memberEntry(member, quests, lives));
         }
         if (enabled) {
             for (var invite : parties.invitations().activeInvitesFor(viewer)) {
@@ -57,10 +65,18 @@ public final class PartySyncSnapshot {
         return new PartySyncReply(status, PartySyncPayload.of(visible, request.idsSpecified()));
     }
 
-    private static PartySyncEntry memberEntry(DBEntry<IParty> member, QuestDatabase quests) {
+    private static PartySyncEntry memberEntry(DBEntry<IParty> member, QuestDatabase quests, ILifeDatabase lives) {
         IParty party = member.getValue();
         NBTTagCompound config = party.writeToNBT(new NBTTagCompound());
         addCompletionCounts(config, party.getMembers(), quests);
+        if (lives != null) {
+            NBTTagCompound memberLives = new NBTTagCompound();
+            for (UUID id : party.getMembers()) {
+                int value = lives instanceof LifeDatabase db ? db.peekLives(id) : lives.getLives(id);
+                memberLives.setInteger(id.toString(), value);
+            }
+            config.setTag(MEMBER_LIVES, memberLives);
+        }
         return new PartySyncEntry(member.getID(), config);
     }
 

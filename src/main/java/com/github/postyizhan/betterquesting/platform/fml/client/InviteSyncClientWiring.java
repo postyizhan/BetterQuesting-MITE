@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.client.gui2.ClientGuiRefresh;
 import com.github.postyizhan.betterquesting.core.identity.DeterministicPlayerIdentityService;
 import com.github.postyizhan.betterquesting.network.party.InviteSyncOutcome;
 import com.github.postyizhan.betterquesting.network.party.InviteSyncTransportPackets;
@@ -104,6 +105,29 @@ public final class InviteSyncClientWiring {
         return Optional.ofNullable(PRODUCTION.notice);
     }
 
+    private static Consumer<Invitation> inviteNotifier = invitation -> {};
+
+    static void setInviteNotifier(Consumer<Invitation> notifier) {
+        inviteNotifier = notifier == null ? invitation -> {} : notifier;
+    }
+
+    static void revokeLocal(Object connection, int partyId) {
+        PRODUCTION.revokePartyLocal(connection, partyId);
+    }
+
+    void revokePartyLocal(Object connection, int partyId) {
+        if (owner == null || connection != owner || partyId < 0) return;
+        if (!inbox.containsKey(partyId)) return;
+        Map<Integer, Long> next = new HashMap<>(inbox);
+        next.remove(partyId);
+        inbox = Map.copyOf(next);
+        queued.removeIf(invitation -> invitation.partyId() == partyId);
+        if (visible != null && visible.partyId() == partyId) {
+            visible = null;
+        }
+        ClientGuiRefresh.refreshIfNeeded();
+    }
+
     static InviteSyncClientWiring current(Object connection) {
         return connection != null && connection == PRODUCTION.owner ? PRODUCTION : null;
     }
@@ -200,6 +224,7 @@ public final class InviteSyncClientWiring {
                     notification();
                 }
                 if (reply.status() == Status.ACCEPTED) refreshParty.accept(connection);
+                ClientGuiRefresh.refreshIfNeeded();
             }
             return;
         }
@@ -225,10 +250,14 @@ public final class InviteSyncClientWiring {
         if (notice == Status.INBOX) {
             next.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> {
                 Invitation invitation = new Invitation(entry.getKey(), entry.getValue());
-                if (seen.add(invitation)) queued.add(invitation);
+                if (seen.add(invitation)) {
+                    queued.add(invitation);
+                    inviteNotifier.accept(invitation);
+                }
             });
         }
         notification();
+        ClientGuiRefresh.refreshIfNeeded();
         try {
             sender.accept(InviteSyncTransportPackets.request(Request.ack(lastDelivery)));
         } catch (RuntimeException failure) {

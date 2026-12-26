@@ -2,10 +2,10 @@ package com.github.postyizhan.betterquesting.platform.fml.client;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.api.enums.EnumPartyStatus;
-import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
-import com.github.postyizhan.betterquesting.client.gui.PartyPanel;
+import com.github.postyizhan.betterquesting.client.gui2.ClientGuiRefresh;
 import com.github.postyizhan.betterquesting.network.party.PartySyncEntry;
+import com.github.postyizhan.betterquesting.network.party.PartySyncReply;
 import com.github.postyizhan.betterquesting.network.party.PartySyncReply.Status;
 import com.github.postyizhan.betterquesting.network.party.PartySyncRequest;
 import com.github.postyizhan.betterquesting.network.party.PartySyncRules;
@@ -13,7 +13,6 @@ import com.github.postyizhan.betterquesting.network.party.PartySyncSnapshot;
 import com.github.postyizhan.betterquesting.network.party.PartySyncTransportPackets;
 import com.github.postyizhan.betterquesting.network.party.PartySyncTransportPackets.Reply;
 import com.github.postyizhan.betterquesting.questing.party.PartyInstance;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -22,7 +21,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.function.LongSupplier;
 import moddedmite.rustedironcore.network.Network;
 import moddedmite.rustedironcore.network.Packet;
@@ -50,9 +48,22 @@ public final class PartySyncClientWiring {
     private Long lastSentAt;
     private boolean refreshRequested;
 
+    public record ActiveParty(
+        int partyId,
+        PartyInstance party,
+        Integer partyTotal,
+        Map<UUID, Integer> completed,
+        Map<UUID, Integer> memberLives
+    ) {}
+
     private record Pending(long id, long started, PartySyncRequest selection) {}
 
-    private record RosterSnapshot(PartyInstance party, Integer partyTotal, Map<UUID, Integer> completed) {}
+    private record RosterSnapshot(
+        PartyInstance party,
+        Integer partyTotal,
+        Map<UUID, Integer> completed,
+        Map<UUID, Integer> memberLives
+    ) {}
 
     PartySyncClientWiring(LongSupplier nanoClock, Consumer<Packet> sender) {
         this.nanoClock = nanoClock;
@@ -96,6 +107,77 @@ public final class PartySyncClientWiring {
 
     static void refreshAfterInvite(Object connection) {
         if (PRODUCTION.owns(connection)) PRODUCTION.scheduleRefresh();
+    }
+
+    static void applyServerPush(Object connection, PartySyncReply reply) {
+        PRODUCTION.receivePush(connection, reply);
+    }
+
+    static void handleServerDelete(Object connection, int partyId) {
+        PRODUCTION.removeDeletedParty(connection, partyId);
+    }
+
+    static void handleServerKick(Object connection, int partyId, UUID localPlayerId) {
+        PRODUCTION.removeKickedParty(connection, partyId, localPlayerId);
+    }
+
+    void receivePush(Object connection, PartySyncReply reply) {
+        if (owner == null || connection != owner || reply == null) return;
+        var payload = reply.payload();
+        if (payload == null) return;
+        if (reply.status().appliesSnapshot()) {
+            Map<Integer, PartySyncEntry> updates = new HashMap<>();
+            for (PartySyncEntry entry : payload.entries()) {
+                int id = entry.partyId();
+                if (id < 0 || updates.putIfAbsent(id, entry) != null) {
+                    return;
+                }
+            }
+            Map<Integer, PartySyncEntry> nextEntries;
+            if (PartySyncRules.clearsBeforeApply(payload.merge())) {
+                nextEntries = Map.copyOf(updates);
+            } else {
+                Map<Integer, PartySyncEntry> merged = new HashMap<>(entries);
+                merged.putAll(updates);
+                nextEntries = Map.copyOf(merged);
+            }
+            rosters = updateRosters(nextEntries.keySet(), updates);
+            entries = nextEntries;
+            pending = null;
+            status = reply.status();
+            ClientGuiRefresh.refreshIfNeeded();
+        }
+    }
+
+    void removeDeletedParty(Object connection, int partyId) {
+        if (owner == null || connection != owner || partyId < 0) return;
+        if (!entries.containsKey(partyId) && !rosters.containsKey(partyId)) return;
+        boolean wasMemberParty = rosters.containsKey(partyId);
+        Map<Integer, PartySyncEntry> nextEntries = new HashMap<>(entries);
+        nextEntries.remove(partyId);
+        Map<Integer, RosterSnapshot> nextRosters = new HashMap<>(rosters);
+        nextRosters.remove(partyId);
+        entries = Map.copyOf(nextEntries);
+        rosters = Map.copyOf(nextRosters);
+        if (wasMemberParty) {
+            status = Status.NO_PARTY;
+        }
+        ClientGuiRefresh.refreshIfNeeded();
+    }
+
+    void removeKickedParty(Object connection, int partyId, UUID localPlayerId) {
+        if (owner == null || connection != owner || partyId < 0) return;
+        RosterSnapshot snapshot = rosters.get(partyId);
+        if (snapshot == null) return;
+        if (localPlayerId == null || snapshot.party().getStatus(localPlayerId) == null) return;
+        Map<Integer, PartySyncEntry> nextEntries = new HashMap<>(entries);
+        nextEntries.remove(partyId);
+        Map<Integer, RosterSnapshot> nextRosters = new HashMap<>(rosters);
+        nextRosters.remove(partyId);
+        entries = Map.copyOf(nextEntries);
+        rosters = Map.copyOf(nextRosters);
+        status = Status.NO_PARTY;
+        ClientGuiRefresh.refreshIfNeeded();
     }
 
     void login(Object connection, boolean integratedServer) {
@@ -187,6 +269,7 @@ public final class PartySyncClientWiring {
         }
         pending = null;
         status = result.status();
+        ClientGuiRefresh.refreshIfNeeded();
     }
 
     Map<Integer, PartySyncEntry> entries() {
@@ -216,7 +299,16 @@ public final class PartySyncClientWiring {
             for (UUID id : members) {
                 completed.put(id, counts.getInteger(id.toString()));
             }
-            next.put(entry.partyId(), new RosterSnapshot(party, partyTotal, Map.copyOf(completed)));
+            var memberLives = new HashMap<UUID, Integer>();
+            if (NbtCompat.getTagId(config, PartySyncSnapshot.MEMBER_LIVES) == 10) {
+                var livesTag = config.getCompoundTag(PartySyncSnapshot.MEMBER_LIVES);
+                for (UUID id : members) {
+                    if (NbtCompat.getTagId(livesTag, id.toString()) == 3) {
+                        memberLives.put(id, livesTag.getInteger(id.toString()));
+                    }
+                }
+            }
+            next.put(entry.partyId(), new RosterSnapshot(party, partyTotal, Map.copyOf(completed), Map.copyOf(memberLives)));
         }
         return Map.copyOf(next);
     }
@@ -227,29 +319,28 @@ public final class PartySyncClientWiring {
         return count >= 0 ? count : null;
     }
 
-    PartyPanel.Roster roster(UUID viewer, Map<UUID, String> online, Function<UUID, String> cachedName) {
-        if (viewer == null) return null;
+    Optional<ActiveParty> activeParty(UUID viewer) {
+        if (viewer == null) return Optional.empty();
         for (int partyId : entries.keySet()) {
             RosterSnapshot snapshot = rosters.get(partyId);
             if (snapshot == null) continue;
             PartyInstance party = snapshot.party();
             EnumPartyStatus role = party.getStatus(viewer);
             if (role == null) continue;
-
-            var members = new ArrayList<PartyPanel.Member>();
-            for (UUID id : party.getMembers()) {
-                String onlineName = online.get(id);
-                String name = onlineName != null ? onlineName : cachedName.apply(id);
-                if (name == null || name.isBlank()) name = id.toString();
-                boolean isOnline = onlineName != null;
-                int completion = snapshot.completed().get(id);
-                members.add(new PartyPanel.Member(name, party.getStatus(id), isOnline, completion, viewer.equals(id)));
-            }
-            return new PartyPanel.Roster(party.getProperties().getProperty(NativeProps.NAME),
-                role == EnumPartyStatus.OWNER, party.getProperties().getProperty(PartyInstance.SHARE_REWARDS),
-                snapshot.partyTotal(), members);
+            return Optional.of(new ActiveParty(
+                partyId, party, snapshot.partyTotal(), snapshot.completed(), snapshot.memberLives()));
         }
-        return null;
+        return Optional.empty();
+    }
+
+    Optional<String> invitePreviewName(int partyId) {
+        PartySyncEntry entry = entries.get(partyId);
+        if (entry == null) return Optional.empty();
+        NBTTagCompound config = entry.config();
+        if (!config.hasKey(PartySyncSnapshot.INVITE_EXPIRY)) return Optional.empty();
+        if (NbtCompat.getTagId(config, "name") != 8) return Optional.empty();
+        String name = config.getString("name");
+        return name == null || name.isBlank() ? Optional.empty() : Optional.of(name);
     }
 
     String panelStatus() {

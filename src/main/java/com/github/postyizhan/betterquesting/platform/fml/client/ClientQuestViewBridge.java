@@ -229,7 +229,7 @@ public final class ClientQuestViewBridge implements QuestViewContext {
 
     @Override
     public void openParty() {
-        MitePartyScreen.open();
+        PartyScreenOpener.open();
     }
 
     private static QuestBookmarks.Profile activeBookmarkProfile() {

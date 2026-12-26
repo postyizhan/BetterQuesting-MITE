@@ -23,7 +23,7 @@ class QuestListScreenWiringTest {
     private static final String STATION_SUFFIX =
         "/platform/fml/client/GuiSubmitStation.java";
     private static final String PARTY_SUFFIX =
-        "/platform/fml/client/MitePartyScreen.java";
+        "/platform/fml/client/PartyScreenOpener.java";
     private static final String URI_SUFFIX =
         "/api2/client/gui/misc/URIHandlers.java";
     private static final String SCREEN_CANVAS_SUFFIX =
@@ -59,8 +59,8 @@ class QuestListScreenWiringTest {
         assertEquals(1, countOccurrences(opener, "displayGuiScreen("));
 
         String party = Files.readString(Path.of("src/main/java/com/github/postyizhan/betterquesting" + PARTY_SUFFIX));
-        assertTrue(containsExactLine(party, "client.displayGuiScreen(new MitePartyScreen(connection));"),
-            "MitePartyScreen.java must open a screen for the active connection");
+        assertTrue(containsExactLine(party, "client.displayGuiScreen(screen);"),
+            "PartyScreenOpener.java must open a screen for the active connection");
         assertEquals(1, countOccurrences(party, "displayGuiScreen("));
     }
 

@@ -139,6 +139,43 @@ class PartySyncClientWiringTest {
     }
 
     @Test
+    void pushErrorDoesNotClearPendingAndKickFailsClosedOnNullPlayer() {
+        UUID viewer = new UUID(5, 1);
+        wiring.login(connection, false);
+        // Error push must not clear the in-flight request from login().
+        wiring.receivePush(connection, PartySyncReply.empty(Status.TOO_LARGE, PartySyncRequest.everything()));
+        assertTrue(wiring.status().isEmpty());
+
+        NBTTagCompound config = new NBTTagCompound();
+        NBTTagCompound counts = new NBTTagCompound();
+        counts.setInteger(viewer.toString(), 0);
+        config.setTag(PartySyncSnapshot.MEMBER_COMPLETED_QUESTS, counts);
+        var members = new NBTTagList();
+        NBTTagCompound m = new NBTTagCompound();
+        m.setString("uuid", viewer.toString());
+        m.setString("status", EnumPartyStatus.OWNER.name());
+        members.appendTag(m);
+        config.setTag("members", members);
+        var push = new PartySyncReply(Status.SNAPSHOT, PartySyncPayload.of(List.of(new PartySyncEntry(9, config)), false));
+        wiring.receivePush(connection, push);
+        assertTrue(wiring.activeParty(viewer).isPresent());
+
+        // Null viewer ID must fail closed and retain party state.
+        wiring.removeKickedParty(connection, 9, null);
+        assertTrue(wiring.activeParty(viewer).isPresent());
+
+        wiring.removeKickedParty(connection, 9, viewer);
+        assertTrue(wiring.activeParty(viewer).isEmpty());
+        assertEquals(Status.NO_PARTY, wiring.status().orElseThrow());
+
+        wiring.receivePush(connection, push);
+        assertTrue(wiring.activeParty(viewer).isPresent());
+        wiring.removeDeletedParty(connection, 9);
+        assertTrue(wiring.activeParty(viewer).isEmpty());
+        assertEquals(Status.NO_PARTY, wiring.status().orElseThrow());
+    }
+
+    @Test
     void oldConnectionCannotChangeOrCloseTheNewViewAndIntegratedLoginSendsNothing() {
         wiring.login(connection, false);
         Object next = new Object();

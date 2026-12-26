@@ -22,6 +22,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
@@ -121,6 +122,22 @@ final class InviteSyncServerWiring {
             : new Connection(handler, session, packet -> Network.sendToClient(player, packet));
     }
 
+    static void pushInboxToPlayer(MinecraftServer server, ServerPlayer player) {
+        if (!CommonBootstrap.partyManagerActiveForSync(server)
+            || !QuestSettings.INSTANCE.getProperty(NativeProps.PARTY_ENABLE)) return;
+        Connection recipient = readyConnection(player);
+        if (recipient != null) {
+            PRODUCTION.pushInbox(recipient, PartyManager.INSTANCE.invitations());
+        }
+    }
+
+    static void pushRevokedToPlayer(ServerPlayer player, int partyId) {
+        Connection recipient = readyConnection(player);
+        if (recipient != null) {
+            PRODUCTION.push(recipient, Status.EXPIRED, InviteSyncMessage.revoked(partyId));
+        }
+    }
+
     private void receive(EntityPlayer sender, Request request) {
         if (!(sender instanceof ServerPlayer player)) return;
         NetServerHandler handler = liveHandler(player);
@@ -137,9 +154,16 @@ final class InviteSyncServerWiring {
         PartyManager parties = configuration != null && CommonBootstrap.partyManagerActiveForSync(server)
             ? PartyManager.INSTANCE : null;
         boolean operator = configuration != null && configuration.isPlayerOpped(player.getCommandSenderName());
+        if (request.command() == Command.ACCEPT && !CommonBootstrap.questProgressActiveForPartySync(server)) {
+            report(handler, Status.UNAVAILABLE, null);
+            Network.sendToClient(player, InviteSyncTransportPackets.result(request.id(), Status.UNAVAILABLE));
+            return;
+        }
         handle(actor, request, parties, QuestSettings.INSTANCE.getProperty(NativeProps.PARTY_ENABLE), operator,
             username -> readyConnection(configuration.getPlayerForUsername(username)),
-            username -> configuration.getBannedPlayers().isBanned(username));
+            username -> configuration.getBannedPlayers().isBanned(username),
+            (partyId, acceptedPlayerId) -> PartyActionServerWiring.afterInviteAccepted(
+                server, player, acceptedPlayerId, partyId, parties));
     }
 
     private void malformed(EntityPlayer sender) {
@@ -150,6 +174,12 @@ final class InviteSyncServerWiring {
 
     void handle(Connection actor, Request request, PartyManager parties, boolean enabled, boolean operator,
                 Function<String, Connection> online, Predicate<String> blocked) {
+        handle(actor, request, parties, enabled, operator, online, blocked, null);
+    }
+
+    void handle(Connection actor, Request request, PartyManager parties, boolean enabled, boolean operator,
+                Function<String, Connection> online, Predicate<String> blocked,
+                BiConsumer<Integer, UUID> onAccepted) {
         Status status;
         if (request.command() == Command.ACK) {
             DeliveryState state = deliveries.get(actor.handler());
@@ -160,7 +190,8 @@ final class InviteSyncServerWiring {
                 // '#' is outside the general mutation protocol's operation ID alphabet.
                 status = actor.operations().execute("invite_sync#" + request.id(),
                     "invite_sync/" + request.command(), nanoClock.getAsLong(), 1L,
-                    () -> apply(actor, request, parties, enabled, operator, online, blocked), ignored -> 1L)
+                    () -> apply(actor, request, parties, enabled, operator, online, blocked, onAccepted),
+                    ignored -> 1L)
                     .value().orElse(Status.OPERATION_REJECTED);
             } catch (Exception failure) {
                 report(actor.handler(), Status.UNAVAILABLE, failure);
@@ -176,13 +207,14 @@ final class InviteSyncServerWiring {
     }
 
     private Status apply(Connection actor, Request request, PartyManager parties, boolean enabled, boolean operator,
-                         Function<String, Connection> online, Predicate<String> blocked) {
+                         Function<String, Connection> online, Predicate<String> blocked,
+                         BiConsumer<Integer, UUID> onAccepted) {
         if (parties == null) return Status.UNAVAILABLE;
         if (!enabled) return Status.DISABLED;
         if (request.partyId() < 0) return Status.INVALID;
         return request.command() == Command.POST
             ? post(actor, request, parties, operator, online, blocked)
-            : resolve(actor, request, parties);
+            : resolve(actor, request, parties, onAccepted);
     }
 
     private Status post(Connection actor, Request request, PartyManager parties, boolean operator,
@@ -215,7 +247,8 @@ final class InviteSyncServerWiring {
         return Status.SENT;
     }
 
-    private Status resolve(Connection actor, Request request, PartyManager parties) {
+    private Status resolve(Connection actor, Request request, PartyManager parties,
+                           BiConsumer<Integer, UUID> onAccepted) {
         PartyInvitations book = parties.invitations();
         int partyId = request.partyId();
         UUID playerId = actor.playerId();
@@ -243,7 +276,11 @@ final class InviteSyncServerWiring {
                 } else if (party == null || party.getMembers().isEmpty()) {
                     result = Status.NO_PARTY;
                 } else {
-                    party.setStatus(playerId, EnumPartyStatus.MEMBER);
+                    if (onAccepted != null) {
+                        onAccepted.accept(partyId, playerId);
+                    } else {
+                        party.setStatus(playerId, EnumPartyStatus.MEMBER);
+                    }
                     result = Status.ACCEPTED;
                 }
             }

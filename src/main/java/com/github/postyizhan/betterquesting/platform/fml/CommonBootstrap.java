@@ -83,6 +83,7 @@ public final class CommonBootstrap {
         QuestSyncServerWiring.registerReader();
         NameSyncServerWiring.registerReader();
         PartySyncServerWiring.registerReader();
+        PartyActionServerWiring.registerReader();
         InviteSyncServerWiring.registerReader();
         MutationServerWiring.registerReader();
         QuestEditServerWiring.registerReader();
@@ -132,6 +133,7 @@ public final class CommonBootstrap {
                 RewardClaimServerWiring.resetAttempts();
                 QuestActionServerWiring.resetAttempts();
                 PartySyncServerWiring.resetRequests();
+                PartyActionServerWiring.reset();
                 InviteSyncServerWiring.resetConnections();
                 loadParties(server, recovery);
                 loadNameCache(server, recovery);
@@ -268,6 +270,11 @@ public final class CommonBootstrap {
     static boolean partyManagerActiveForSync(MinecraftServer server) {
         return server != null && server == partyManagerServer && partyManagerLifecycle != null
             && partyManagerLifecycle.isAvailableForSync();
+    }
+
+    static boolean lifeDatabaseActiveForSync(MinecraftServer server) {
+        return server != null && server == lifeDatabaseServer && lifeDatabaseLifecycle != null
+            && lifeDatabaseLifecycle.isWritable();
     }
 
     static boolean questProgressActiveForPartySync(MinecraftServer server) {

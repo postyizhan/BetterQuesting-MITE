@@ -57,7 +57,7 @@ public final class QuestListHotkeys {
         registered = true;
         ConfigManager.getInstance().registerConfig(CONFIGS);
         OPEN_QUESTS.getKeybind().setCallback(callback(QuestListScreenOpener::openQuestList));
-        OPEN_PARTY.getKeybind().setCallback(callback(MitePartyScreen::open));
+        OPEN_PARTY.getKeybind().setCallback(callback(PartyScreenOpener::open));
     }
 
     /**

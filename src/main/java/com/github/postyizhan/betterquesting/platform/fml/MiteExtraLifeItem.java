@@ -24,6 +24,10 @@ public final class MiteExtraLifeItem {
 
     private MiteExtraLifeItem() {}
 
+    public static Item registeredItem() {
+        return registeredHeart;
+    }
+
     static void register() {
         Handlers.Crafting.register(event -> {
             var registry = RegistryRemapper.<Item>getRegistryRemapper(RegistryIds.ITEMS).getRegistry();

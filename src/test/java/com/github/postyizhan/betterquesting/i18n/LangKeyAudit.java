@@ -189,9 +189,6 @@ final class LangKeyAudit {
         includeEnum("ObservationStationScan", "Status", prefix("ObservationStationDisplay", "KEY_PREFIX"), Set.of());
         include("ObservationStationDisplay", prefix("ObservationStationDisplay", "KEY_PREFIX"),
             source("ObservationStationDisplay").arguments("appendCount", 1));
-        include("PartyPanel", prefix("PartyPanel", "KEY"), source("PartyPanel").arguments("label", 0));
-        include("PartyPanel", prefix("PartyPanel", "KEY") + prefixBefore("PartyPanel", "action.key"),
-            enumArguments("PartyPanel", "InvitationAction"));
         scanEditorKeys();
     }
 

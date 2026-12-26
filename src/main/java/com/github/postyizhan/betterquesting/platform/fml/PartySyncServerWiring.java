@@ -6,8 +6,10 @@ import com.github.postyizhan.betterquesting.network.party.PartySyncReply;
 import com.github.postyizhan.betterquesting.network.party.PartySyncSnapshot;
 import com.github.postyizhan.betterquesting.network.party.PartySyncTransportPackets;
 import com.github.postyizhan.betterquesting.network.party.PartySyncTransportPackets.Request;
+import com.github.postyizhan.betterquesting.api.storage.ILifeDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.party.PartyManager;
+import com.github.postyizhan.betterquesting.storage.LifeDatabase;
 import java.util.UUID;
 import java.util.function.LongSupplier;
 import moddedmite.rustedironcore.network.Network;
@@ -54,7 +56,8 @@ final class PartySyncServerWiring {
             .resolve(player).identity().orElse(null);
         PartyManager parties = CommonBootstrap.partyManagerActiveForSync(server) ? PartyManager.INSTANCE : null;
         QuestDatabase quests = CommonBootstrap.questProgressActiveForPartySync(server) ? QuestDatabase.INSTANCE : null;
-        Network.sendToClient(player, respond(request, identity == null ? null : identity.id(), parties, quests));
+        ILifeDatabase lives = CommonBootstrap.lifeDatabaseActiveForSync(server) ? LifeDatabase.INSTANCE : null;
+        Network.sendToClient(player, respond(request, identity == null ? null : identity.id(), parties, quests, lives));
     }
 
     boolean allows(Object connection) {
@@ -63,7 +66,11 @@ final class PartySyncServerWiring {
     }
 
     static Packet respond(Request request, UUID viewer, PartyManager parties, QuestDatabase quests) {
-        PartySyncReply reply = PartySyncSnapshot.capture(parties, quests, viewer, request.selection());
+        return respond(request, viewer, parties, quests, null);
+    }
+
+    static Packet respond(Request request, UUID viewer, PartyManager parties, QuestDatabase quests, ILifeDatabase lives) {
+        PartySyncReply reply = PartySyncSnapshot.capture(parties, quests, lives, viewer, request.selection());
         try {
             return PartySyncTransportPackets.reply(request.id(), reply);
         } catch (IllegalArgumentException snapshotExceedsWireBounds) {
