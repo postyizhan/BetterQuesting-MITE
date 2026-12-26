@@ -12,6 +12,8 @@ class LangKeyAuditTest {
     @Timeout(10)
     void sourceKeysHaveEnglishAndChineseTranslations() throws IOException {
         var report = LangKeyAudit.scan(Path.of("."));
-        assertTrue(report.missingEnglish().isEmpty() && report.missingChinese().isEmpty(), report::format);
+        assertTrue(report.missingEnglish().isEmpty()
+            && report.missingChinese().isEmpty()
+            && report.conflicts().isEmpty(), report::format);
     }
 }

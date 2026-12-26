@@ -76,12 +76,18 @@ final class LangKeyAudit {
         audit.literals.removeAll(audit.registrationNames);
         audit.used.addAll(audit.literals);
 
-        Set<String> english = readCatalog(assets.resolve("lang/en_US.lang"));
-        Set<String> chinese = readCatalog(assets.resolve("lang/zh_CN.lang"));
-        Set<String> catalog = new HashSet<>(english);
-        catalog.addAll(chinese);
-        return new Report(audit.used.size(), difference(audit.used, english), difference(audit.used, chinese),
-            difference(catalog, audit.used));
+        Map<String, String> english = new HashMap<>();
+        Map<String, String> chinese = new HashMap<>();
+        Set<String> conflicts = new TreeSet<>();
+        for (String domain : List.of("betterquesting", "bq_standard", "questbook", "cb4bq")) {
+            Path domainLang = root.resolve("src/main/resources/assets").resolve(domain).resolve("lang");
+            mergeCatalog(domainLang.resolve("en_US.lang"), "en_US", domain, english, conflicts);
+            mergeCatalog(domainLang.resolve("zh_CN.lang"), "zh_CN", domain, chinese, conflicts);
+        }
+        Set<String> catalog = new HashSet<>(english.keySet());
+        catalog.addAll(chinese.keySet());
+        return new Report(audit.used.size(), difference(audit.used, english.keySet()),
+            difference(audit.used, chinese.keySet()), difference(catalog, audit.used), conflicts);
     }
 
     private static List<Source> parseSources(Path root) throws IOException {
@@ -430,13 +436,20 @@ final class LangKeyAudit {
         }
     }
 
-    private static Set<String> readCatalog(Path file) throws IOException {
-        Set<String> keys = new HashSet<>();
+    private static void mergeCatalog(Path file, String locale, String domain, Map<String, String> target,
+        Set<String> conflicts) throws IOException {
+        if (!Files.isRegularFile(file)) return;
         for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
             int separator = line.indexOf('=');
-            if (!line.isBlank() && !line.startsWith("#") && separator > 0) keys.add(line.substring(0, separator));
+            if (!line.isBlank() && !line.startsWith("#") && separator > 0) {
+                String key = line.substring(0, separator);
+                String value = line.substring(separator + 1);
+                String previous = target.putIfAbsent(key, value);
+                if (previous != null && !previous.equals(value)) {
+                    conflicts.add(locale + ":" + key + " (" + domain + ")");
+                }
+            }
         }
-        return keys;
     }
 
     private static Set<String> difference(Set<String> left, Set<String> right) {
@@ -445,11 +458,13 @@ final class LangKeyAudit {
         return result;
     }
 
-    record Report(int used, Set<String> missingEnglish, Set<String> missingChinese, Set<String> unused) {
+    record Report(int used, Set<String> missingEnglish, Set<String> missingChinese, Set<String> unused,
+        Set<String> conflicts) {
         String format() {
             var report = new StringBuilder("Source keys: ").append(used).append('\n');
             append(report, "Missing en_US", missingEnglish);
             append(report, "Missing zh_CN", missingChinese);
+            append(report, "Conflicting duplicates", conflicts);
             append(report, "Unused (either lang file)", unused);
             return report.toString();
         }

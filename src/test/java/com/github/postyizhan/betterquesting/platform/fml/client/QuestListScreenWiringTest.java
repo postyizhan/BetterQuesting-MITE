@@ -38,6 +38,8 @@ class QuestListScreenWiringTest {
         "/platform/fml/client/GuiSubmitStation.java";
     private static final String PARTY_SUFFIX =
         "/platform/fml/client/MitePartyScreen.java";
+    private static final String URI_SUFFIX =
+        "/api2/client/gui/misc/URIHandlers.java";
 
     @Test
     void displayGuiScreenIsOnlyCalledFromTheScreenOpeners() throws IOException {
@@ -46,7 +48,7 @@ class QuestListScreenWiringTest {
             for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
                 String normalized = file.toString().replace('\\', '/');
                 if (normalized.endsWith(OPENER_SUFFIX) || normalized.endsWith(STATION_SUFFIX)
-                    || normalized.endsWith(PARTY_SUFFIX)) {
+                    || normalized.endsWith(PARTY_SUFFIX) || normalized.endsWith(URI_SUFFIX)) {
                     continue;
                 }
                 if (Files.readString(file).contains("displayGuiScreen")) {

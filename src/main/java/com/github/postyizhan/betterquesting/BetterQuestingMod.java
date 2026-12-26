@@ -18,6 +18,9 @@ public final class BetterQuestingMod implements ModInitializer {
     public void onInitialize() {
         MITEEvents.MITE_EVENT_BUS.register(this);
         ModResourceManager.addResourcePackDomain(BetterQuestingConstants.RESOURCE_DOMAIN);
+        ModResourceManager.addResourcePackDomain("bq_standard");
+        ModResourceManager.addResourcePackDomain("questbook");
+        ModResourceManager.addResourcePackDomain("cb4bq");
         CommonBootstrap.initialize();
         LOGGER.info("BetterQuesting platform probe bootstrap initialized");
     }
