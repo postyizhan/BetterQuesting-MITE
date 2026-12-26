@@ -62,8 +62,8 @@ public abstract class CanvasSearch<T, E> extends CanvasScrolling {
         this.seenResults.clear();
     }
 
-    /** Public package-accessible pump helper for headless incremental search tests. */
-    void stepSearch() {
+    /** Advances one incremental search batch without invoking OpenGL rendering. */
+    public void stepSearch() {
         updateSearch();
         updateResults();
     }
@@ -78,21 +78,22 @@ public abstract class CanvasSearch<T, E> extends CanvasScrolling {
         }
 
         long startNs = System.nanoTime();
+        ArrayDeque<T> slice = new ArrayDeque<>();
         while (searching.hasNext() && (System.nanoTime() - startNs) < SEARCH_BUDGET_NANOS) {
             E entry = searching.next();
             if (entry != null) {
-                queryMatches(entry, searchTerm, pendingResults);
+                queryMatches(entry, searchTerm, slice);
             }
         }
 
         if (deduplicate) {
-            ArrayDeque<T> unique = new ArrayDeque<>();
-            for (T candidate : pendingResults) {
+            for (T candidate : slice) {
                 if (seenResults.add(candidate)) {
-                    unique.add(candidate);
+                    pendingResults.add(candidate);
                 }
             }
-            pendingResults = unique;
+        } else {
+            pendingResults.addAll(slice);
         }
     }
 

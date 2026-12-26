@@ -199,7 +199,7 @@ public final class QuestListScreenOpener {
         ).open(QuestListPanelLayout.QUEST_LINES_TAB);
     }
 
-    private static QuestBookmarks.Profile bookmarks(Minecraft client, NetClientHandler handler, boolean integratedHost) {
+    static QuestBookmarks.Profile bookmarks(Minecraft client, NetClientHandler handler, boolean integratedHost) {
         String player = client.getSession().getUsername();
         if (player == null || player.isBlank()) return null;
         String location;

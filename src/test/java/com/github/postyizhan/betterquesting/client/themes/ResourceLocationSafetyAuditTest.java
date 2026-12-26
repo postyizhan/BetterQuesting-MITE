@@ -44,7 +44,13 @@ class ResourceLocationSafetyAuditTest {
         "PositionedSoundRecord",
         "getSoundHandler(",
         "fontRendererObj",
-        "keyBindInventory.getKeyCode(");
+        "keyBindInventory.getKeyCode(",
+        "net.minecraft.client.shader.Framebuffer",
+        "com.mojang.authlib",
+        "Item.itemRegistry",
+        "BossStatus.statusBarTime",
+        "StringUtils.isNullOrEmpty",
+        ".renderEngine");
 
     @Test
     void portedGuiCoreObeysRuntimeAndResourceLocationRules() throws IOException {

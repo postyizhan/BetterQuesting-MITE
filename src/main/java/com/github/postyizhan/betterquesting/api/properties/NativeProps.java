@@ -6,7 +6,9 @@ import com.github.postyizhan.betterquesting.api.properties.basic.PropertyTypeBoo
 import com.github.postyizhan.betterquesting.api.properties.basic.PropertyTypeEnum;
 import com.github.postyizhan.betterquesting.api.properties.basic.PropertyTypeFloat;
 import com.github.postyizhan.betterquesting.api.properties.basic.PropertyTypeInteger;
+import com.github.postyizhan.betterquesting.api.properties.basic.PropertyTypeItemStack;
 import com.github.postyizhan.betterquesting.api.properties.basic.PropertyTypeString;
+import com.github.postyizhan.betterquesting.api.util.BigItemStack;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 
 public final class NativeProps {
@@ -37,10 +39,13 @@ public final class NativeProps {
     public static final IPropertyType<String> SOUND_UPDATE = string("betterquesting:snd_update", "random.levelup");
     public static final IPropertyType<String> SOUND_COMPLETE = string("betterquesting:snd_complete", "random.levelup");
 
-    // PropertyTypeItemStack is deferred with BigItemStack; persisted key: "betterquesting:icon".
+    // Default is null so headless tests never touch Item.netherStar before Minecraft bootstraps.
+    public static final IPropertyType<BigItemStack> ICON = new PropertyTypeItemStack(
+        ResourceKey.parse("betterquesting:icon"), null);
     public static final IPropertyType<String> COMPLETION_PARTICLE = string("betterquesting:completion_particle", "default");
     public static final IPropertyType<String> COMPLETION_ANIMATION = string("betterquesting:completion_animation", "default");
-    // PropertyTypeItemStack is deferred with BigItemStack; persisted key: "betterquesting:confetti_icon".
+    public static final IPropertyType<BigItemStack> CONFETTI_ICON = new PropertyTypeItemStack(
+        ResourceKey.parse("betterquesting:confetti_icon"), null);
     public static final IPropertyType<Integer> PARTICLE_COUNT = integer("betterquesting:particle_count", -1);
 
     public static final IPropertyType<String> NOTIFICATION_STYLE = string("betterquesting:notification_style", "default");

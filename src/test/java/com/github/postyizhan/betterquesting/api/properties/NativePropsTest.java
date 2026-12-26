@@ -8,6 +8,7 @@ import com.github.postyizhan.betterquesting.api.properties.basic.PropertyTypeBoo
 import com.github.postyizhan.betterquesting.api.properties.basic.PropertyTypeEnum;
 import com.github.postyizhan.betterquesting.api.properties.basic.PropertyTypeFloat;
 import com.github.postyizhan.betterquesting.api.properties.basic.PropertyTypeInteger;
+import com.github.postyizhan.betterquesting.api.properties.basic.PropertyTypeItemStack;
 import com.github.postyizhan.betterquesting.api.properties.basic.PropertyTypeString;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -17,9 +18,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 class NativePropsTest {
-    // BigItemStack 移植完成后必须恢复这些字段；保留为可检索的存档兼容性清单。
-    private static final String DEFERRED_ICON_KEY = "betterquesting:icon";
-    private static final String DEFERRED_CONFETTI_ICON_KEY = "betterquesting:confetti_icon";
+    // Frame 仍保持占位注释，ICON 与 CONFETTI_ICON 已随 BigItemStack 恢复。
     private static final String DEFERRED_FRAME_KEY = "betterquesting:frame";
 
     @Test
@@ -43,8 +42,10 @@ class NativePropsTest {
             property("SOUND_UNLOCK", "betterquesting:snd_unlock", "random.click", PropertyTypeString.class),
             property("SOUND_UPDATE", "betterquesting:snd_update", "random.levelup", PropertyTypeString.class),
             property("SOUND_COMPLETE", "betterquesting:snd_complete", "random.levelup", PropertyTypeString.class),
+            property("ICON", "betterquesting:icon", null, PropertyTypeItemStack.class),
             property("COMPLETION_PARTICLE", "betterquesting:completion_particle", "default", PropertyTypeString.class),
             property("COMPLETION_ANIMATION", "betterquesting:completion_animation", "default", PropertyTypeString.class),
+            property("CONFETTI_ICON", "betterquesting:confetti_icon", null, PropertyTypeItemStack.class),
             property("PARTICLE_COUNT", "betterquesting:particle_count", -1, PropertyTypeInteger.class),
             property("NOTIFICATION_STYLE", "betterquesting:notification_style", "default", PropertyTypeString.class),
             property("NOTIFICATION_SHOW_ICON", "betterquesting:notification_show_icon", "default", PropertyTypeString.class),
