@@ -19,6 +19,7 @@ import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.standard.ScoreboardBQ;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskScoreboard;
+import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -26,6 +27,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
@@ -50,21 +52,29 @@ final class StandardChannelServerWiring {
             ThrottledRejectionReporter.DEFAULT_MAX_TRACKED_KEYS),
         (player, reason, suppressed, failure) -> BetterQuestingMod.LOGGER.warn(
             "BetterQuesting standard channel for " + player + " reported " + reason
-                + " (" + suppressed + " suppressed)", failure));
+                + " (" + suppressed + " suppressed)", failure),
+        () -> Boolean.TRUE.equals(QuestSettings.INSTANCE.getProperty(NativeProps.EDIT_MODE)));
 
     private final LongSupplier clock;
     private final RejectionThrottle scoreRequests;
     private final RejectionThrottle checkboxRequests;
     private final RejectionThrottle reports;
     private final Reporter reporter;
+    private final BooleanSupplier editMode;
 
     StandardChannelServerWiring(LongSupplier clock, RejectionThrottle scoreRequests, RejectionThrottle checkboxRequests,
                                 RejectionThrottle reports, Reporter reporter) {
+        this(clock, scoreRequests, checkboxRequests, reports, reporter, () -> false);
+    }
+
+    StandardChannelServerWiring(LongSupplier clock, RejectionThrottle scoreRequests, RejectionThrottle checkboxRequests,
+                                RejectionThrottle reports, Reporter reporter, BooleanSupplier editMode) {
         this.clock = clock;
         this.scoreRequests = scoreRequests;
         this.checkboxRequests = checkboxRequests;
         this.reports = reports;
         this.reporter = reporter;
+        this.editMode = editMode;
     }
 
     static void registerReaders() {
@@ -234,10 +244,11 @@ final class StandardChannelServerWiring {
     private CheckboxStatus applyClick(Connection connection, QuestDatabase quests, QuestProgressLifecycle progress,
                                       QuestEventBridge events, UUID player, CheckboxClick click, long now)
         throws IOException, Refused {
+        boolean isEditMode = editMode.getAsBoolean();
         var definition = quests.get(click.questId());
         ITask task = definition == null ? null : definition.getTasks().getValue(click.taskId());
         boolean clickable = task instanceof TaskCheckbox && definition instanceof QuestInstance quest
-            && canClick(quests, quest, player);
+            && canClick(quests, quest, player, isEditMode);
         CheckboxStatus status = StandardChannelRules.checkboxDecision(task != null, task instanceof TaskCheckbox,
             click.taskId(), clickable, task != null && task.isComplete(player));
         if (status != CheckboxStatus.CHECKED) throw new Refused(status);
@@ -250,16 +261,20 @@ final class StandardChannelServerWiring {
             task.resetUser(player);
             throw failure;
         }
-        if (events != null) events.onTaskChanged(player, click.questId());
+        if (events != null) events.onTaskChanged(player, click.questId(), isEditMode);
         if (pending == null) return CheckboxStatus.CHECKED;
         report(connection, "task_checkbox SAVE_PENDING", now, pending);
         return CheckboxStatus.SAVE_PENDING;
     }
 
-    private static boolean canClick(QuestDatabase quests, QuestInstance quest, UUID player) {
+    private static boolean canClick(QuestDatabase quests, QuestInstance quest, UUID player, boolean isEditMode) {
+        if (isEditMode) return true;
         EnumQuestVisibility visibility = quest.getProperty(NativeProps.VISIBILITY);
-        return visibility != EnumQuestVisibility.HIDDEN && visibility != EnumQuestVisibility.COMPLETED
-            && !quest.isComplete(player) && quests.isUnlockedFor(quest, player);
+        boolean visible = visibility != EnumQuestVisibility.HIDDEN && visibility != EnumQuestVisibility.COMPLETED;
+        boolean submittable = !quest.isComplete(player) || quest.canSubmit(player);
+        boolean accessible = quests.isUnlockedFor(quest, player)
+            || Boolean.TRUE.equals(quest.getProperty(NativeProps.LOCKED_PROGRESS));
+        return visible && submittable && accessible;
     }
 
     private void report(Connection connection, String reason, long now, Throwable failure) {

@@ -40,6 +40,7 @@ import com.github.postyizhan.betterquesting.client.gui2.standard.ClientQuestEdit
 import com.github.postyizhan.betterquesting.client.themes.ThemeRegistry;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.tasks.TaskRegistry;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
 import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.Comparator;
@@ -234,6 +235,10 @@ public class GuiTaskEditor extends GuiScreenCanvas
             case 3 -> {
                 if (btn instanceof PanelButtonStorage<?> storage) {
                     ITask task = (ITask) storage.getStoredValue();
+                    if (task instanceof TaskCheckbox) {
+                        openPopup(new PopMessage(QuestTranslation.translate("bq_standard.msg.checkbox_no_config")));
+                        return;
+                    }
                     GuiScreen editor = ClientQuestEditorRegistry.createTaskEditor(this, qID, quest, task);
                     if (editor != null) {
                         openScreen(editor);

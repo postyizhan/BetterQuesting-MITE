@@ -4,21 +4,25 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.postyizhan.betterquesting.api.enums.EnumQuestVisibility;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.IQuestDatabase;
 import com.github.postyizhan.betterquesting.api.questing.IQuestLine;
 import com.github.postyizhan.betterquesting.api2.client.gui.QuestViewContext;
 import com.github.postyizhan.betterquesting.api2.client.gui.controls.PanelButton;
+import com.github.postyizhan.betterquesting.api2.client.gui.misc.GuiRectangle;
 import com.github.postyizhan.betterquesting.api2.client.gui.panels.CanvasEmpty;
 import com.github.postyizhan.betterquesting.api2.client.gui.panels.CanvasTextured;
 import com.github.postyizhan.betterquesting.api2.client.gui.panels.IGuiPanel;
 import com.github.postyizhan.betterquesting.api2.client.gui.panels.content.PanelTextBox;
 import com.github.postyizhan.betterquesting.api2.client.gui.panels.lists.CanvasScrolling;
+import com.github.postyizhan.betterquesting.client.gui2.standard.tasks.PanelTaskCheckbox;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.standard.rewards.RewardXP;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
 import java.lang.reflect.Field;
+import java.util.AbstractMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -139,6 +143,86 @@ class GuiQuestLayoutTest {
         unclaimed.setLong("timestamp", 1000L);
         quest.setCompletionInfo(VIEWER, unclaimed);
         assertFalse(detectActive(db, true));
+    }
+
+    @Test
+    void panelTaskCheckboxButtonActiveStateMatchesServerRules() {
+        QuestDatabase db = new QuestDatabase();
+        db.createNew(PREREQ);
+        QuestInstance quest = (QuestInstance) db.createNew(QUEST);
+        TaskCheckbox checkbox = new TaskCheckbox();
+        quest.getTasks().add(0, checkbox);
+
+        // Unlocked, normal mode, incomplete -> active.
+        assertTrue(checkboxButtonActive(db, quest, checkbox, false));
+
+        // Locked, normal mode, LOCKED_PROGRESS=false -> inactive.
+        quest.setRequirements(List.of(PREREQ));
+        assertFalse(checkboxButtonActive(db, quest, checkbox, false));
+
+        // Locked, normal mode, LOCKED_PROGRESS=true -> active.
+        quest.setProperty(NativeProps.LOCKED_PROGRESS, true);
+        assertTrue(checkboxButtonActive(db, quest, checkbox, false));
+        quest.setProperty(NativeProps.LOCKED_PROGRESS, false);
+
+        // Locked, EDIT_MODE=true -> active.
+        assertTrue(checkboxButtonActive(db, quest, checkbox, true));
+
+        // Hidden, normal mode -> inactive; EDIT_MODE=true -> active.
+        quest.setRequirements(List.of());
+        quest.setProperty(NativeProps.VISIBILITY, EnumQuestVisibility.HIDDEN);
+        assertFalse(checkboxButtonActive(db, quest, checkbox, false));
+        assertTrue(checkboxButtonActive(db, quest, checkbox, true));
+
+        // Completed-only visibility, normal mode -> inactive; EDIT_MODE=true -> active.
+        quest.setProperty(NativeProps.VISIBILITY, EnumQuestVisibility.COMPLETED);
+        assertFalse(checkboxButtonActive(db, quest, checkbox, false));
+        assertTrue(checkboxButtonActive(db, quest, checkbox, true));
+        quest.setProperty(NativeProps.VISIBILITY, EnumQuestVisibility.NORMAL);
+
+        // Completed, repeatable, unclaimed, task incomplete -> active.
+        quest.setProperty(NativeProps.REPEAT_TIME, 100);
+        quest.setComplete(VIEWER, 1000L);
+        assertTrue(checkboxButtonActive(db, quest, checkbox, false));
+
+        // Completed, repeatable, already claimed -> inactive in normal mode, active in EDIT_MODE.
+        NBTTagCompound claimed = new NBTTagCompound();
+        claimed.setBoolean("claimed", true);
+        claimed.setLong("timestamp", 1000L);
+        quest.setCompletionInfo(VIEWER, claimed);
+        assertFalse(checkboxButtonActive(db, quest, checkbox, false));
+        assertTrue(checkboxButtonActive(db, quest, checkbox, true));
+
+        // Completed, non-repeatable -> inactive in normal mode, active in EDIT_MODE.
+        quest.setProperty(NativeProps.REPEAT_TIME, -1);
+        NBTTagCompound unclaimed = new NBTTagCompound();
+        unclaimed.setBoolean("claimed", false);
+        unclaimed.setLong("timestamp", 1000L);
+        quest.setCompletionInfo(VIEWER, unclaimed);
+        assertFalse(checkboxButtonActive(db, quest, checkbox, false));
+        assertTrue(checkboxButtonActive(db, quest, checkbox, true));
+
+        // Task already complete -> inactive in both modes.
+        checkbox.setComplete(VIEWER);
+        assertFalse(checkboxButtonActive(db, quest, checkbox, false));
+        assertFalse(checkboxButtonActive(db, quest, checkbox, true));
+    }
+
+    private static boolean checkboxButtonActive(QuestDatabase db, QuestInstance quest,
+                                                TaskCheckbox checkbox, boolean editMode) {
+        PanelTaskCheckbox panel = new PanelTaskCheckbox(
+            new GuiRectangle(0, 0, 120, 32),
+            new AbstractMap.SimpleImmutableEntry<>(QUEST, quest),
+            0,
+            checkbox,
+            context(db, editMode));
+        panel.initPanel();
+        PanelButton button = panel.getChildren().stream()
+            .filter(PanelButton.class::isInstance)
+            .map(PanelButton.class::cast)
+            .findFirst()
+            .orElseThrow();
+        return button.isActive();
     }
 
     private static boolean detectActive(QuestDatabase db, boolean editMode) throws Exception {

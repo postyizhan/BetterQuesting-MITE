@@ -218,9 +218,13 @@ final class QuestEventBridge {
     }
 
     void onTaskChanged(UUID player, UUID questId) {
+        onTaskChanged(player, questId, false);
+    }
+
+    void onTaskChanged(UUID player, UUID questId, boolean ignoreLock) {
         Map<UUID, Set<UUID>> changed = new HashMap<>();
         recordChange(changed, player, questId);
-        finish(changed, Set.of(player), quests.orderedEntries().toList(), player);
+        finish(changed, Set.of(player), quests.orderedEntries().toList(), player, ignoreLock, false);
     }
 
     /** Publishes an already committed quest change without scheduling another save. */
@@ -335,11 +339,16 @@ final class QuestEventBridge {
                     boolean prefilled = quest.getProperty(NativeProps.LOCKED_PROGRESS) && quest.taskLogicDone(player) > 0;
                     var questPlayer = new QuestPlayer(entry.getKey(), player);
                     boolean unlocked = quests.isUnlockedFor(quest, player) || (ignoreLock && advanced);
+                    NBTTagCompound completionInfo = quest.getCompletionInfo(player);
+                    boolean alreadyFinalized = completionInfo != null
+                        && !quest.isPartyRewardExcluded(player)
+                        && (completionInfo.getBoolean("claimed") || quest.getProperty(NativeProps.REPEAT_TIME) < 0);
                     if ((!advanced && !prefilled) || completedThisEvent.contains(questPlayer)
+                        || alreadyFinalized
                         || (quest.isComplete(player)
-                            && (!advanced || (quest.getCompletionInfo(player) == null && !allowCompleteAlreadySatisfied)))
+                            && (!advanced || (completionInfo == null && !allowCompleteAlreadySatisfied)))
                         || !unlocked || !quest.isTaskLogicSatisfied(player)) continue;
-                    boolean firstCompletion = quest.getCompletionInfo(player) == null;
+                    boolean firstCompletion = completionInfo == null;
                     if (player.equals(source)) {
                         boolean ownsNewCompletion = firstCompletion || quest.isPartyRewardExcluded(player);
                         quest.setComplete(player, completedAt);

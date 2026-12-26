@@ -24,10 +24,13 @@ import com.github.postyizhan.betterquesting.network.standard.StandardChannelTran
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentity;
 import com.github.postyizhan.betterquesting.platform.fml.StandardChannelServerWiring.Connection;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
+import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.standard.ScoreboardBQ;
+import com.github.postyizhan.betterquesting.standard.rewards.RewardXP;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskScoreboard;
 import com.github.postyizhan.betterquesting.storage.QuestProgressPersistence;
+import net.minecraft.NBTTagCompound;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -349,6 +352,96 @@ class StandardChannelServerWiringTest {
         assertEquals(new Report("alice", "score_sync RATE_LIMITED", 4), reports.get(2));
     }
 
+    @Test
+    void editModeAllowsLockedHiddenAndClaimedCheckboxesWithoutResettingClaimed() {
+        var synced = new ArrayList<QuestEventBridge.Changes>();
+        var events = new QuestEventBridge(quests, null, progress, synced::add, () -> 500L);
+        var editWiring = wiring(20, 40, 20, 40, true);
+
+        // 1. Locked incomplete quest -> CHECKED, task complete, quest complete & synced.
+        var lockedQuest = quests.get(QUEST);
+        lockedQuest.setRequirements(List.of(PREREQUISITE));
+        quests.createNew(PREREQUISITE);
+        assertEquals(CheckboxStatus.CHECKED, clickDirect(editWiring, alice, ALICE_TOKEN, 1, QUEST, TASK, events).status());
+        assertTrue(checkbox.isComplete(ALICE));
+        assertTrue(lockedQuest.isComplete(ALICE));
+        assertEquals(1, synced.size());
+        assertTrue(synced.get(0).players().get(ALICE).contains(QUEST));
+        assertTrue(synced.get(0).completedQuests().get(ALICE).contains(QUEST));
+
+        // 2. Hidden quest with incomplete checkbox -> CHECKED.
+        UUID hiddenId = new UUID(2, 3);
+        var hiddenCheckbox = new TaskCheckbox();
+        var hiddenQuest = quests.createNew(hiddenId);
+        hiddenQuest.setProperty(NativeProps.VISIBILITY, EnumQuestVisibility.HIDDEN);
+        hiddenQuest.getTasks().add(TASK, hiddenCheckbox);
+        assertEquals(CheckboxStatus.CHECKED, clickDirect(editWiring, alice, ALICE_TOKEN, 2, hiddenId, TASK, events).status());
+        assertTrue(hiddenCheckbox.isComplete(ALICE));
+        assertTrue(hiddenQuest.isComplete(ALICE));
+
+        // 3. Already-completed & already-claimed quest with incomplete checkbox -> CHECKED, claimed stays true.
+        UUID claimedId = new UUID(2, 4);
+        var claimedCheckbox = new TaskCheckbox();
+        QuestInstance claimedQuest = (QuestInstance) quests.createNew(claimedId);
+        claimedQuest.getTasks().add(TASK, claimedCheckbox);
+        claimedQuest.getRewards().add(0, new RewardXP());
+        NBTTagCompound info = new NBTTagCompound();
+        info.setBoolean("claimed", true);
+        info.setLong("timestamp", 123L);
+        claimedQuest.setCompletionInfo(ALICE, info);
+        assertEquals(CheckboxStatus.CHECKED, clickDirect(editWiring, alice, ALICE_TOKEN, 3, claimedId, TASK, events).status());
+        assertTrue(claimedCheckbox.isComplete(ALICE));
+        assertTrue(claimedQuest.hasClaimed(ALICE));
+        assertTrue(claimedQuest.getCompletionInfo(ALICE).getBoolean("claimed"),
+            "EDIT_MODE checkbox click must not reset claimed on an already-claimed quest");
+        assertEquals(123L, claimedQuest.getCompletionInfo(ALICE).getLong("timestamp"));
+    }
+
+    @Test
+    void normalModeAllowsLockedProgressCheckboxWithoutCompletingLockedQuest() {
+        var synced = new ArrayList<QuestEventBridge.Changes>();
+        var events = new QuestEventBridge(quests, null, progress, synced::add, () -> 500L);
+        var quest = quests.get(QUEST);
+        quest.setRequirements(List.of(PREREQUISITE));
+        quests.createNew(PREREQUISITE);
+        quest.setProperty(NativeProps.LOCKED_PROGRESS, true);
+
+        assertEquals(CheckboxStatus.CHECKED, clickDirect(wiring, alice, ALICE_TOKEN, 1, QUEST, TASK, events).status());
+        assertTrue(checkbox.isComplete(ALICE));
+        assertFalse(quest.isComplete(ALICE));
+        assertEquals(1, synced.size());
+        assertTrue(synced.get(0).completedQuests().isEmpty());
+    }
+
+    @Test
+    void normalModeAllowsRepeatableUnclaimedQuestWithIncompleteCheckbox() {
+        var synced = new ArrayList<QuestEventBridge.Changes>();
+        var events = new QuestEventBridge(quests, null, progress, synced::add, () -> 500L);
+        var quest = (QuestInstance) quests.get(QUEST);
+        quest.setProperty(NativeProps.REPEAT_TIME, 100);
+        quest.getRewards().add(0, new RewardXP());
+        quest.setComplete(ALICE, 1L);
+
+        assertEquals(CheckboxStatus.CHECKED, clickDirect(wiring, alice, ALICE_TOKEN, 1, QUEST, TASK, events).status());
+        assertTrue(checkbox.isComplete(ALICE));
+        assertTrue(quest.isComplete(ALICE));
+        assertEquals(500L, quest.getCompletionInfo(ALICE).getLong("timestamp"));
+
+        // Claimed repeatable quest with incomplete checkbox -> NOT_CLICKABLE in normal mode.
+        quest.resetUser(ALICE, false);
+        NBTTagCompound claimed = new NBTTagCompound();
+        claimed.setBoolean("claimed", true);
+        claimed.setLong("timestamp", 500L);
+        quest.setCompletionInfo(ALICE, claimed);
+        assertEquals(CheckboxStatus.NOT_CLICKABLE, clickDirect(wiring, alice, ALICE_TOKEN, 2, QUEST, TASK, events).status());
+        assertFalse(checkbox.isComplete(ALICE));
+
+        // After soft reset (claimed=false, timestamp=0) -> CHECKED again in normal mode.
+        quest.resetUser(ALICE, false);
+        assertEquals(CheckboxStatus.CHECKED, clickDirect(wiring, alice, ALICE_TOKEN, 3, QUEST, TASK, events).status());
+        assertTrue(checkbox.isComplete(ALICE));
+    }
+
     private void addScoreTask(UUID quest, String name) {
         var task = new TaskScoreboard();
         task.scoreName = name;
@@ -359,6 +452,23 @@ class StandardChannelServerWiringTest {
         return new StandardChannelServerWiring(() -> now, new RejectionThrottle(100, scorePer, scoreGlobal, 16),
             new RejectionThrottle(100, clickPer, clickGlobal, 16), new RejectionThrottle(1_000, 1, 2, 16),
             (player, reason, suppressed, failure) -> reports.add(new Report(player, reason, suppressed)));
+    }
+
+    private StandardChannelServerWiring wiring(int scorePer, int scoreGlobal, int clickPer, int clickGlobal,
+                                               boolean editMode) {
+        return new StandardChannelServerWiring(() -> now, new RejectionThrottle(100, scorePer, scoreGlobal, 16),
+            new RejectionThrottle(100, clickPer, clickGlobal, 16), new RejectionThrottle(1_000, 1, 2, 16),
+            (player, reason, suppressed, failure) -> reports.add(new Report(player, reason, suppressed)),
+            () -> editMode);
+    }
+
+    private ClickReply clickDirect(StandardChannelServerWiring target, Connection conn, UUID token, long requestId,
+                                   UUID quest, int task, QuestEventBridge events) {
+        int before = replies.size();
+        var req = new StandardChannelTransportPackets.ClickRequest(token, requestId, new CheckboxClick(quest, task));
+        target.handleClick(conn, req, quests, progress, this::sendToClient, events);
+        assertEquals(before + 1, replies.size());
+        return replies.get(before);
     }
 
     private Connection connection(String name, UUID id, UUID token) {

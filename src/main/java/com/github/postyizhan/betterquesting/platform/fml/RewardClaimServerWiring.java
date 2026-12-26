@@ -15,6 +15,7 @@ import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.standard.loot.LootRegistry;
 import java.io.IOException;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import moddedmite.rustedironcore.network.Network;
 import net.minecraft.EntityPlayer;
@@ -76,7 +77,14 @@ final class RewardClaimServerWiring {
             ? new RewardClaimTarget() {}
             : new MiteRewardClaimTarget(player, identity.id(), database);
         handle(frame, identity.id(), target, database, progress, attempts, tick, CommonBootstrap.questLootGroups(server))
-            .ifPresent(result -> Network.sendToClient(player, RewardClaimTransportPackets.result(result)));
+            .ifPresent(result -> {
+                Network.sendToClient(player, RewardClaimTransportPackets.result(result));
+                RewardClaimCodec.decodeResult(result).ifPresent(res -> {
+                    if (res.status() == RewardClaimStatus.CLAIMED || res.status() == RewardClaimStatus.ALREADY_CLAIMED) {
+                        QuestSyncServerWiring.sendProgress(player, Set.of(res.questId()));
+                    }
+                });
+            });
     }
 
     private static PlayerIdentity liveIdentity(ServerPlayer player) {

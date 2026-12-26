@@ -52,3 +52,4 @@ bq_standard.tooltip.fixed_loot=奖励设置: %s
 bq_standard.tooltip.fixed_loot_size=包含 %s 物品
 bq_standard.tooltip.loot_table=奖励列表: %s
 bq_standard.tooltip.loot_chest=稀有度: %s
+bq_standard.msg.checkbox_no_config=手动确认任务无需额外配置，添加后即可使用。
