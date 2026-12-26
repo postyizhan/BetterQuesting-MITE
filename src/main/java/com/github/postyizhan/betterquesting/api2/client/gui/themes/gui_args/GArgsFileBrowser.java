@@ -1,0 +1,22 @@
+package com.github.postyizhan.betterquesting.api2.client.gui.themes.gui_args;
+
+import com.github.postyizhan.betterquesting.api.misc.ICallback;
+import java.io.File;
+import java.io.FileFilter;
+import net.minecraft.GuiScreen;
+
+public class GArgsFileBrowser extends GArgsNone {
+    public final File root;
+    public final ICallback<File[]> callback;
+    public final FileFilter filter;
+    public final boolean multiSelect;
+
+    public GArgsFileBrowser(GuiScreen parent, File root, ICallback<File[]> callback, FileFilter filter,
+        boolean multiSelect) {
+        super(parent);
+        this.root = root;
+        this.callback = callback;
+        this.filter = filter;
+        this.multiSelect = multiSelect;
+    }
+}

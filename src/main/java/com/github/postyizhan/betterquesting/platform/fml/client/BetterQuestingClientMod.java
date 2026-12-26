@@ -1,10 +1,13 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
+import com.github.postyizhan.betterquesting.client.themes.ThemeRegistry;
 import com.github.postyizhan.betterquesting.compat.questbook.QuestBookCompat;
 import com.github.postyizhan.betterquesting.network.settings.SettingSyncTransportPackets;
 import com.github.postyizhan.betterquesting.platform.fml.SubmitStationWindow;
 import fi.dy.masa.malilib.event.InitializationHandler;
 import net.fabricmc.api.ClientModInitializer;
+import net.minecraft.Minecraft;
+import net.minecraft.ReloadableResourceManager;
 
 /**
  * Client-only entry point of BetterQuesting, listed under the {@code "client"} entrypoints in
@@ -32,6 +35,13 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
         LootSyncClientWiring.registerReader();
         SubmitStationWindow.registerClient(GuiSubmitStation::open);
         QuestBookCompat.registerClient(QuestListScreenOpener::openQuestList);
-        InitializationHandler.getInstance().registerInitializationHandler(QuestListHotkeys::register);
+        InitializationHandler.getInstance().registerInitializationHandler(() -> {
+            QuestListHotkeys.register();
+            Minecraft mc = Minecraft.getMinecraft();
+            if (mc != null && mc.getResourceManager() instanceof ReloadableResourceManager reloadable) {
+                reloadable.registerReloadListener(ThemeRegistry.INSTANCE);
+                ThemeRegistry.INSTANCE.loadResourceThemes(reloadable);
+            }
+        });
     }
 }
