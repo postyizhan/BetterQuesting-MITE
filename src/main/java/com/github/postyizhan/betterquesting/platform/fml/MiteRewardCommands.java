@@ -21,18 +21,22 @@ public final class MiteRewardCommands {
         "stop", "restart", "reload", "save-all", "save-off", "save-on", "publish", "debug",
         "execute", "function", "bq_admin", "bq_claim_for", "setblock", "fill", "clone");
 
+    private final boolean allowlistConfigured;
     private final List<String> prefixes;
 
     MiteRewardCommands(String allowlist) {
-        prefixes = Arrays.stream(allowlist.split(",")).map(MiteRewardCommands::normalize)
-            .filter(prefix -> prefix != null).toList();
+        String raw = allowlist == null ? "" : allowlist;
+        allowlistConfigured = !raw.trim().isEmpty();
+        prefixes = allowlistConfigured
+            ? Arrays.stream(raw.split(",")).map(MiteRewardCommands::normalize)
+                .filter(prefix -> prefix != null).toList()
+            : List.of();
     }
 
-    /** Prefix check for command templates using the policy configured in this JVM. */
+    /** Policy check for command templates using the policy configured in this JVM. */
     public static Optional<Predicate<String>> editorAllowlist() {
         var policy = new MiteRewardCommands(System.getProperty(ALLOWLIST_PROPERTY, ""));
-        return policy.prefixes.isEmpty() ? Optional.empty()
-            : Optional.of(command -> policy.matchPrefix(command) != null);
+        return Optional.of(command -> policy.matchPrefix(command) != null);
     }
 
     private static String normalize(String command) {
@@ -61,7 +65,9 @@ public final class MiteRewardCommands {
 
     private String matchPrefix(String command) {
         String normalized = normalize(command);
-        return normalized != null && prefixes.stream().anyMatch(prefix ->
+        if (normalized == null) return null;
+        if (!allowlistConfigured) return normalized;
+        return prefixes.stream().anyMatch(prefix ->
             normalized.equals(prefix) || normalized.startsWith(prefix + " ")) ? normalized : null;
     }
 

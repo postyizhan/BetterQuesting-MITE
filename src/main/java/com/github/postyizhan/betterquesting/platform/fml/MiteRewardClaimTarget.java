@@ -5,7 +5,10 @@ import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import java.util.UUID;
 import java.util.function.IntConsumer;
 import java.util.function.LongPredicate;
+import net.minecraft.ChatMessageComponent;
+import net.minecraft.ChunkCoordinates;
 import net.minecraft.EntityPlayer;
+import net.minecraft.ICommandSender;
 import net.minecraft.Item;
 import net.minecraft.ItemStack;
 import net.minecraft.NBTTagCompound;
@@ -14,6 +17,7 @@ import net.minecraft.ScoreObjectiveCriteria;
 import net.minecraft.Scoreboard;
 import net.minecraft.ServerPlayer;
 import net.minecraft.TileEntityCommandBlock;
+import net.minecraft.World;
 
 /** Applies server-configured rewards to the connected player. */
 final class MiteRewardClaimTarget implements RewardClaimTarget {
@@ -80,10 +84,15 @@ final class MiteRewardClaimTarget implements RewardClaimTarget {
 
     @Override
     public boolean runCommand(String command, boolean asPlayer) {
-        return commands.run(command, playerName(), playerId, this::executeCommand);
+        return commands.run(command, playerName(), playerId, cmd -> executeCommand(cmd, asPlayer));
     }
 
-    private int executeCommand(String command) {
+    private int executeCommand(String command, boolean asPlayer) {
+        return player.mcServer.getCommandManager().executeCommand(rewardSender(player, asPlayer), command, false);
+    }
+
+    static ICommandSender rewardSender(ServerPlayer player, boolean asPlayer) {
+        if (asPlayer) return new AdminExecuteSender(player);
         var sender = new TileEntityCommandBlock();
         var location = player.getPlayerCoordinates();
         sender.setWorldObj(player.worldObj);
@@ -91,7 +100,41 @@ final class MiteRewardClaimTarget implements RewardClaimTarget {
         sender.yCoord = location.posY;
         sender.zCoord = location.posZ;
         sender.setCommandSenderName("BetterQuesting");
-        return player.mcServer.getCommandManager().executeCommand(sender, command, false);
+        return sender;
+    }
+
+    /** Elevates the player's command sender permission check for viaPlayer quest rewards. */
+    static final class AdminExecuteSender implements ICommandSender {
+        private final ICommandSender player;
+
+        AdminExecuteSender(ICommandSender player) {
+            this.player = player;
+        }
+
+        @Override
+        public String getCommandSenderName() {
+            return player.getCommandSenderName();
+        }
+
+        @Override
+        public void sendChatToPlayer(ChatMessageComponent message) {
+            player.sendChatToPlayer(message);
+        }
+
+        @Override
+        public boolean canCommandSenderUseCommand(int level, String command) {
+            return true;
+        }
+
+        @Override
+        public ChunkCoordinates getPlayerCoordinates() {
+            return player.getPlayerCoordinates();
+        }
+
+        @Override
+        public World getEntityWorld() {
+            return player.getEntityWorld();
+        }
     }
 
     @Override

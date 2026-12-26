@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.postyizhan.betterquesting.api.placeholders.rewards.RewardPlaceholder;
@@ -47,6 +48,9 @@ import java.util.UUID;
 import moddedmite.rustedironcore.network.PacketByteBuf;
 import moddedmite.rustedironcore.network.PacketReader;
 import moddedmite.rustedironcore.network.PacketSupplier;
+import net.minecraft.ChatMessageComponent;
+import net.minecraft.ChunkCoordinates;
+import net.minecraft.ICommandSender;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.Score;
 import net.minecraft.ScoreObjectiveCriteria;
@@ -383,14 +387,103 @@ class RewardClaimServerWiringTest {
     }
 
     @Test
-    void emptyAllowlistAndDangerousOrChainedCommandsNeverDispatch() {
-        assertFalse(new NativeTarget("").runCommand("say hello", false));
-        var target = new NativeTarget("say,op,stop,execute");
+    void defaultPolicyAllowsSafeCommandsButRejectsDangerousOrChainedCommands() {
+        var defaultTarget = new NativeTarget("");
+        for (String command : List.of("say hello", "/say VAR_NAME", "  /say  hi ")) {
+            assertTrue(defaultTarget.runCommand(command, false), command);
+        }
+        assertEquals(List.of("say hello", "say Owner", "say hi"), defaultTarget.commands);
+
+        var nullPolicy = new NativeTarget(null);
+        assertTrue(nullPolicy.runCommand("say ok", false));
+        assertEquals(List.of("say ok"), nullPolicy.commands);
+
+        for (String command : List.of("/op Owner", "/stop", "/execute Owner ~ ~ ~ say hi",
+            "/bq_admin reset", "/say hello\nstop", "say hello; stop", "say hello | stop", "minecraft:say hi")) {
+            assertFalse(defaultTarget.runCommand(command, false), command);
+        }
+        assertEquals(List.of("say hello", "say Owner", "say hi"), defaultTarget.commands);
+
+        var allowlisted = new NativeTarget("say,op,stop,execute");
         for (String command : List.of("sayhi", "/say hello\nstop", "say hello; stop",
             "say hello | stop", "/op Owner", "/stop", "/execute Owner ~ ~ ~ say hi", "minecraft:say hi")) {
-            assertFalse(target.runCommand(command, false), command);
+            assertFalse(allowlisted.runCommand(command, false), command);
         }
-        assertEquals(List.of(), target.commands);
+        assertEquals(List.of(), allowlisted.commands);
+
+        var blockedOnly = new NativeTarget("op,stop");
+        assertFalse(blockedOnly.runCommand("say hello", false));
+        assertEquals(List.of(), blockedOnly.commands);
+    }
+
+    @Test
+    void editorAllowlistUsesDefaultPolicyAndRespectsSystemProperty() {
+        String previous = System.getProperty(MiteRewardCommands.ALLOWLIST_PROPERTY);
+        try {
+            System.clearProperty(MiteRewardCommands.ALLOWLIST_PROPERTY);
+            var defaultPolicy = MiteRewardCommands.editorAllowlist().orElseThrow();
+            assertTrue(defaultPolicy.test("say hello"));
+            assertFalse(defaultPolicy.test("/op Owner"));
+            assertFalse(defaultPolicy.test("say hello; stop"));
+
+            System.setProperty(MiteRewardCommands.ALLOWLIST_PROPERTY, "say reward");
+            var configured = MiteRewardCommands.editorAllowlist().orElseThrow();
+            assertTrue(configured.test("say reward hello"));
+            assertFalse(configured.test("say other"));
+            assertFalse(configured.test("/op Owner"));
+
+            System.setProperty(MiteRewardCommands.ALLOWLIST_PROPERTY, "op,stop");
+            var blockedOnly = MiteRewardCommands.editorAllowlist().orElseThrow();
+            assertFalse(blockedOnly.test("say hello"));
+        } finally {
+            if (previous == null) System.clearProperty(MiteRewardCommands.ALLOWLIST_PROPERTY);
+            else System.setProperty(MiteRewardCommands.ALLOWLIST_PROPERTY, previous);
+        }
+    }
+
+    @Test
+    void adminExecuteSenderElevatesPermissionAndDelegatesToWrappedSender() {
+        var coords = new ChunkCoordinates(3, 64, -5);
+        var messages = new ArrayList<ChatMessageComponent>();
+        var worldCalls = new int[1];
+        ICommandSender wrapped = new ICommandSender() {
+            @Override
+            public String getCommandSenderName() {
+                return "Owner";
+            }
+
+            @Override
+            public void sendChatToPlayer(ChatMessageComponent message) {
+                messages.add(message);
+            }
+
+            @Override
+            public boolean canCommandSenderUseCommand(int level, String command) {
+                return false;
+            }
+
+            @Override
+            public ChunkCoordinates getPlayerCoordinates() {
+                return coords;
+            }
+
+            @Override
+            public net.minecraft.World getEntityWorld() {
+                worldCalls[0]++;
+                return null;
+            }
+        };
+
+        var sender = new MiteRewardClaimTarget.AdminExecuteSender(wrapped);
+        var chat = ChatMessageComponent.createFromText("reward ok");
+        assertTrue(sender.canCommandSenderUseCommand(4, "op"));
+        assertFalse(wrapped.canCommandSenderUseCommand(4, "op"));
+        assertEquals("Owner", sender.getCommandSenderName());
+        assertSame(coords, sender.getPlayerCoordinates());
+        assertNull(sender.getEntityWorld());
+        assertEquals(1, worldCalls[0]);
+        sender.sendChatToPlayer(chat);
+        assertEquals(List.of(chat), messages);
     }
 
     @Test
