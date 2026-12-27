@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
+import com.github.postyizhan.betterquesting.core.storage.DirectoryWorldStorage;
+import com.github.postyizhan.betterquesting.platform.fml.BqUserCommand.RecoverOutcome;
+import com.github.postyizhan.betterquesting.platform.fml.BqUserCommand.RecoverResult;
 import com.github.postyizhan.betterquesting.platform.fml.QuestDefaultsIo.NameError;
 import com.github.postyizhan.betterquesting.platform.fml.client.BqClientCommandHandler;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
@@ -18,10 +21,12 @@ import com.github.postyizhan.betterquesting.questing.QuestLineEntry;
 import com.github.postyizhan.betterquesting.questing.commands.QuestCommandRouter;
 import com.github.postyizhan.betterquesting.standard.loot.LootGroup;
 import com.github.postyizhan.betterquesting.standard.loot.LootRegistry;
+import com.github.postyizhan.betterquesting.standard.rewards.RewardItem;
 import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -203,5 +208,41 @@ class M3Batch3CommandsTest {
         assertFalse(BqAdminCommand.parseToggle("off", true));
         assertFalse(BqAdminCommand.parseToggle("0", true));
         assertTrue(BqAdminCommand.parseToggle("invalid", true));
+    }
+
+    @Test
+    void recoverProgressRefusesWhenBlockedAndMarksClaimedWhenWritable() throws IOException {
+        UUID donor = new UUID(100, 1);
+        UUID player = new UUID(100, 2);
+        UUID questId = new UUID(200, 1);
+        QuestDatabase quests = new QuestDatabase();
+        QuestInstance quest = (QuestInstance) quests.createNew(questId);
+        quest.getRewards().add(0, new RewardItem());
+        quest.setComplete(donor, 4242L);
+        List<QuestInstance> questList = List.of(quest);
+        List<UUID> members = List.of(donor, player);
+
+        // Blocked / null progress lifecycle MUST refuse and leave live quest untouched.
+        RecoverOutcome blocked = BqUserCommand.recoverPlayerProgress(null, player, members, questList);
+        assertEquals(RecoverResult.BLOCKED, blocked.result());
+        assertEquals(0, blocked.count());
+        assertFalse(quest.isComplete(player));
+        assertFalse(quest.hasClaimed(player));
+
+        // Writable lifecycle recovers completion, marks reward claimed, and marks player dirty.
+        QuestProgressLifecycle lifecycle = new QuestProgressLifecycle(new DirectoryWorldStorage(tempDir), quests);
+        lifecycle.onServerStarted();
+        quest.setComplete(donor, 4242L);
+        RecoverOutcome recovered = BqUserCommand.recoverPlayerProgress(lifecycle, player, members, questList);
+        assertEquals(RecoverResult.RECOVERED, recovered.result());
+        assertEquals(1, recovered.count());
+        assertTrue(quest.isComplete(player));
+        assertTrue(quest.hasClaimed(player));
+        assertTrue(lifecycle.dirtyPlayersSnapshot().contains(player));
+
+        // Running recover again finds nothing left to restore.
+        RecoverOutcome empty = BqUserCommand.recoverPlayerProgress(lifecycle, player, members, questList);
+        assertEquals(RecoverResult.EMPTY, empty.result());
+        assertEquals(0, empty.count());
     }
 }

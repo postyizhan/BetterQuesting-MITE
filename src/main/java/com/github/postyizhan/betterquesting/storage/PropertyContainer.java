@@ -2,6 +2,7 @@ package com.github.postyizhan.betterquesting.storage;
 
 import com.github.postyizhan.betterquesting.api.properties.IPropertyContainer;
 import com.github.postyizhan.betterquesting.api.properties.IPropertyType;
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import java.util.ArrayList;
 import java.util.List;
@@ -100,7 +101,8 @@ public class PropertyContainer implements IPropertyContainer {
     }
 
     private NBTTagCompound getDomain(ResourceKey key) {
-        return nbtInfo.getCompoundTag(key.getResourceDomain());
+        String domain = key.getResourceDomain();
+        return NbtCompat.getTagId(nbtInfo, domain) == 10 ? nbtInfo.getCompoundTag(domain) : new NBTTagCompound();
     }
 
     private void merge(NBTTagCompound parent, NBTTagCompound other) {

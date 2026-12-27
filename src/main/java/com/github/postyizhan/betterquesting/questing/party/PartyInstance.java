@@ -164,7 +164,7 @@ public class PartyInstance implements IParty {
             pInfo.readFromNBT(nbt.getCompoundTag("properties"));
         } else {
             pInfo.readFromNBT(new NBTTagCompound());
-            pInfo.setProperty(NativeProps.NAME, nbt.getString("name"));
+            pInfo.setProperty(NativeProps.NAME, NbtCompat.getTagId(nbt, "name") == 8 ? nbt.getString("name") : "");
         }
 
         members.clear();
@@ -173,7 +173,7 @@ public class PartyInstance implements IParty {
             try {
                 NBTTagCompound memberTag = NbtCompat.getCompoundAt(memberList, i);
                 if (memberTag == null || NbtCompat.getTagId(memberTag, "uuid") != 8
-                    || !memberTag.hasKey("status")) {
+                    || NbtCompat.getTagId(memberTag, "status") != 8) {
                     continue;
                 }
                 UUID uuid = UUID.fromString(memberTag.getString("uuid"));

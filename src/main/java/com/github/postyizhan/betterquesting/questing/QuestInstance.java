@@ -12,6 +12,7 @@ import com.github.postyizhan.betterquesting.api.questing.tasks.ITask;
 import com.github.postyizhan.betterquesting.api.storage.DBEntry;
 import com.github.postyizhan.betterquesting.api.storage.IDatabaseNBT;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
+import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
 import com.github.postyizhan.betterquesting.api.util.NbtUuid.UuidValueType;
 import com.github.postyizhan.betterquesting.api.util.UuidConverter;
 import com.github.postyizhan.betterquesting.platform.api.DirtyPlayerSink;
@@ -727,8 +728,8 @@ public class QuestInstance implements IQuest {
     }
 
     @Override
-    public void readFromNBT(NBTTagCompound nbt) {
-        qInfo.readFromNBT(nbt.getCompoundTag("properties"));
+    public synchronized void readFromNBT(NBTTagCompound nbt) {
+        qInfo.readFromNBT(NbtCompat.getTagId(nbt, "properties") == 10 ? nbt.getCompoundTag("properties") : new NBTTagCompound());
         qInfo.setProperty(NativeProps.COUNT_AS_QUEST, qInfo.getProperty(NativeProps.COUNT_AS_QUEST));
         tasks.readFromNBT(NbtCompat.getListOrEmpty(nbt, "tasks"), false);
         rewards.readFromNBT(NbtCompat.getListOrEmpty(nbt, "rewards"), false);
@@ -747,7 +748,7 @@ public class QuestInstance implements IQuest {
                 if (requirement.isEmpty()) continue;
                 preRequisites.add(requirement.get());
                 if (NbtCompat.isNumeric(tag, "type")) {
-                    setRequirementType(requirement.get(), RequirementType.from(tag.getByte("type")));
+                    setRequirementType(requirement.get(), RequirementType.from(NbtNumbers.readAsByte(tag.getTag("type"))));
                 }
             }
         } else if (NbtCompat.getTagId(nbt, "preRequisites") == 11) {

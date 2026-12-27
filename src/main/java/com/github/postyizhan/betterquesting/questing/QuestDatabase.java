@@ -181,7 +181,11 @@ public class QuestDatabase extends UuidDatabase<IQuest> implements IQuestDatabas
     }
 
     private void removeRequirement(IQuest quest, UUID questId) {
-        if (quest != null) quest.getRequirements().remove(questId);
+        if (quest != null) {
+            synchronized (quest) {
+                quest.getRequirements().remove(questId);
+            }
+        }
     }
 
     private record Removal(IQuest quest, Set<UUID> affectedPlayers, DirtyPlayerSink dirtyPlayers) {

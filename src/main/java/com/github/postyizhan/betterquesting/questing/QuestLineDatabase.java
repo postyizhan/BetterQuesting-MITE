@@ -4,6 +4,7 @@ import com.github.postyizhan.betterquesting.api.questing.IQuestLine;
 import com.github.postyizhan.betterquesting.api.questing.IQuestLineDatabase;
 import com.github.postyizhan.betterquesting.api.storage.UuidDatabase;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
+import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
 import com.github.postyizhan.betterquesting.api.util.NbtUuid.UuidValueType;
 import com.github.postyizhan.betterquesting.api.util.UuidConverter;
 import java.util.ArrayList;
@@ -145,9 +146,9 @@ public class QuestLineDatabase extends UuidDatabase<IQuestLine> implements IQues
             if (currentId.isPresent()) {
                 lineId = currentId.get();
             } else if (NbtCompat.isNumeric(serializedLine, "lineID")) {
-                lineId = UuidConverter.convertLegacyId(serializedLine.getInteger("lineID"));
+                lineId = UuidConverter.convertLegacyId(NbtNumbers.readAsInt(serializedLine.getTag("lineID")));
             }
-            int order = NbtCompat.isNumeric(serializedLine, "order") ? serializedLine.getInteger("order") : -1;
+            int order = NbtCompat.isNumeric(serializedLine, "order") ? NbtNumbers.readAsInt(serializedLine.getTag("order")) : -1;
 
             IQuestLine line = getOrDefault(lineId, new QuestLine());
             line.readFromNBT(serializedLine, merge);

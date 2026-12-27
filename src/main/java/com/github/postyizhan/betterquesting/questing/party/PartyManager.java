@@ -7,6 +7,7 @@ import com.github.postyizhan.betterquesting.api.questing.party.IPartyDatabase;
 import com.github.postyizhan.betterquesting.api.storage.DBEntry;
 import com.github.postyizhan.betterquesting.api.storage.SimpleDatabase;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
+import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
 import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import java.util.HashMap;
 import java.util.List;
@@ -102,7 +103,7 @@ public class PartyManager extends SimpleDatabase<IParty> implements IPartyDataba
             if (partyTag == null) {
                 continue;
             }
-            int partyId = NbtCompat.isNumeric(partyTag, "partyID") ? partyTag.getInteger("partyID") : -1;
+            int partyId = NbtCompat.isNumeric(partyTag, "partyID") ? NbtNumbers.readAsInt(partyTag.getTag("partyID")) : -1;
             if (partyId < 0) {
                 continue;
             }

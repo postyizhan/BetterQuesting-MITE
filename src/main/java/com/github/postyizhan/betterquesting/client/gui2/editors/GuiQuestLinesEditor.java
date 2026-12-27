@@ -74,6 +74,7 @@ public class GuiQuestLinesEditor extends GuiScreenCanvas
     private IQuestLine selected;
     private UUID selID = null;
     private boolean suppressNextSync;
+    private boolean discarding = false;
 
     public GuiQuestLinesEditor(GuiScreen parent) {
         this(parent, QuestViewContext.live());
@@ -161,6 +162,7 @@ public class GuiQuestLinesEditor extends GuiScreenCanvas
     @Override
     public void initPanel() {
         super.initPanel();
+        discarding = false;
 
         PEventBroadcaster.INSTANCE.register(this, PEventButton.class);
         if (Keyboard.isCreated()) {
@@ -337,14 +339,24 @@ public class GuiQuestLinesEditor extends GuiScreenCanvas
     }
 
     @Override
+    protected void onConfirmedDiscard() {
+        discarding = true;
+    }
+
+    @Override
     public boolean onMouseClick(int mx, int my, int click) {
-        savePendingTextChanges();
-        return super.onMouseClick(mx, my, click);
+        boolean result = super.onMouseClick(mx, my, click);
+        if (!discarding && !hasActivePopup()) {
+            savePendingTextChanges();
+        }
+        return result;
     }
 
     @Override
     public void onGuiClosed() {
-        savePendingTextChanges();
+        if (!discarding) {
+            savePendingTextChanges();
+        }
         super.onGuiClosed();
     }
 

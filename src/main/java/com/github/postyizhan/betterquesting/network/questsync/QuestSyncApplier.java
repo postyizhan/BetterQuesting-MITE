@@ -42,26 +42,28 @@ public final class QuestSyncApplier {
         Objects.requireNonNull(payload, "payload");
         Objects.requireNonNull(database, "database");
 
-        if (QuestSyncMerge.clearsBeforeApply(payload.merge())) {
-            database.clear();
-        }
         boolean mergeProgress = QuestSyncMerge.mergesProgress(
             payload.merge(), payload.resetCompletion(), integratedServer);
 
         int applied = 0;
-        for (QuestSyncEntry entry : payload.entries()) {
-            IQuest quest = database.get(entry.questId());
-            if (entry.hasConfig()) {
-                if (quest == null) {
-                    quest = database.createNew(entry.questId());
+        synchronized (database) {
+            if (QuestSyncMerge.clearsBeforeApply(payload.merge())) {
+                database.clear();
+            }
+            for (QuestSyncEntry entry : payload.entries()) {
+                IQuest quest = database.get(entry.questId());
+                if (entry.hasConfig()) {
+                    if (quest == null) {
+                        quest = database.createNew(entry.questId());
+                    }
+                    quest.readFromNBT(entry.config());
                 }
-                quest.readFromNBT(entry.config());
-            }
-            if (entry.hasProgress() && quest != null) {
-                quest.readProgressFromNBT(entry.progress(), mergeProgress);
-            }
-            if (quest != null) {
-                applied++;
+                if (entry.hasProgress() && quest != null) {
+                    quest.readProgressFromNBT(entry.progress(), mergeProgress);
+                }
+                if (quest != null) {
+                    applied++;
+                }
             }
         }
         return applied;

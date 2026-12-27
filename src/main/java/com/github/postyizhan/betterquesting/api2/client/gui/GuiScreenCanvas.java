@@ -89,6 +89,10 @@ public class GuiScreenCanvas extends GuiScreen implements IScene {
         popup = null;
     }
 
+    protected boolean hasActivePopup() {
+        return popup != null && popup.isEnabled();
+    }
+
     @Override
     public IGuiRect getTransform() {
         return this.transform;

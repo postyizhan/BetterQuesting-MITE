@@ -45,11 +45,15 @@ public class GuiPartyInvite extends GuiScreenCanvas implements INeedsRefresh {
         this.context = context != null ? context : PartyViewContext.live();
     }
 
+    GuiScreen partyCreateParent() {
+        return this.parent instanceof GuiPartyManage manage ? manage.parent : this.parent;
+    }
+
     @Override
     public void refreshGui() {
         PartyViewContext.PartyData party = context.currentParty();
         if (party == null) {
-            openScreen(new GuiPartyCreate(this.parent, context));
+            openScreen(new GuiPartyCreate(partyCreateParent(), context));
             return;
         }
         if (this.flName != null) {
@@ -66,7 +70,7 @@ public class GuiPartyInvite extends GuiScreenCanvas implements INeedsRefresh {
 
         PartyViewContext.PartyData party = context.currentParty();
         if (party == null) {
-            openScreen(new GuiPartyCreate(this.parent, context));
+            openScreen(new GuiPartyCreate(partyCreateParent(), context));
             return;
         }
 

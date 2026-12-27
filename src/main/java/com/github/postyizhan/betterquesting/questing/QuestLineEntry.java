@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.questing;
 
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
+import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
 import com.github.postyizhan.betterquesting.api.questing.IQuestLineEntry;
 import net.minecraft.NBTTagCompound;
 
@@ -87,14 +88,14 @@ public class QuestLineEntry implements IQuestLineEntry {
     @Override
     public void readFromNBT(NBTTagCompound nbt) {
         if (NbtCompat.isNumeric(nbt, "size")) {
-            sizeX = nbt.getInteger("size");
+            sizeX = NbtNumbers.readAsInt(nbt.getTag("size"));
             sizeY = sizeX;
         } else {
-            sizeX = nbt.getInteger("sizeX");
-            sizeY = nbt.getInteger("sizeY");
+            sizeX = NbtCompat.isNumeric(nbt, "sizeX") ? NbtNumbers.readAsInt(nbt.getTag("sizeX")) : 0;
+            sizeY = NbtCompat.isNumeric(nbt, "sizeY") ? NbtNumbers.readAsInt(nbt.getTag("sizeY")) : 0;
         }
-        posX = nbt.getInteger("x");
-        posY = nbt.getInteger("y");
+        posX = NbtCompat.isNumeric(nbt, "x") ? NbtNumbers.readAsInt(nbt.getTag("x")) : 0;
+        posY = NbtCompat.isNumeric(nbt, "y") ? NbtNumbers.readAsInt(nbt.getTag("y")) : 0;
     }
 
 

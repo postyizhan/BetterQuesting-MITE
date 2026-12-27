@@ -51,6 +51,7 @@ public class GuiQuestEditor extends GuiScreenCanvas
 
     private PanelButton btnLogic;
     private PanelButton btnVis;
+    private boolean discarding = false;
 
     public GuiQuestEditor(GuiScreen parent, UUID questID) {
         this(parent, questID, QuestViewContext.live());
@@ -104,6 +105,7 @@ public class GuiQuestEditor extends GuiScreenCanvas
     @Override
     public void initPanel() {
         super.initPanel();
+        discarding = false;
 
         quest = viewContext.questDatabase().get(questID);
 
@@ -229,15 +231,24 @@ public class GuiQuestEditor extends GuiScreenCanvas
     }
 
     @Override
+    protected void onConfirmedDiscard() {
+        discarding = true;
+    }
+
+    @Override
     public boolean onMouseClick(int mx, int my, int button) {
         boolean result = super.onMouseClick(mx, my, button);
-        savePendingTextChanges();
+        if (!discarding && !hasActivePopup()) {
+            savePendingTextChanges();
+        }
         return result;
     }
 
     @Override
     public void onGuiClosed() {
-        savePendingTextChanges();
+        if (!discarding) {
+            savePendingTextChanges();
+        }
         super.onGuiClosed();
     }
 

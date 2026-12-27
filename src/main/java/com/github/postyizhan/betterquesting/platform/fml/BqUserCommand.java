@@ -108,9 +108,38 @@ final class BqUserCommand extends CommandBase {
         player.sendChatToPlayer(ChatMessageComponent.createFromTranslationKey("betterquesting.cmd.refresh"));
     }
 
+    enum RecoverResult {
+        BLOCKED,
+        EMPTY,
+        RECOVERED
+    }
+
+    static record RecoverOutcome(RecoverResult result, int count) {
+    }
+
+    static RecoverOutcome recoverPlayerProgress(
+        QuestProgressLifecycle progress,
+        UUID playerId,
+        List<UUID> partyMembers,
+        List<QuestInstance> quests
+    ) {
+        if (progress == null || playerId == null) {
+            return new RecoverOutcome(RecoverResult.BLOCKED, 0);
+        }
+        Map<UUID, Integer> recovered = PartyQuestSync.apply(
+            quests, partyMembers, List.of(playerId), true);
+        int count = recovered.getOrDefault(playerId, 0);
+        if (count <= 0) {
+            return new RecoverOutcome(RecoverResult.EMPTY, 0);
+        }
+        progress.markDirty(playerId);
+        return new RecoverOutcome(RecoverResult.RECOVERED, count);
+    }
+
     private static void handleRecover(ServerPlayer player, MinecraftServer server) {
-        if (CommonBootstrap.writableQuestProgress(server) != null) {
-            player.sendChatToPlayer(ChatMessageComponent.createFromTranslationKey("betterquesting.cmd.recover.unneeded"));
+        QuestProgressLifecycle progress = CommonBootstrap.writableQuestProgress(server);
+        if (progress == null) {
+            player.sendChatToPlayer(ChatMessageComponent.createFromTranslationKey("betterquesting.cmd.recover.error"));
             return;
         }
         UUID playerId = MiteHardcoreLives.playerId(server, player.getEntityName());
@@ -127,16 +156,16 @@ final class BqUserCommand extends CommandBase {
         for (IQuest q : QuestDatabase.INSTANCE.values()) {
             if (q instanceof QuestInstance qi) quests.add(qi);
         }
-        Map<UUID, Integer> recovered = PartyQuestSync.apply(
-            quests, entry.getValue().getMembers(), List.of(playerId), true);
-        int count = recovered.getOrDefault(playerId, 0);
-        if (count <= 0) {
+        RecoverOutcome outcome = recoverPlayerProgress(progress, playerId, entry.getValue().getMembers(), quests);
+        if (outcome.result() == RecoverResult.BLOCKED) {
+            player.sendChatToPlayer(ChatMessageComponent.createFromTranslationKey("betterquesting.cmd.recover.error"));
+        } else if (outcome.result() == RecoverResult.EMPTY) {
             player.sendChatToPlayer(ChatMessageComponent.createFromTranslationKey("betterquesting.cmd.recover.empty"));
         } else {
             CommonBootstrap.onQuestWorldSave(server, false);
             QuestSyncServerWiring.sendProgress(player, new HashSet<>(QuestDatabase.INSTANCE.keySet()));
             player.sendChatToPlayer(ChatMessageComponent.createFromTranslationWithSubstitutions(
-                "betterquesting.cmd.recover.done", count));
+                "betterquesting.cmd.recover.done", outcome.count()));
         }
     }
 

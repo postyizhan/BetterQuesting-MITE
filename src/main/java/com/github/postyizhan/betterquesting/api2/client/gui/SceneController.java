@@ -20,10 +20,6 @@ public class SceneController {
     }
 
     public static void onGuiOpen(@Nullable GuiScreen newScreen) {
-        if (newScreen instanceof IScene scene) {
-            curScene = scene;
-        } else if (newScreen == null) {
-            curScene = null;
-        }
+        curScene = (newScreen instanceof IScene scene) ? scene : null;
     }
 }

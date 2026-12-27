@@ -231,11 +231,12 @@ class TaskScoreboardTest {
 
         /**
          * MITE's {@code getFloat} throws {@code ReportedException} on any tag that is not a
-         * float (id 5), so the reader guards on the tag id and falls back to {@code 0F}, which is
-         * the value upstream's unguarded {@code getFloat} yields for an int tag.
+         * float (id 5), so the reader routes every numeric tag through
+         * {@link com.github.postyizhan.betterquesting.api.util.NbtNumbers#readAsFloat}, matching
+         * MC 1.7.10's {@code NBTPrimitive} conversion semantics.
          */
         @Test
-        void intUnitConversionTagReadsAsZeroFloat() {
+        void intUnitConversionTagConvertsToFloat() {
             NBTTagCompound nbt = new NBTTagCompound();
             nbt.setInteger("unitConversion", 3);
             TaskScoreboard task = new TaskScoreboard();
@@ -243,11 +244,11 @@ class TaskScoreboardTest {
 
             task.readFromNBT(nbt);
 
-            assertEquals(0F, task.conversion);
+            assertEquals(3F, task.conversion);
         }
 
         @Test
-        void doubleUnitConversionTagReadsAsZeroFloat() {
+        void doubleUnitConversionTagConvertsToFloat() {
             NBTTagCompound nbt = new NBTTagCompound();
             nbt.setDouble("unitConversion", 3.5);
             TaskScoreboard task = new TaskScoreboard();
@@ -255,7 +256,7 @@ class TaskScoreboardTest {
 
             task.readFromNBT(nbt);
 
-            assertEquals(0F, task.conversion);
+            assertEquals(3.5F, task.conversion);
         }
 
         @Test

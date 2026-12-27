@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.api.placeholders.tasks;
 
 import com.github.postyizhan.betterquesting.api.questing.tasks.ITask;
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import java.util.List;
 import java.util.UUID;
@@ -33,7 +34,8 @@ public class TaskPlaceholder implements ITask {
 
     @Override
     public void readFromNBT(NBTTagCompound nbt) {
-        nbtData.setTag("orig_data", nbt.getCompoundTag("orig_data"));
+        nbtData.setTag("orig_data",
+            NbtCompat.getTagId(nbt, "orig_data") == 10 ? nbt.getCompoundTag("orig_data") : new NBTTagCompound());
     }
 
     @Override
@@ -44,7 +46,8 @@ public class TaskPlaceholder implements ITask {
 
     @Override
     public void readProgressFromNBT(NBTTagCompound nbt, boolean merge) {
-        nbtData.setTag("orig_prog", nbt.getCompoundTag("orig_prog"));
+        nbtData.setTag("orig_prog",
+            NbtCompat.getTagId(nbt, "orig_prog") == 10 ? nbt.getCompoundTag("orig_prog") : new NBTTagCompound());
     }
 
     @Override

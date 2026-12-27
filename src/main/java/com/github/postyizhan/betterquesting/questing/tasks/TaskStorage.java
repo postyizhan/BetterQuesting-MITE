@@ -7,6 +7,7 @@ import com.github.postyizhan.betterquesting.api.storage.DBEntry;
 import com.github.postyizhan.betterquesting.api.storage.IDatabaseNBT;
 import com.github.postyizhan.betterquesting.api.storage.SimpleDatabase;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
+import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.standard.tasks.base.TaskBase;
 import java.util.ArrayList;
@@ -38,11 +39,15 @@ public class TaskStorage extends SimpleDatabase<ITask> implements IDatabaseNBT<I
         for (int i = 0; i < nbt.tagCount(); i++) {
             NBTTagCompound tag = NbtCompat.getCompoundAt(nbt, i);
             if (tag == null) continue;
-            int index = NbtCompat.isNumeric(tag, "index") ? tag.getInteger("index") : -1;
-            ITask task = TaskRegistry.INSTANCE.createNew(ResourceKey.parse(tag.getString("taskID")));
+            int index = NbtCompat.isNumeric(tag, "index") ? NbtNumbers.readAsInt(tag.getTag("index")) : -1;
+            String taskId = NbtCompat.getTagId(tag, "taskID") == 8 ? tag.getString("taskID") : "";
+            ITask task = TaskRegistry.INSTANCE.createNew(ResourceKey.parse(taskId));
             if (task instanceof TaskPlaceholder) {
-                NBTTagCompound original = tag.getCompoundTag("orig_data");
-                ITask restored = TaskRegistry.INSTANCE.createNew(ResourceKey.parse(original.getString("taskID")));
+                NBTTagCompound original = NbtCompat.getTagId(tag, "orig_data") == 10
+                    ? tag.getCompoundTag("orig_data")
+                    : new NBTTagCompound();
+                String origTaskId = NbtCompat.getTagId(original, "taskID") == 8 ? original.getString("taskID") : "";
+                ITask restored = TaskRegistry.INSTANCE.createNew(ResourceKey.parse(origTaskId));
                 if (restored != null) {
                     tag = original;
                     task = restored;
@@ -75,8 +80,8 @@ public class TaskStorage extends SimpleDatabase<ITask> implements IDatabaseNBT<I
         for (int i = 0; i < nbt.tagCount(); i++) {
             NBTTagCompound tag = NbtCompat.getCompoundAt(nbt, i);
             if (tag == null) continue;
-            int index = NbtCompat.isNumeric(tag, "index") ? tag.getInteger("index") : -1;
-            ResourceKey id = ResourceKey.parse(tag.getString("taskID"));
+            int index = NbtCompat.isNumeric(tag, "index") ? NbtNumbers.readAsInt(tag.getTag("index")) : -1;
+            ResourceKey id = ResourceKey.parse(NbtCompat.getTagId(tag, "taskID") == 8 ? tag.getString("taskID") : "");
             ITask task = getValue(index);
             if (task instanceof TaskPlaceholder placeholder) {
                 if (!task.getFactoryID().equals(id)) placeholder.setTaskProgressData(tag);
@@ -84,7 +89,10 @@ public class TaskStorage extends SimpleDatabase<ITask> implements IDatabaseNBT<I
             } else if (task != null) {
                 if (task.getFactoryID().equals(id)) task.readProgressFromNBT(tag, merge);
                 else if (FactoryTaskPlaceholder.INSTANCE.getRegistryName().equals(id)) {
-                    task.readProgressFromNBT(tag.getCompoundTag("orig_prog"), merge);
+                    NBTTagCompound origProg = NbtCompat.getTagId(tag, "orig_prog") == 10
+                        ? tag.getCompoundTag("orig_prog")
+                        : new NBTTagCompound();
+                    task.readProgressFromNBT(origProg, merge);
                 }
             }
         }

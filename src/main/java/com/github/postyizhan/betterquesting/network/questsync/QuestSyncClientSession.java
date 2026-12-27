@@ -47,7 +47,7 @@ public final class QuestSyncClientSession {
     private final Map<UUID, Boolean> viewerCompletion = new HashMap<>();
     private final Map<UUID, Set<Integer>> syncedTasks = new HashMap<>();
     private boolean hasAppliedProgress;
-    private long definitionRevision;
+    private volatile long definitionRevision;
 
     /**
      * 便捷构造器：时钟用 {@link System#nanoTime}。
@@ -148,28 +148,36 @@ public final class QuestSyncClientSession {
         }
         // 应用阶段不在这里吞异常：QuestSyncApplier.apply 可能已经 clear() 或写入了部分元素，
         // 此时返回 REJECTED 会谎称「任务库不变」。让异常向上传播，由 transport 层记录并隔离。
-        boolean hadProgress = hasAppliedProgress;
-        hasAppliedProgress = false;
-        QuestSyncApplier.apply(payload, database, integratedServer.getAsBoolean());
-        if (!payload.merge()) {
-            viewerCompletion.clear();
-            syncedTasks.clear();
-        }
-        boolean containsProgress = false;
-        boolean definitionsChanged = !payload.merge();
-        for (QuestSyncEntry entry : payload.entries()) {
-            definitionsChanged |= entry.hasConfig();
-            // Applying a definition replaces its task instances and their progress.
-            if (entry.hasConfig()) syncedTasks.remove(entry.questId());
-            IQuest quest = database.get(entry.questId());
-            if (entry.hasProgress() && quest != null) {
-                containsProgress = true;
-                // A present key with no explicit marker means an older server sent progress.
-                viewerCompletion.put(entry.questId(), entry.viewerCompleted());
-                recordTaskProgress(entry, quest);
+        boolean hadProgress;
+        boolean definitionsChanged;
+        synchronized (database) {
+            synchronized (viewerCompletion) {
+                hadProgress = hasAppliedProgress;
+                hasAppliedProgress = false;
+            }
+            QuestSyncApplier.apply(payload, database, integratedServer.getAsBoolean());
+            synchronized (viewerCompletion) {
+                if (!payload.merge()) {
+                    viewerCompletion.clear();
+                    syncedTasks.clear();
+                }
+                boolean containsProgress = false;
+                definitionsChanged = !payload.merge();
+                for (QuestSyncEntry entry : payload.entries()) {
+                    definitionsChanged |= entry.hasConfig();
+                    // Applying a definition replaces its task instances and their progress.
+                    if (entry.hasConfig()) syncedTasks.remove(entry.questId());
+                    IQuest quest = database.get(entry.questId());
+                    if (entry.hasProgress() && quest != null) {
+                        containsProgress = true;
+                        // A present key with no explicit marker means an older server sent progress.
+                        viewerCompletion.put(entry.questId(), entry.viewerCompleted());
+                        recordTaskProgress(entry, quest);
+                    }
+                }
+                hasAppliedProgress = containsProgress || (payload.merge() && hadProgress);
             }
         }
-        hasAppliedProgress = containsProgress || (payload.merge() && hadProgress);
         if (definitionsChanged) definitionRevision++;
         return Outcome.APPLIED;
     }
@@ -192,8 +200,10 @@ public final class QuestSyncClientSession {
 
     /** Even an empty viewer record establishes progress for a received task slot. */
     public boolean hasTaskProgress(UUID questId, int index) {
-        Set<Integer> indices = syncedTasks.get(questId);
-        return hasAppliedProgress && indices != null && indices.contains(index);
+        synchronized (viewerCompletion) {
+            Set<Integer> indices = syncedTasks.get(questId);
+            return hasAppliedProgress && indices != null && indices.contains(index);
+        }
     }
 
     public long definitionRevision() {
@@ -202,24 +212,48 @@ public final class QuestSyncClientSession {
 
     /** Returns null until this connection has received progress for this quest. */
     public Boolean questCompletion(UUID questId, UUID viewer) {
-        if (viewer == null || !viewerCompletion.containsKey(questId)) return null;
-        Boolean synced = viewerCompletion.get(questId);
-        IQuest quest = database.get(questId);
-        return synced != null || quest == null ? synced : quest.isComplete(viewer);
+        if (viewer == null || questId == null) return null;
+        boolean present;
+        Boolean synced;
+        synchronized (viewerCompletion) {
+            present = viewerCompletion.containsKey(questId);
+            synced = present ? viewerCompletion.get(questId) : null;
+        }
+        if (!present) return null;
+        if (synced != null) return synced;
+        IQuest quest;
+        synchronized (database) {
+            quest = database.get(questId);
+        }
+        return quest == null ? null : quest.isComplete(viewer);
     }
 
     /** Returns a detached completion set for the viewer of this connection's applied progress. */
     public Set<UUID> completedQuestIds(UUID viewer) {
-        if (!hasAppliedProgress || viewer == null) {
+        if (viewer == null) {
             return Set.of();
         }
+        Map<UUID, Boolean> completionSnapshot;
+        QuestDatabase dbSnapshot;
+        synchronized (database) {
+            synchronized (viewerCompletion) {
+                if (!hasAppliedProgress) {
+                    return Set.of();
+                }
+                completionSnapshot = new HashMap<>(viewerCompletion);
+            }
+            dbSnapshot = database.copyForDefinitionEdit();
+        }
         Set<UUID> completed = new HashSet<>();
-        database.forEach((id, quest) -> {
-            Boolean synced = viewerCompletion.get(id);
+        for (Map.Entry<UUID, IQuest> entry : dbSnapshot.entrySet()) {
+            UUID id = entry.getKey();
+            IQuest quest = entry.getValue();
+            if (id == null || quest == null) continue;
+            Boolean synced = completionSnapshot.get(id);
             if (synced != null ? synced : quest.isComplete(viewer)) {
                 completed.add(id);
             }
-        });
+        }
         return Set.copyOf(completed);
     }
 
@@ -237,9 +271,11 @@ public final class QuestSyncClientSession {
      */
     public void close() {
         assembler.close();
-        viewerCompletion.clear();
-        syncedTasks.clear();
-        hasAppliedProgress = false;
+        synchronized (viewerCompletion) {
+            viewerCompletion.clear();
+            syncedTasks.clear();
+            hasAppliedProgress = false;
+        }
     }
 
     /** {@link #accept} 的处理结果。 */

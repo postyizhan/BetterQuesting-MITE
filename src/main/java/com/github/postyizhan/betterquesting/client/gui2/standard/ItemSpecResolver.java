@@ -43,13 +43,10 @@ public final class ItemSpecResolver {
             if (item == null) {
                 return null;
             }
-            int meta = spec.meta < 0 ? 32767 : spec.meta;
-            ItemStack base = new ItemStack(item, 1, meta);
-            if (spec.tags != null) {
-                base.setTagCompound((NBTTagCompound) spec.tags.copy());
+            BigItemStack big = new BigItemStack(item, Math.max(1, spec.amount), spec.meta < 0 ? 32767 : spec.meta);
+            if (spec.tags != null && !spec.tags.hasNoTags()) {
+                big.setTagCompound((NBTTagCompound) spec.tags.copy());
             }
-            BigItemStack big = new BigItemStack(base);
-            big.stackSize = Math.max(1, spec.amount);
             if (spec.hasOreDict()) {
                 big.setOreDict(spec.oreDict);
             }
@@ -66,22 +63,18 @@ public final class ItemSpecResolver {
         }
         try {
             Block block = findBlock(spec.blockId);
+            int meta = spec.meta < 0 ? 32767 : spec.meta;
+            BigItemStack big;
             if (block == null) {
                 Item item = MiteItemLookup.findTaskItem(spec.blockId);
                 if (item == null) return null;
-                int meta = spec.meta < 0 ? 32767 : spec.meta;
-                ItemStack base = new ItemStack(item, 1, meta);
-                BigItemStack big = new BigItemStack(base);
-                big.stackSize = Math.max(1, spec.amount);
-                return big;
+                big = new BigItemStack(item, Math.max(1, spec.amount), meta);
+            } else {
+                big = new BigItemStack(block, Math.max(1, spec.amount), meta);
             }
-            int meta = spec.meta < 0 ? 32767 : spec.meta;
-            ItemStack base = new ItemStack(block, 1, meta);
-            if (spec.tags != null) {
-                base.setTagCompound((NBTTagCompound) spec.tags.copy());
+            if (spec.tags != null && !spec.tags.hasNoTags()) {
+                big.setTagCompound((NBTTagCompound) spec.tags.copy());
             }
-            BigItemStack big = new BigItemStack(base);
-            big.stackSize = Math.max(1, spec.amount);
             if (spec.oreDict != null && !spec.oreDict.isEmpty()) {
                 big.setOreDict(spec.oreDict);
             }

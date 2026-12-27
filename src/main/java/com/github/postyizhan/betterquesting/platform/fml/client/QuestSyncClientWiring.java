@@ -103,8 +103,8 @@ public final class QuestSyncClientWiring {
     private final SessionFactory sessionFactory;
     private final DebugLog debugLog;
     private final QuestTooltipView tooltips;
-    private QuestSyncClientSession session;
-    private Object connection;
+    private volatile QuestSyncClientSession session;
+    private volatile Object connection;
     private int ticksSinceExpire;
 
     QuestSyncClientWiring(
@@ -219,7 +219,8 @@ public final class QuestSyncClientWiring {
 
     Boolean questCompletion(Object handler, UUID questId, UUID viewer) {
         QuestSyncClientSession current = session;
-        if (handler == null || handler != connection || current == null || questId == null) {
+        Object activeConnection = connection;
+        if (handler == null || handler != activeConnection || current == null || questId == null) {
             return null;
         }
         return current.questCompletion(questId, viewer);
@@ -229,7 +230,7 @@ public final class QuestSyncClientWiring {
     static QuestDatabase activeDatabase() {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc != null && !mc.isIntegratedServerRunning()
-            && PRODUCTION.connection != null && PRODUCTION.session != null) {
+            && PRODUCTION.session != null && PRODUCTION.connection != null) {
             return PRODUCTION.database;
         }
         return QuestDatabase.INSTANCE;
@@ -290,8 +291,9 @@ public final class QuestSyncClientWiring {
     }
 
     Set<UUID> completedQuestIds(Object handler, UUID viewer) {
-        return handler != null && handler == connection && session != null
-            ? session.completedQuestIds(viewer) : Set.of();
+        QuestSyncClientSession current = session;
+        return handler != null && handler == connection && current != null
+            ? current.completedQuestIds(viewer) : Set.of();
     }
 
     void login() {

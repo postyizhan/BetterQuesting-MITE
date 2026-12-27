@@ -64,6 +64,8 @@ public class GuiEditLootEntry extends GuiScreenCanvas
 
     private LootEntry selEntry;
     private int selectedID = -1;
+    private boolean hasOrigEntry;
+    private int origEntryWeight;
 
     private CanvasScrolling lootList;
     private PanelTextBox fieldName;
@@ -122,16 +124,22 @@ public class GuiEditLootEntry extends GuiScreenCanvas
         if (lootGroup == null) {
             selectedID = -1;
             selEntry = null;
+            clearEntryBaseline();
             openScreen(this.parent);
             return;
         }
         if (selectedID >= 0) {
+            LootEntry previous = selEntry;
             selEntry = lootGroup.getValue(selectedID);
             if (selEntry == null) {
                 selectedID = -1;
+                clearEntryBaseline();
+            } else if (selEntry != previous) {
+                captureEntryBaseline();
             }
         } else {
             selEntry = null;
+            clearEntryBaseline();
         }
 
         CanvasTextured cvBackground = new CanvasTextured(new GuiTransform(), PresetTexture.PANEL_MAIN.getTexture());
@@ -240,9 +248,13 @@ public class GuiEditLootEntry extends GuiScreenCanvas
             return;
         }
         if (selectedID >= 0) {
+            LootEntry previous = selEntry;
             selEntry = lootGroup.getValue(selectedID);
             if (selEntry == null) {
                 selectedID = -1;
+                clearEntryBaseline();
+            } else if (selEntry != previous) {
+                captureEntryBaseline();
             }
         }
         updateSelectionFields();
@@ -281,8 +293,12 @@ public class GuiEditLootEntry extends GuiScreenCanvas
 
     @Override
     protected void onConfirmedDiscard() {
+        if (selEntry != null && hasOrigEntry) {
+            selEntry.weight = origEntryWeight;
+        }
         selectedID = -1;
         selEntry = null;
+        clearEntryBaseline();
     }
 
     public int createNewEntry() {
@@ -306,6 +322,7 @@ public class GuiEditLootEntry extends GuiScreenCanvas
             if (selectedID == entryId) {
                 selectedID = -1;
                 selEntry = null;
+                clearEntryBaseline();
                 updateSelectionFields();
             } else {
                 updateWeightText();
@@ -323,14 +340,17 @@ public class GuiEditLootEntry extends GuiScreenCanvas
         if (lootGroup == null) {
             selectedID = -1;
             selEntry = null;
+            clearEntryBaseline();
         } else {
             LootEntry entry = lootGroup.getValue(entryId);
             if (entry == null) {
                 selectedID = -1;
                 selEntry = null;
+                clearEntryBaseline();
             } else {
                 selectedID = entryId;
                 selEntry = entry;
+                captureEntryBaseline();
             }
         }
         updateSelectionFields();
@@ -387,6 +407,21 @@ public class GuiEditLootEntry extends GuiScreenCanvas
 
     public void sendChanges() {
         sendChangesCallback.run();
+        captureEntryBaseline();
+    }
+
+    private void captureEntryBaseline() {
+        if (selEntry != null) {
+            hasOrigEntry = true;
+            origEntryWeight = selEntry.weight;
+        } else {
+            clearEntryBaseline();
+        }
+    }
+
+    private void clearEntryBaseline() {
+        hasOrigEntry = false;
+        origEntryWeight = 1;
     }
 
     public PanelTextField<Integer> getWeightField() {

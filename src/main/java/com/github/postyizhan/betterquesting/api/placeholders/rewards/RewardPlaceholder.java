@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.api.placeholders.rewards;
 
 import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import net.minecraft.NBTTagCompound;
 
@@ -23,7 +24,7 @@ public class RewardPlaceholder implements IReward {
 
     @Override
     public void readFromNBT(NBTTagCompound nbt) {
-        nbtSaved = nbt.getCompoundTag("orig_data");
+        nbtSaved = NbtCompat.getTagId(nbt, "orig_data") == 10 ? nbt.getCompoundTag("orig_data") : new NBTTagCompound();
     }
 
     @Override

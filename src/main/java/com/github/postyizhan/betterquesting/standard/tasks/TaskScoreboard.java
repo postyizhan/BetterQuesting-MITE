@@ -60,10 +60,11 @@ public class TaskScoreboard extends TaskBase {
      * {@link NbtNumbers#readAsInt}, reproducing upstream's {@code getInteger} for every numeric
      * tag id while avoiding MITE's {@code getInteger}, which throws on byte / short tags.
      *
-     * <p>{@code unitConversion} is only read when it holds a float tag (id 5), otherwise
-     * {@code 0F}. MITE's {@code getFloat} is guarded this way because javap on the loom
-     * intermediate jar shows it does an unchecked {@code checkcast NBTTagFloat} and wraps the
-     * resulting {@code ClassCastException} in a {@code ReportedException}; the field default of
+     * <p>{@code unitConversion} is read through {@link NbtCompat#isNumeric} plus
+     * {@link NbtNumbers#readAsFloat}, accepting every numeric tag id ({@code 1..6}) while avoiding
+     * MITE's {@code getFloat}, which javap on the loom intermediate jar shows does an unchecked
+     * {@code checkcast NBTTagFloat} and wraps the resulting {@code ClassCastException} in a
+     * {@code ReportedException}. Non-numeric or absent tags yield {@code 0F}; the field default of
      * {@code 1F} is <em>not</em> restored, matching upstream's absent-key {@code 0F}.
      *
      * <p><b>A freshly created task and a task read from an empty compound differ.</b> An empty
@@ -74,13 +75,15 @@ public class TaskScoreboard extends TaskBase {
      */
     @Override
     public void readFromNBT(NBTTagCompound nbt) {
-        scoreName = nbt.getString("scoreName");
+        scoreName = NbtCompat.getTagId(nbt, "scoreName") == 8 ? nbt.getString("scoreName") : "";
         scoreName = scoreName.replaceAll(" ", "_");
-        scoreDisp = nbt.getString("scoreDisp");
+        scoreDisp = NbtCompat.getTagId(nbt, "scoreDisp") == 8 ? nbt.getString("scoreDisp") : "";
         type = NbtCompat.getTagId(nbt, "type") == 8 ? nbt.getString("type") : "dummy";
         target = NbtCompat.isNumeric(nbt, "target") ? NbtNumbers.readAsInt(nbt.getTag("target")) : 0;
-        conversion = NbtCompat.getTagId(nbt, "unitConversion") == 5 ? nbt.getFloat("unitConversion") : 0F;
-        suffix = nbt.getString("unitSuffix");
+        conversion = NbtCompat.isNumeric(nbt, "unitConversion")
+            ? NbtNumbers.readAsFloat(nbt.getTag("unitConversion"))
+            : 0F;
+        suffix = NbtCompat.getTagId(nbt, "unitSuffix") == 8 ? nbt.getString("unitSuffix") : "";
         operation = ScoreOperation.parseOrDefault(NbtCompat.getTagId(nbt, "operation") == 8 ? nbt.getString("operation") : null);
     }
 

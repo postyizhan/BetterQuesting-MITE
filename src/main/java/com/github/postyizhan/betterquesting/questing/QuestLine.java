@@ -9,6 +9,7 @@ import com.github.postyizhan.betterquesting.api.questing.IQuestLine;
 import com.github.postyizhan.betterquesting.api.questing.IQuestLineEntry;
 import com.github.postyizhan.betterquesting.api.storage.UuidDatabase;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
+import com.github.postyizhan.betterquesting.api.util.NbtNumbers;
 import com.github.postyizhan.betterquesting.api.util.NbtUuid.UuidValueType;
 import com.github.postyizhan.betterquesting.api.util.ResourceKey;
 import com.github.postyizhan.betterquesting.api.util.UuidConverter;
@@ -174,7 +175,7 @@ public class QuestLine extends UuidDatabase<IQuestLineEntry> implements IQuestLi
 
     @Override
     public void readFromNBT(NBTTagCompound nbt, boolean merge) {
-        info.readFromNBT(nbt.getCompoundTag("properties"));
+        info.readFromNBT(NbtCompat.getTagId(nbt, "properties") == 10 ? nbt.getCompoundTag("properties") : new NBTTagCompound());
         if (!merge) {
             clear();
         }
@@ -194,14 +195,14 @@ public class QuestLine extends UuidDatabase<IQuestLineEntry> implements IQuestLi
                 if (currentId.isPresent()) {
                     questId = currentId.get();
                 } else if (NbtCompat.isNumeric(quest, "id")) {
-                    questId = UuidConverter.convertLegacyId(quest.getInteger("id"));
+                    questId = UuidConverter.convertLegacyId(NbtNumbers.readAsInt(quest.getTag("id")));
                 } else {
                     continue;
                 }
                 put(questId, new QuestLineEntry(quest));
                 loadedOrder.add(questId);
             }
-            if (nbt.getBoolean(ORDERED_QUESTS)) setQuestOrder(loadedOrder);
+            if (NbtCompat.getTagId(nbt, ORDERED_QUESTS) == 1 && nbt.getBoolean(ORDERED_QUESTS)) setQuestOrder(loadedOrder);
         }
         setupProps();
     }

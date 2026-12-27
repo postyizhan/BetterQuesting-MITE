@@ -52,18 +52,19 @@ public class TaskLocation extends TaskBase {
      */
     @Override
     public void readFromNBT(NBTTagCompound nbt) {
-        name = nbt.getString("name");
-        x = nbt.getInteger("posX");
-        y = nbt.getInteger("posY");
-        z = nbt.getInteger("posZ");
-        dim = nbt.getInteger("dimension");
+        name = NbtCompat.getTagId(nbt, "name") == 8 ? nbt.getString("name") : "";
+        x = NbtCompat.isNumeric(nbt, "posX") ? NbtNumbers.readAsInt(nbt.getTag("posX")) : 0;
+        y = NbtCompat.isNumeric(nbt, "posY") ? NbtNumbers.readAsInt(nbt.getTag("posY")) : 0;
+        z = NbtCompat.isNumeric(nbt, "posZ") ? NbtNumbers.readAsInt(nbt.getTag("posZ")) : 0;
+        dim = NbtCompat.isNumeric(nbt, "dimension") ? NbtNumbers.readAsInt(nbt.getTag("dimension")) : 0;
         biome = NbtCompat.isNumeric(nbt, "biome") ? NbtNumbers.readAsInt(nbt.getTag("biome")) : -1;
-        structure = nbt.getString("structure");
-        range = nbt.getInteger("range");
-        visible = nbt.getBoolean("visible");
-        hideInfo = nbt.getBoolean("hideInfo");
-        invert = nbt.getBoolean("invert") || nbt.getBoolean("invertDistance");
-        taxiCab = nbt.getBoolean("taxiCabDist");
+        structure = NbtCompat.getTagId(nbt, "structure") == 8 ? nbt.getString("structure") : "";
+        range = NbtCompat.isNumeric(nbt, "range") ? NbtNumbers.readAsInt(nbt.getTag("range")) : 0;
+        visible = NbtCompat.getTagId(nbt, "visible") == 1 && nbt.getBoolean("visible");
+        hideInfo = NbtCompat.getTagId(nbt, "hideInfo") == 1 && nbt.getBoolean("hideInfo");
+        invert = (NbtCompat.getTagId(nbt, "invert") == 1 && nbt.getBoolean("invert"))
+            || (NbtCompat.getTagId(nbt, "invertDistance") == 1 && nbt.getBoolean("invertDistance"));
+        taxiCab = NbtCompat.getTagId(nbt, "taxiCabDist") == 1 && nbt.getBoolean("taxiCabDist");
     }
 
     /**

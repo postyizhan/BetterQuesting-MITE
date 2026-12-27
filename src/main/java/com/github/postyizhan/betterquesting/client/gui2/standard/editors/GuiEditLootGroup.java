@@ -58,6 +58,9 @@ public class GuiEditLootGroup extends GuiScreenCanvas
 
     private LootGroup selGroup;
     private int selectedID = -1;
+    private boolean hasOrigGroup;
+    private String origGroupName;
+    private int origGroupWeight;
 
     private CanvasScrolling lootList;
     private PanelTextField<String> fieldName;
@@ -110,12 +113,17 @@ public class GuiEditLootGroup extends GuiScreenCanvas
             EditorLootClientWiring.requestSync();
         }
         if (selectedID >= 0) {
+            LootGroup previous = selGroup;
             selGroup = getRegistry().getValue(selectedID);
             if (selGroup == null) {
                 selectedID = -1;
+                clearGroupBaseline();
+            } else if (selGroup != previous) {
+                captureGroupBaseline();
             }
         } else {
             selGroup = null;
+            clearGroupBaseline();
         }
 
         CanvasTextured cvBackground = new CanvasTextured(new GuiTransform(), PresetTexture.PANEL_MAIN.getTexture());
@@ -227,9 +235,13 @@ public class GuiEditLootGroup extends GuiScreenCanvas
     public void refreshGui() {
         LootRegistry registry = getRegistry();
         if (selectedID >= 0) {
+            LootGroup previous = selGroup;
             selGroup = registry.getValue(selectedID);
             if (selGroup == null) {
                 selectedID = -1;
+                clearGroupBaseline();
+            } else if (selGroup != previous) {
+                captureGroupBaseline();
             }
         }
         updateSelectionFields();
@@ -276,8 +288,13 @@ public class GuiEditLootGroup extends GuiScreenCanvas
 
     @Override
     protected void onConfirmedDiscard() {
+        if (selGroup != null && hasOrigGroup) {
+            selGroup.name = origGroupName;
+            selGroup.weight = origGroupWeight;
+        }
         selectedID = -1;
         selGroup = null;
+        clearGroupBaseline();
     }
 
     public int createNewGroup() {
@@ -298,6 +315,7 @@ public class GuiEditLootGroup extends GuiScreenCanvas
             if (selectedID == groupId) {
                 selectedID = -1;
                 selGroup = null;
+                clearGroupBaseline();
                 updateSelectionFields();
             } else {
                 updateWeightText();
@@ -317,15 +335,34 @@ public class GuiEditLootGroup extends GuiScreenCanvas
         if (group == null) {
             selectedID = -1;
             selGroup = null;
+            clearGroupBaseline();
         } else {
             selectedID = groupId;
             selGroup = group;
+            captureGroupBaseline();
         }
         updateSelectionFields();
     }
 
     public void sendChanges() {
         sendChangesCallback.run();
+        captureGroupBaseline();
+    }
+
+    private void captureGroupBaseline() {
+        if (selGroup != null) {
+            hasOrigGroup = true;
+            origGroupName = selGroup.name;
+            origGroupWeight = selGroup.weight;
+        } else {
+            clearGroupBaseline();
+        }
+    }
+
+    private void clearGroupBaseline() {
+        hasOrigGroup = false;
+        origGroupName = null;
+        origGroupWeight = 1;
     }
 
     public PanelTextField<String> getNameField() {

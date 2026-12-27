@@ -21,7 +21,7 @@ public final class MiteItemLookup {
     private MiteItemLookup() {}
 
     public static Item findTaskItem(String id) {
-        if (id.isEmpty()) return null;
+        if (id == null || id.isEmpty()) return null;
         if (id.indexOf(':') < 0) return findNumberedItem(id);
         if (id.startsWith("mite:")) return findLegacyItem(id);
         var registry = RegistryRemapper.<Item>getRegistryRemapper(RegistryIds.ITEMS).getRegistry();

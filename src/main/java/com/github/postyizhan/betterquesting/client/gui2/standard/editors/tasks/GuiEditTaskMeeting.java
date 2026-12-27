@@ -42,6 +42,7 @@ public class GuiEditTaskMeeting extends GuiScreenCanvas implements IVolatileScre
     private final UUID questId;
     private final IQuest quest;
     private final TaskMeeting task;
+    private NBTTagCompound initialSnapshot;
     private final QuestViewContext viewContext;
     private PanelTextField<Integer> amountField;
 
@@ -55,8 +56,16 @@ public class GuiEditTaskMeeting extends GuiScreenCanvas implements IVolatileScre
         this.questId = questId;
         this.quest = quest;
         this.task = task;
+        this.initialSnapshot = task != null ? (NBTTagCompound) task.writeToNBT(new NBTTagCompound()).copy() : null;
         this.viewContext = viewContext != null ? viewContext : QuestViewContext.live();
         this.setVolatile(true);
+    }
+
+    @Override
+    protected void onConfirmedDiscard() {
+        if (task != null && initialSnapshot != null) {
+            task.readFromNBT((NBTTagCompound) initialSnapshot.copy());
+        }
     }
 
     @Override
@@ -177,6 +186,9 @@ public class GuiEditTaskMeeting extends GuiScreenCanvas implements IVolatileScre
     public void sendChanges() {
         if (questId != null && quest != null) {
             viewContext.editQuests(Collections.singletonMap(questId, quest));
+        }
+        if (task != null) {
+            initialSnapshot = (NBTTagCompound) task.writeToNBT(new NBTTagCompound()).copy();
         }
     }
 }

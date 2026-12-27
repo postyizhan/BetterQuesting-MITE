@@ -37,6 +37,7 @@ public class GuiEditTaskScoreboard extends GuiScreenCanvas implements IVolatileS
     private final UUID questId;
     private final IQuest quest;
     private final TaskScoreboard task;
+    private NBTTagCompound initialSnapshot;
     private final QuestViewContext viewContext;
     private PanelTextField<String> dispField;
     private PanelTextField<String> nameField;
@@ -53,8 +54,16 @@ public class GuiEditTaskScoreboard extends GuiScreenCanvas implements IVolatileS
         this.questId = questId;
         this.quest = quest;
         this.task = task;
+        this.initialSnapshot = task != null ? (NBTTagCompound) task.writeToNBT(new NBTTagCompound()).copy() : null;
         this.viewContext = viewContext != null ? viewContext : QuestViewContext.live();
         this.setVolatile(true);
+    }
+
+    @Override
+    protected void onConfirmedDiscard() {
+        if (task != null && initialSnapshot != null) {
+            task.readFromNBT((NBTTagCompound) initialSnapshot.copy());
+        }
     }
 
     @Override
@@ -184,6 +193,9 @@ public class GuiEditTaskScoreboard extends GuiScreenCanvas implements IVolatileS
     public void sendChanges() {
         if (questId != null && quest != null) {
             viewContext.editQuests(Collections.singletonMap(questId, quest));
+        }
+        if (task != null) {
+            initialSnapshot = (NBTTagCompound) task.writeToNBT(new NBTTagCompound()).copy();
         }
     }
 }
