@@ -47,7 +47,6 @@ import fi.dy.masa.malilib.event.InitializationHandler;
 import fi.dy.masa.malilib.event.WorldLoadHandler;
 import fi.dy.masa.malilib.interfaces.IWorldLoadListener;
 import net.fabricmc.api.ClientModInitializer;
-import net.minecraft.EnumChatFormatting;
 import net.minecraft.Minecraft;
 import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
@@ -120,13 +119,13 @@ public final class BetterQuestingClientMod implements ClientModInitializer {
             boolean allowed = mc.isIntegratedServerRunning()
                 || NameSyncClientWiring.isOperator(MiteQuestTooltips.viewerId(mc.thePlayer));
             if (!allowed) {
-                mc.thePlayer.receiveChatMessage(
-                    EnumChatFormatting.RED + "You need to be OP to edit loot groups!");
+                // Server remains authoritative and sends the single "OP required" chat message.
                 return;
             }
             com.github.postyizhan.betterquesting.api2.client.gui.GuiScreenCanvas.openScreen(
                 new GuiEditLootGroup(mc.currentScreen));
         });
+        MiteStandardItems.registerEditModeTooltipClient(() -> QuestViewContext.live().isEditMode());
         QuestBookCompat.registerClient(QuestListScreenOpener::openQuestList);
         ResourceNameTextProcessor.register();
         PanelTextBox.setQuestDatabaseProvider(QuestSyncClientWiring::activeDatabase);

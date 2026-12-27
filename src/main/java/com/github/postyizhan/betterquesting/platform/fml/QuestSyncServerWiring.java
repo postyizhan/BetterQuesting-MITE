@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.network.operation.RejectionThrottle;
 import com.github.postyizhan.betterquesting.network.questsync.QuestDatabaseQuestSyncSource;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncRequest;
 import com.github.postyizhan.betterquesting.network.questsync.QuestSyncResponder;
@@ -13,6 +14,7 @@ import java.util.UUID;
 import moddedmite.rustedironcore.network.Network;
 import moddedmite.rustedironcore.network.Packet;
 import net.minecraft.EntityPlayer;
+import net.minecraft.NetServerHandler;
 import net.minecraft.ServerPlayer;
 import net.minecraft.server.MinecraftServer;
 
@@ -50,6 +52,16 @@ public final class QuestSyncServerWiring {
             (recipient, packet) -> Network.sendToClient((ServerPlayer) recipient, packet)),
         CommonBootstrap::questDatabaseActiveForSync);
 
+    private static RejectionThrottle requestThrottle = newThrottle();
+
+    private static RejectionThrottle newThrottle() {
+        return new RejectionThrottle(1_000_000_000L, 4, 40, 256);
+    }
+
+    static void resetLimits() {
+        requestThrottle = newThrottle();
+    }
+
     private final QuestSyncResponder responder;
     private final DatabaseGate gate;
 
@@ -68,8 +80,33 @@ public final class QuestSyncServerWiring {
 
     private static void receiveFromRic(EntityPlayer player, QuestSyncRequest request) {
         if (player instanceof ServerPlayer serverPlayer) {
-            PRODUCTION.receive(serverPlayer.mcServer, serverPlayer, request);
+            receiveClientRequest(serverPlayer.mcServer, serverPlayer, request);
         }
+    }
+
+    static int receiveClientRequest(MinecraftServer server, ServerPlayer player, QuestSyncRequest request) {
+        if (server == null || player == null || request == null) {
+            return 0;
+        }
+        NetServerHandler handler = player.playerNetServerHandler;
+        if (handler == null || handler.playerEntity != player || handler.isConnectionClosed()
+            || LoginSyncServerWiring.currentConnectionToken(server, handler).isEmpty()) {
+            return 0;
+        }
+        String key = player.getEntityName() == null ? "<unknown>" : player.getEntityName();
+        return receiveClientRequest(PRODUCTION, server, player, request, key, true, System.nanoTime());
+    }
+
+    static int receiveClientRequest(QuestSyncServerWiring wiring, Object serverOwner, Object recipient,
+                                    QuestSyncRequest request, String throttleKey, boolean hasToken, long nowNanos) {
+        if (wiring == null || serverOwner == null || recipient == null || request == null || !hasToken) {
+            return 0;
+        }
+        String key = throttleKey == null ? "<unknown>" : throttleKey;
+        if (!requestThrottle.onRejection(key, nowNanos).shouldReport()) {
+            return 0;
+        }
+        return wiring.receive(serverOwner, recipient, request);
     }
 
     static void sendProgress(ServerPlayer player, Set<UUID> questIds) {

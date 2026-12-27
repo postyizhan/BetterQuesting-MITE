@@ -27,6 +27,7 @@ import dev.emi.emi.api.widget.WidgetHolder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.ToIntFunction;
 import net.minecraft.EnumChatFormatting;
 import net.minecraft.FontRenderer;
 import net.minecraft.GuiScreen;
@@ -182,6 +183,54 @@ public final class EmiQuestRecipe implements EmiRecipe {
         }
     }
 
+    static List<String> clampTitleLines(List<String> lines, FontRenderer font, int maxWidth) {
+        return TitleClamp.clampTitleLines(lines, font::getStringWidth, maxWidth);
+    }
+
+    /**
+     * Pure-Java title clamping helper kept free of EMI references so headless unit tests can
+     * exercise it without EMI on {@code testRuntimeClasspath}.
+     */
+    static final class TitleClamp {
+        private static final int MAX_LINES = 2;
+        private static final String ELLIPSIS = "...";
+
+        private TitleClamp() {
+        }
+
+        static List<String> clampTitleLines(List<String> lines, ToIntFunction<String> widthFn, int maxWidth) {
+            if (lines == null || lines.isEmpty()) {
+                return List.of();
+            }
+            if (lines.size() <= MAX_LINES) {
+                return lines;
+            }
+            String first = lines.get(0);
+            String second = truncateWithEllipsis(lines.get(1), widthFn, maxWidth);
+            return List.of(first, second);
+        }
+
+        static String truncateWithEllipsis(String line, ToIntFunction<String> widthFn, int maxWidth) {
+            if (widthFn.applyAsInt(ELLIPSIS) > maxWidth) {
+                return "";
+            }
+            String base = stripTrailingFormatPrefix(line == null ? "" : line.stripTrailing());
+            String candidate = base + ELLIPSIS;
+            while (!base.isEmpty() && widthFn.applyAsInt(candidate) > maxWidth) {
+                base = stripTrailingFormatPrefix(base.substring(0, base.length() - 1).stripTrailing());
+                candidate = base + ELLIPSIS;
+            }
+            return candidate;
+        }
+
+        private static String stripTrailingFormatPrefix(String value) {
+            while (value.endsWith("\u00a7")) {
+                value = value.substring(0, value.length() - 1).stripTrailing();
+            }
+            return value;
+        }
+    }
+
     private static final class QuestTitleWidget extends Widget {
         private final QuestRecipeEntry entry;
         private final String displayTitle;
@@ -206,7 +255,7 @@ public final class EmiQuestRecipe implements EmiRecipe {
             }
             FontRenderer font = mc.fontRenderer;
             int lineSpace = font.FONT_HEIGHT + 1;
-            List<String> lines = font.listFormattedStringToWidth(displayTitle, WIDTH);
+            List<String> lines = clampTitleLines(font.listFormattedStringToWidth(displayTitle, WIDTH), font, WIDTH);
             if (lines.isEmpty()) {
                 return;
             }

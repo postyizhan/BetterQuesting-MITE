@@ -2,6 +2,8 @@ package com.github.postyizhan.betterquesting.platform.fml;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.api.questing.IQuest;
+import com.github.postyizhan.betterquesting.api.util.NbtUuid.UuidValueType;
+import com.github.postyizhan.betterquesting.network.BoundedNbtWireCodec;
 import com.github.postyizhan.betterquesting.network.editor.EditorPayloadTransport;
 import com.github.postyizhan.betterquesting.network.editor.EditorQuestTransportPackets;
 import com.github.postyizhan.betterquesting.network.editor.EditorQuestTransportPackets.C2SRequest;
@@ -13,12 +15,16 @@ import com.github.postyizhan.betterquesting.network.editor.EditorQuestTransportP
 import com.github.postyizhan.betterquesting.network.fragment.BoundedFragmentAssembler;
 import com.github.postyizhan.betterquesting.network.fragment.QuestingFragment;
 import com.github.postyizhan.betterquesting.network.operation.RejectionThrottle;
+import com.github.postyizhan.betterquesting.network.questsync.QuestSyncPayloadCodec;
+import com.github.postyizhan.betterquesting.network.questsync.QuestSyncTransportPackets;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.questing.QuestLineDatabase;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +36,7 @@ import net.minecraft.ChatMessageComponent;
 import net.minecraft.EntityPlayer;
 import net.minecraft.EnumChatFormatting;
 import net.minecraft.NBTTagCompound;
+import net.minecraft.NBTTagList;
 import net.minecraft.NetServerHandler;
 import net.minecraft.ServerPlayer;
 import net.minecraft.server.MinecraftServer;
@@ -135,9 +142,27 @@ final class EditorQuestServerWiring {
         long nowMillis
     ) {
         if (request instanceof EditQuests edit) {
+            Map<UUID, NBTTagCompound> stagedEdits = new LinkedHashMap<>();
+            try {
+                for (Map.Entry<UUID, NBTTagCompound> entry : edit.entries().entrySet()) {
+                    UUID id = entry.getKey();
+                    IQuest quest = quests.get(id);
+                    if (quest == null || entry.getValue() == null) continue;
+                    QuestInstance staged = new QuestInstance();
+                    staged.readFromNBT(entry.getValue());
+                    stagedEdits.put(id, staged.writeToNBT(new NBTTagCompound()));
+                }
+                if (!stagedEdits.isEmpty()) {
+                    validateSyncLimits(quests, stagedEdits, List.of());
+                }
+            } catch (RuntimeException invalid) {
+                BetterQuestingMod.LOGGER.warn("Rejected quest edit exceeding sync payload limits or invalid NBT: {}",
+                    invalid.getMessage());
+                return new Outcome(Set.of(), List.of(), false);
+            }
             Set<UUID> touched = new LinkedHashSet<>();
             Set<UUID> affectedPlayers = new LinkedHashSet<>();
-            for (Map.Entry<UUID, NBTTagCompound> entry : edit.entries().entrySet()) {
+            for (Map.Entry<UUID, NBTTagCompound> entry : stagedEdits.entrySet()) {
                 UUID id = entry.getKey();
                 IQuest quest = quests.get(id);
                 if (quest == null) continue;
@@ -209,17 +234,37 @@ final class EditorQuestServerWiring {
             return new Outcome(touched, List.of(), false);
         }
         if (request instanceof CreateQuests create) {
+            Set<UUID> reserved = new HashSet<>(quests.keySet());
+            List<Map.Entry<UUID, NBTTagCompound>> stagedAdditions = new ArrayList<>();
+            try {
+                for (CreateEntry entry : create.entries()) {
+                    UUID id = entry.requestedId();
+                    if (id == null || reserved.contains(id) || quests.containsKey(id)) {
+                        id = quests.generateKey();
+                        while (id == null || reserved.contains(id) || quests.containsKey(id)) {
+                            id = UUID.randomUUID();
+                        }
+                    }
+                    reserved.add(id);
+                    QuestInstance staged = new QuestInstance();
+                    if (entry.config() != null) {
+                        staged.readFromNBT(entry.config());
+                    }
+                    stagedAdditions.add(Map.entry(id, staged.writeToNBT(new NBTTagCompound())));
+                }
+                if (!stagedAdditions.isEmpty()) {
+                    validateSyncLimits(quests, Map.of(), stagedAdditions);
+                }
+            } catch (RuntimeException invalid) {
+                BetterQuestingMod.LOGGER.warn("Rejected quest creation exceeding sync payload limits or invalid NBT: {}",
+                    invalid.getMessage());
+                return new Outcome(Set.of(), List.of(), false);
+            }
             Set<UUID> created = new LinkedHashSet<>();
-            for (CreateEntry entry : create.entries()) {
-                UUID id = entry.requestedId();
-                if (id == null || quests.containsKey(id)) {
-                    id = quests.generateKey();
-                }
-                IQuest quest = quests.createNew(id);
-                if (entry.config() != null) {
-                    quest.readFromNBT(entry.config());
-                }
-                created.add(id);
+            for (Map.Entry<UUID, NBTTagCompound> add : stagedAdditions) {
+                IQuest quest = quests.createNew(add.getKey());
+                quest.readFromNBT(add.getValue());
+                created.add(add.getKey());
             }
             if (!created.isEmpty() && server != null) {
                 CommonBootstrap.onQuestWorldSave(server, false);
@@ -229,6 +274,37 @@ final class EditorQuestServerWiring {
             return new Outcome(created, List.of(), false);
         }
         return new Outcome(Set.of(), List.of(), false);
+    }
+
+    private static void validateSyncLimits(
+        QuestDatabase quests,
+        Map<UUID, NBTTagCompound> stagedEdits,
+        List<Map.Entry<UUID, NBTTagCompound>> stagedAdditions
+    ) {
+        NBTTagList syncData = new NBTTagList();
+        for (Map.Entry<UUID, IQuest> existing : quests.orderedEntries().toList()) {
+            if (existing.getKey() == null || existing.getValue() == null) {
+                continue;
+            }
+            NBTTagCompound elem = new NBTTagCompound();
+            UuidValueType.QUEST.writeId(existing.getKey(), elem);
+            elem.setTag(QuestSyncPayloadCodec.TAG_QUEST_CONFIG,
+                stagedEdits.containsKey(existing.getKey())
+                    ? stagedEdits.get(existing.getKey()).copy()
+                    : existing.getValue().writeToNBT(new NBTTagCompound()));
+            syncData.appendTag(elem);
+        }
+        for (Map.Entry<UUID, NBTTagCompound> add : stagedAdditions) {
+            NBTTagCompound elem = new NBTTagCompound();
+            UuidValueType.QUEST.writeId(add.getKey(), elem);
+            elem.setTag(QuestSyncPayloadCodec.TAG_QUEST_CONFIG, add.getValue().copy());
+            syncData.appendTag(elem);
+        }
+        NBTTagCompound syncRoot = new NBTTagCompound();
+        syncRoot.setTag(QuestSyncPayloadCodec.TAG_QUEST_LIST, syncData);
+        syncRoot.setBoolean(QuestSyncPayloadCodec.TAG_MERGE, false);
+        syncRoot.setBoolean(QuestSyncPayloadCodec.TAG_RESET_COMPLETION, false);
+        BoundedNbtWireCodec.encode(syncRoot, QuestSyncTransportPackets.PAYLOAD_LIMITS);
     }
 
     private static void broadcastDelete(MinecraftServer server, Set<UUID> deleted) {

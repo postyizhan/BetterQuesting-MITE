@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -33,6 +34,7 @@ import net.minecraft.NBTTagList;
  */
 final class QuestDefaultsIo {
     static final String DEFAULT_FILE = "DefaultQuests.json";
+    static final long MAX_FILE_BYTES = 16L * 1024L * 1024L;
     static final String SAVED_DIR = "saved_quests";
     static final String TEMPLATE_LANG = "template.lang";
     private static final Pattern SAFE_NAME = Pattern.compile("[A-Za-z0-9_\\- ]{1,64}");
@@ -93,8 +95,15 @@ final class QuestDefaultsIo {
     static Path load(Path defaultDir, String name, QuestDatabase quests, QuestLineDatabase lines,
                      QuestSettings settings) throws IOException {
         Path target = resolveTarget(defaultDir, name, false);
-        if (!Files.isRegularFile(target)) {
+        if (Files.isSymbolicLink(target)) {
+            throw new IOException("Defaults file must not be a symbolic link: " + target);
+        }
+        if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
             return null;
+        }
+        long size = Files.size(target);
+        if (size > MAX_FILE_BYTES) {
+            throw new IOException("Defaults file exceeds 16 MiB limit (" + size + " bytes): " + target);
         }
         String raw = Files.readString(target, StandardCharsets.UTF_8);
         JsonElement parsed = JSON_PARSER.parse(raw);

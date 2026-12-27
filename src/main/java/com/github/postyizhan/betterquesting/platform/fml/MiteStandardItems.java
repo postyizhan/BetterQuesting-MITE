@@ -1,7 +1,10 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
+import com.github.postyizhan.betterquesting.api.properties.NativeProps;
+import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import huix.glacier.api.registry.RegistryIds;
 import huix.glacier.api.registry.sync.remappers.RegistryRemapper;
+import java.util.function.BooleanSupplier;
 import moddedmite.rustedironcore.api.event.Handlers;
 import net.minecraft.Item;
 import net.xiaoyu233.fml.reload.utils.IdUtil;
@@ -19,6 +22,7 @@ public final class MiteStandardItems {
     private static Item registeredLootChest;
     private static Runnable openGuideAction;
     private static Runnable openLootEditorAction;
+    private static BooleanSupplier editModeTooltipSupplier;
 
     private MiteStandardItems() {
     }
@@ -51,6 +55,18 @@ public final class MiteStandardItems {
         if (action != null) {
             action.run();
         }
+    }
+
+    public static void registerEditModeTooltipClient(BooleanSupplier supplier) {
+        editModeTooltipSupplier = supplier;
+    }
+
+    static boolean isEditModeForTooltip() {
+        BooleanSupplier supplier = editModeTooltipSupplier;
+        if (supplier != null) {
+            return supplier.getAsBoolean();
+        }
+        return Boolean.TRUE.equals(QuestSettings.INSTANCE.getProperty(NativeProps.EDIT_MODE));
     }
 
     static void register() {

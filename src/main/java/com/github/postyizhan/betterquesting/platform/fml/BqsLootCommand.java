@@ -2,6 +2,7 @@ package com.github.postyizhan.betterquesting.platform.fml;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.api.storage.BQ_Settings;
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.core.storage.AtomicFileStorage;
 import com.github.postyizhan.betterquesting.core.storage.json.NbtJsonCodec;
 import com.github.postyizhan.betterquesting.questing.commands.QuestCommandRouter;
@@ -15,6 +16,7 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import net.minecraft.ChatMessageComponent;
@@ -32,6 +34,7 @@ import net.minecraft.server.MinecraftServer;
  */
 final class BqsLootCommand extends CommandBase {
     static final String DEFAULT_LOOT_FILE = "DefaultLoot.json";
+    static final long MAX_FILE_BYTES = 16L * 1024L * 1024L;
     private static final JsonParser JSON_PARSER = new JsonParser();
     private static final AtomicFileStorage STORAGE = new AtomicFileStorage();
     private static final NbtJsonCodec NBT_CODEC = new NbtJsonCodec();
@@ -80,13 +83,28 @@ final class BqsLootCommand extends CommandBase {
         }
 
         MinecraftServer server = sender instanceof ServerPlayer p ? p.mcServer : MinecraftServer.getServer();
+        Path defaultFile = Path.of(BQ_Settings.defaultDir == null || BQ_Settings.defaultDir.isBlank()
+            ? "config/betterquesting/" : BQ_Settings.defaultDir).resolve(DEFAULT_LOOT_FILE);
+
+        if ("default".equalsIgnoreCase(args[0]) && "load".equalsIgnoreCase(args[1])) {
+            try {
+                LootRegistry staged = readDefaultLoot(defaultFile);
+                CommonBootstrap.publishQuestLootGroups(server, staged);
+                sender.sendChatToPlayer(ChatMessageComponent.createFromText(
+                    "Loaded " + staged.size() + " loot groups from " + DEFAULT_LOOT_FILE));
+            } catch (IOException | RuntimeException failure) {
+                BetterQuestingMod.LOGGER.warn("Failed executing /bqs_loot", failure);
+                sender.sendChatToPlayer(ChatMessageComponent.createFromText(
+                    "[BetterQuesting] Failed: " + failure.getMessage()));
+            }
+            return;
+        }
+
         LootRegistry registry = CommonBootstrap.questLootGroups(server);
         if (registry == null) {
             sender.sendChatToPlayer(ChatMessageComponent.createFromText("[BetterQuesting] Loot registry is unavailable."));
             return;
         }
-        Path defaultFile = Path.of(BQ_Settings.defaultDir == null || BQ_Settings.defaultDir.isBlank()
-            ? "config/betterquesting/" : BQ_Settings.defaultDir).resolve(DEFAULT_LOOT_FILE);
 
         try {
             if ("default".equalsIgnoreCase(args[0])) {
@@ -94,13 +112,6 @@ final class BqsLootCommand extends CommandBase {
                     saveDefaultLoot(defaultFile, registry);
                     sender.sendChatToPlayer(ChatMessageComponent.createFromText(
                         "Saved " + registry.size() + " loot groups to " + DEFAULT_LOOT_FILE));
-                    return;
-                }
-                if ("load".equalsIgnoreCase(args[1])) {
-                    int count = loadDefaultLoot(defaultFile, registry);
-                    CommonBootstrap.refreshLootCatalog(server);
-                    sender.sendChatToPlayer(ChatMessageComponent.createFromText(
-                        "Loaded " + count + " loot groups from " + DEFAULT_LOOT_FILE));
                     return;
                 }
             } else if ("delete".equalsIgnoreCase(args[0])) {
@@ -140,8 +151,26 @@ final class BqsLootCommand extends CommandBase {
     }
 
     static int loadDefaultLoot(Path file, LootRegistry registry) throws IOException {
-        if (!Files.isRegularFile(file)) {
+        LootRegistry staged = readDefaultLoot(file);
+        synchronized (registry) {
+            registry.reset();
+            for (var entry : staged.getEntries()) {
+                registry.add(entry.getID(), entry.getValue());
+            }
+            return registry.size();
+        }
+    }
+
+    static LootRegistry readDefaultLoot(Path file) throws IOException {
+        if (Files.isSymbolicLink(file)) {
+            throw new IOException("DefaultLoot.json must not be a symbolic link: " + file);
+        }
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("DefaultLoot.json not found: " + file);
+        }
+        long size = Files.size(file);
+        if (size > MAX_FILE_BYTES) {
+            throw new IOException("DefaultLoot.json exceeds 16 MiB limit (" + size + " bytes): " + file);
         }
         String raw = Files.readString(file, StandardCharsets.UTF_8);
         JsonElement parsed = JSON_PARSER.parse(raw);
@@ -152,7 +181,11 @@ final class BqsLootCommand extends CommandBase {
         if (tag == null) {
             throw new IOException("Failed to decode DefaultLoot.json NBT");
         }
-        registry.readFromNBT(tag, false);
-        return registry.size();
+        if (tag.hasKey("groups") && NbtCompat.getTagId(tag, "groups") != 9) {
+            throw new IOException("DefaultLoot.json 'groups' tag is not a list");
+        }
+        LootRegistry staged = new LootRegistry();
+        staged.readFromNBT(tag, false);
+        return staged;
     }
 }

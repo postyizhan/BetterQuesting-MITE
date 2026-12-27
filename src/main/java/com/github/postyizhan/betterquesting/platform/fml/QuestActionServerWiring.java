@@ -105,7 +105,7 @@ final class QuestActionServerWiring {
                 Network.sendToClient(player, RewardClaimTransportPackets.result(resultFrame));
                 RewardClaimCodec.decodeResult(resultFrame).ifPresent(res -> {
                     if (res.status() == RewardClaimStatus.CLAIMED || res.status() == RewardClaimStatus.ALREADY_CLAIMED) {
-                        synced.add(questId);
+                        synced.addAll(RewardClaimServerWiring.syncTargetsForClaim(QuestDatabase.INSTANCE, questId));
                     }
                 });
             });

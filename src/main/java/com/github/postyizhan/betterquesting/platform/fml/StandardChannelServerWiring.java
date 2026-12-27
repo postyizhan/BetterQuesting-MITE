@@ -261,7 +261,7 @@ final class StandardChannelServerWiring {
             task.resetUser(player);
             throw failure;
         }
-        if (events != null) events.onTaskChanged(player, click.questId(), isEditMode);
+        if (events != null) events.onCheckboxClicked(player, click.questId(), click.taskId(), isEditMode);
         if (pending == null) return CheckboxStatus.CHECKED;
         report(connection, "task_checkbox SAVE_PENDING", now, pending);
         return CheckboxStatus.SAVE_PENDING;

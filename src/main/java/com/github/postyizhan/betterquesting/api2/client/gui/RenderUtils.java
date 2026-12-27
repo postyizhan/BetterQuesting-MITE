@@ -83,68 +83,71 @@ public final class RenderUtils {
         if (stack == null || mc == null) return;
 
         RenderItem renderer = getItemRenderer();
-        GL11.glPushMatrix();
         float preZ = renderer.zLevel;
-
-        float a = (float) ((color >> 24) & 255) / 255.0F;
-        float r = (float) ((color >> 16) & 255) / 255.0F;
-        float g = (float) ((color >> 8) & 255) / 255.0F;
-        float b = (float) (color & 255) / 255.0F;
-        GL11.glColor4f(r, g, b, a);
-        RenderHelper.enableGUIStandardItemLighting();
-        GL11.glEnable(GL12.GL_RESCALE_NORMAL);
-        GL11.glEnable(GL11.GL_DEPTH_TEST);
-
-        GL11.glTranslatef(0.0F, 0.0F, z);
-        renderer.zLevel = -50F;
-
-        FontRenderer font = mc.fontRenderer;
+        GL11.glPushMatrix();
         try {
-            renderer.renderItemAndEffectIntoGUI(font, mc.getTextureManager(), stack, x, y);
-        } catch (Throwable e) {
-            BetterQuestingMod.LOGGER.warn("Unable to render item {}", stack, e);
-        }
+            float a = (float) ((color >> 24) & 255) / 255.0F;
+            float r = (float) ((color >> 16) & 255) / 255.0F;
+            float g = (float) ((color >> 8) & 255) / 255.0F;
+            float b = (float) (color & 255) / 255.0F;
+            GL11.glColor4f(r, g, b, a);
+            RenderHelper.enableGUIStandardItemLighting();
+            GL11.glEnable(GL12.GL_RESCALE_NORMAL);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
 
-        if (stack.stackSize != 1 || text != null) {
-            String overlayText = text != null ? text : String.valueOf(stack.stackSize);
-            GL11.glPushMatrix();
-            int w = getStringWidth(overlayText, font);
-            float tx;
-            float ty;
-            float s = 1F;
-            if (w > 17) {
-                s = 17F / w;
-                tx = 0;
-                ty = 17 - font.FONT_HEIGHT * s;
-            } else {
-                tx = 17 - w;
-                ty = 18 - font.FONT_HEIGHT;
+            GL11.glTranslatef(0.0F, 0.0F, z);
+            renderer.zLevel = -50F;
+
+            FontRenderer font = mc.fontRenderer;
+            try {
+                renderer.renderItemAndEffectIntoGUI(font, mc.getTextureManager(), stack, x, y);
+            } catch (Throwable e) {
+                BetterQuestingMod.LOGGER.warn("Unable to render item {}", stack, e);
             }
 
-            GL11.glTranslatef(x + tx, y + ty, 0);
-            GL11.glScalef(s, s, 1F);
-            GL11.glDisable(GL11.GL_LIGHTING);
+            if (stack.stackSize != 1 || text != null) {
+                String overlayText = text != null ? text : String.valueOf(stack.stackSize);
+                GL11.glPushMatrix();
+                int w = getStringWidth(overlayText, font);
+                float tx;
+                float ty;
+                float s = 1F;
+                if (w > 17) {
+                    s = 17F / w;
+                    tx = 0;
+                    ty = 17 - font.FONT_HEIGHT * s;
+                } else {
+                    tx = 17 - w;
+                    ty = 18 - font.FONT_HEIGHT;
+                }
+
+                GL11.glTranslatef(x + tx, y + ty, 0);
+                GL11.glScalef(s, s, 1F);
+                GL11.glDisable(GL11.GL_LIGHTING);
+                GL11.glDisable(GL11.GL_DEPTH_TEST);
+                GL11.glDisable(GL11.GL_BLEND);
+
+                font.drawString(overlayText, 0, 0, 0xFFFFFF, true);
+
+                GL11.glEnable(GL11.GL_LIGHTING);
+                GL11.glEnable(GL11.GL_DEPTH_TEST);
+                GL11.glEnable(GL11.GL_BLEND);
+                GL11.glPopMatrix();
+            }
+
+            try {
+                renderer.renderItemOverlayIntoGUI(font, mc.getTextureManager(), stack, x, y, "");
+            } catch (Throwable e) {
+                BetterQuestingMod.LOGGER.warn("Unable to render item overlay {}", stack, e);
+            }
+        } finally {
+            GL11.glDisable(GL12.GL_RESCALE_NORMAL);
             GL11.glDisable(GL11.GL_DEPTH_TEST);
-            GL11.glDisable(GL11.GL_BLEND);
-
-            font.drawString(overlayText, 0, 0, 0xFFFFFF, true);
-
-            GL11.glEnable(GL11.GL_LIGHTING);
-            GL11.glEnable(GL11.GL_DEPTH_TEST);
-            GL11.glEnable(GL11.GL_BLEND);
+            RenderHelper.disableStandardItemLighting();
+            GL11.glColor4f(1F, 1F, 1F, 1F);
+            renderer.zLevel = preZ;
             GL11.glPopMatrix();
         }
-
-        try {
-            renderer.renderItemOverlayIntoGUI(font, mc.getTextureManager(), stack, x, y, "");
-        } catch (Throwable e) {
-            BetterQuestingMod.LOGGER.warn("Unable to render item overlay {}", stack, e);
-        }
-
-        GL11.glDisable(GL11.GL_DEPTH_TEST);
-        RenderHelper.disableStandardItemLighting();
-        renderer.zLevel = preZ;
-        GL11.glPopMatrix();
     }
 
     public static void renderEntity(int posX, int posY, int scale, float rotation, float pitch, Entity entity) {
@@ -175,6 +178,7 @@ public final class RenderUtils {
             GL11.glPopMatrix();
             RenderHelper.disableStandardItemLighting();
             GL11.glDisable(GL12.GL_RESCALE_NORMAL);
+            GL11.glDisable(GL11.GL_COLOR_MATERIAL);
             OpenGlHelper.setActiveTexture(OpenGlHelper.lightmapTexUnit);
             GL11.glDisable(GL11.GL_TEXTURE_2D);
             OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
@@ -316,6 +320,7 @@ public final class RenderUtils {
         tessellator.draw();
         GL11.glDisable(GL11.GL_COLOR_LOGIC_OP);
         GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glColor4f(1F, 1F, 1F, 1F);
         GL11.glPopMatrix();
     }
 
@@ -333,6 +338,7 @@ public final class RenderUtils {
         tessellator.draw();
         GL11.glEnable(GL11.GL_TEXTURE_2D);
         GL11.glDisable(GL11.GL_BLEND);
+        GL11.glColor4f(1F, 1F, 1F, 1F);
     }
 
     /**
@@ -622,88 +628,101 @@ public final class RenderUtils {
         int screenWidth, int screenHeight, int maxTextWidth, FontRenderer font) {
         if (textLines == null || textLines.isEmpty() || font == null) return;
 
+        boolean lightingWasEnabled = GL11.glIsEnabled(GL11.GL_LIGHTING);
+        boolean rescaleWasEnabled = GL11.glIsEnabled(GL12.GL_RESCALE_NORMAL);
         GL11.glPushMatrix();
-        GL11.glTranslatef(0F, 0F, 32F);
-        GL11.glDisable(GL12.GL_RESCALE_NORMAL);
-        RenderHelper.disableStandardItemLighting();
-        GL11.glDisable(GL11.GL_LIGHTING);
-        GL11.glDisable(GL11.GL_DEPTH_TEST);
+        try {
+            GL11.glTranslatef(0F, 0F, 32F);
+            GL11.glDisable(GL12.GL_RESCALE_NORMAL);
+            RenderHelper.disableStandardItemLighting();
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
 
-        int tooltipTextWidth = 0;
-        for (String line : textLines) {
-            int w = getStringWidth(line, font);
-            if (w > tooltipTextWidth) tooltipTextWidth = w;
-        }
-
-        boolean needsWrap = false;
-        int titleLinesCount = 1;
-        int tooltipX = mouseX + 12;
-        if (tooltipX + tooltipTextWidth + 4 > screenWidth) {
-            tooltipX = mouseX - 16 - tooltipTextWidth;
-            if (tooltipX < 4) {
-                tooltipTextWidth = mouseX > screenWidth / 2 ? mouseX - 12 - 8 : screenWidth - 16 - mouseX;
-                needsWrap = true;
+            int tooltipTextWidth = 0;
+            for (String line : textLines) {
+                int w = getStringWidth(line, font);
+                if (w > tooltipTextWidth) tooltipTextWidth = w;
             }
-        }
-        if (maxTextWidth > 0 && tooltipTextWidth > maxTextWidth) {
-            tooltipTextWidth = maxTextWidth;
-            needsWrap = true;
-        }
 
-        if (needsWrap) {
-            int wrappedWidth = 0;
-            List<String> wrappedLines = new ArrayList<>();
-            for (int i = 0; i < textLines.size(); i++) {
-                List<String> wrapped = font.listFormattedStringToWidth(textLines.get(i), Math.max(16, tooltipTextWidth));
-                if (i == 0) titleLinesCount = wrapped.size();
-                for (String line : wrapped) {
-                    int w = getStringWidth(line, font);
-                    if (w > wrappedWidth) wrappedWidth = w;
-                    wrappedLines.add(line);
+            boolean needsWrap = false;
+            int titleLinesCount = 1;
+            int tooltipX = mouseX + 12;
+            if (tooltipX + tooltipTextWidth + 4 > screenWidth) {
+                tooltipX = mouseX - 16 - tooltipTextWidth;
+                if (tooltipX < 4) {
+                    tooltipTextWidth = mouseX > screenWidth / 2 ? mouseX - 12 - 8 : screenWidth - 16 - mouseX;
+                    needsWrap = true;
                 }
             }
-            tooltipTextWidth = wrappedWidth;
-            textLines = wrappedLines;
-            tooltipX = mouseX > screenWidth / 2 ? mouseX - 16 - tooltipTextWidth : mouseX + 12;
+            if (maxTextWidth > 0 && tooltipTextWidth > maxTextWidth) {
+                tooltipTextWidth = maxTextWidth;
+                needsWrap = true;
+            }
+
+            if (needsWrap) {
+                int wrappedWidth = 0;
+                List<String> wrappedLines = new ArrayList<>();
+                for (int i = 0; i < textLines.size(); i++) {
+                    List<String> wrapped = font.listFormattedStringToWidth(textLines.get(i), Math.max(16, tooltipTextWidth));
+                    if (i == 0) titleLinesCount = wrapped.size();
+                    for (String line : wrapped) {
+                        int w = getStringWidth(line, font);
+                        if (w > wrappedWidth) wrappedWidth = w;
+                        wrappedLines.add(line);
+                    }
+                }
+                tooltipTextWidth = wrappedWidth;
+                textLines = wrappedLines;
+                tooltipX = mouseX > screenWidth / 2 ? mouseX - 16 - tooltipTextWidth : mouseX + 12;
+            }
+
+            int tooltipY = mouseY - 12;
+            int tooltipHeight = 8;
+            if (textLines.size() > 1) {
+                tooltipHeight += (textLines.size() - 1) * 10;
+                if (textLines.size() > titleLinesCount) tooltipHeight += 2;
+            }
+            if (tooltipY < 4) {
+                tooltipY = 4;
+            } else if (tooltipY + tooltipHeight + 4 > screenHeight) {
+                tooltipY = screenHeight - tooltipHeight - 4;
+            }
+
+            int bg = 0xF0100010;
+            int borderStart = 0x505000FF;
+            int borderEnd = ((borderStart & 0xFEFEFE) >> 1) | (borderStart & 0xFF000000);
+
+            drawGradientRect(0, tooltipX - 3, tooltipY - 4, tooltipX + tooltipTextWidth + 3, tooltipY - 3, bg, bg);
+            drawGradientRect(0, tooltipX - 3, tooltipY + tooltipHeight + 3, tooltipX + tooltipTextWidth + 3, tooltipY + tooltipHeight + 4, bg, bg);
+            drawGradientRect(0, tooltipX - 3, tooltipY - 3, tooltipX + tooltipTextWidth + 3, tooltipY + tooltipHeight + 3, bg, bg);
+            drawGradientRect(0, tooltipX - 4, tooltipY - 3, tooltipX - 3, tooltipY + tooltipHeight + 3, bg, bg);
+            drawGradientRect(0, tooltipX + tooltipTextWidth + 3, tooltipY - 3, tooltipX + tooltipTextWidth + 4, tooltipY + tooltipHeight + 3, bg, bg);
+            drawGradientRect(0, tooltipX - 3, tooltipY - 2, tooltipX - 2, tooltipY + tooltipHeight + 2, borderStart, borderEnd);
+            drawGradientRect(0, tooltipX + tooltipTextWidth + 2, tooltipY - 2, tooltipX + tooltipTextWidth + 3, tooltipY + tooltipHeight + 2, borderStart, borderEnd);
+            drawGradientRect(0, tooltipX - 3, tooltipY - 3, tooltipX + tooltipTextWidth + 3, tooltipY - 2, borderStart, borderStart);
+            drawGradientRect(0, tooltipX - 3, tooltipY + tooltipHeight + 2, tooltipX + tooltipTextWidth + 3, tooltipY + tooltipHeight + 3, borderEnd, borderEnd);
+
+            GL11.glTranslatef(0F, 0F, 0.1F);
+            for (int i = 0; i < textLines.size(); i++) {
+                font.drawStringWithShadow(textLines.get(i), tooltipX, tooltipY, -1);
+                if (i + 1 == titleLinesCount) tooltipY += 2;
+                tooltipY += 10;
+            }
+        } finally {
+            if (lightingWasEnabled) {
+                GL11.glEnable(GL11.GL_LIGHTING);
+                RenderHelper.enableStandardItemLighting();
+            } else {
+                GL11.glDisable(GL11.GL_LIGHTING);
+            }
+            if (rescaleWasEnabled) {
+                GL11.glEnable(GL12.GL_RESCALE_NORMAL);
+            } else {
+                GL11.glDisable(GL12.GL_RESCALE_NORMAL);
+            }
+            GL11.glColor4f(1F, 1F, 1F, 1F);
+            GL11.glPopMatrix();
         }
-
-        int tooltipY = mouseY - 12;
-        int tooltipHeight = 8;
-        if (textLines.size() > 1) {
-            tooltipHeight += (textLines.size() - 1) * 10;
-            if (textLines.size() > titleLinesCount) tooltipHeight += 2;
-        }
-        if (tooltipY < 4) {
-            tooltipY = 4;
-        } else if (tooltipY + tooltipHeight + 4 > screenHeight) {
-            tooltipY = screenHeight - tooltipHeight - 4;
-        }
-
-        int bg = 0xF0100010;
-        int borderStart = 0x505000FF;
-        int borderEnd = ((borderStart & 0xFEFEFE) >> 1) | (borderStart & 0xFF000000);
-
-        drawGradientRect(0, tooltipX - 3, tooltipY - 4, tooltipX + tooltipTextWidth + 3, tooltipY - 3, bg, bg);
-        drawGradientRect(0, tooltipX - 3, tooltipY + tooltipHeight + 3, tooltipX + tooltipTextWidth + 3, tooltipY + tooltipHeight + 4, bg, bg);
-        drawGradientRect(0, tooltipX - 3, tooltipY - 3, tooltipX + tooltipTextWidth + 3, tooltipY + tooltipHeight + 3, bg, bg);
-        drawGradientRect(0, tooltipX - 4, tooltipY - 3, tooltipX - 3, tooltipY + tooltipHeight + 3, bg, bg);
-        drawGradientRect(0, tooltipX + tooltipTextWidth + 3, tooltipY - 3, tooltipX + tooltipTextWidth + 4, tooltipY + tooltipHeight + 3, bg, bg);
-        drawGradientRect(0, tooltipX - 3, tooltipY - 2, tooltipX - 2, tooltipY + tooltipHeight + 2, borderStart, borderEnd);
-        drawGradientRect(0, tooltipX + tooltipTextWidth + 2, tooltipY - 2, tooltipX + tooltipTextWidth + 3, tooltipY + tooltipHeight + 2, borderStart, borderEnd);
-        drawGradientRect(0, tooltipX - 3, tooltipY - 3, tooltipX + tooltipTextWidth + 3, tooltipY - 2, borderStart, borderStart);
-        drawGradientRect(0, tooltipX - 3, tooltipY + tooltipHeight + 2, tooltipX + tooltipTextWidth + 3, tooltipY + tooltipHeight + 3, borderEnd, borderEnd);
-
-        GL11.glTranslatef(0F, 0F, 0.1F);
-        for (int i = 0; i < textLines.size(); i++) {
-            font.drawStringWithShadow(textLines.get(i), tooltipX, tooltipY, -1);
-            if (i + 1 == titleLinesCount) tooltipY += 2;
-            tooltipY += 10;
-        }
-
-        GL11.glEnable(GL11.GL_LIGHTING);
-        RenderHelper.enableStandardItemLighting();
-        GL11.glEnable(GL12.GL_RESCALE_NORMAL);
-        GL11.glPopMatrix();
     }
 
     public static void drawGradientRect(int zDepth, int left, int top, int right, int bottom, int startColor,

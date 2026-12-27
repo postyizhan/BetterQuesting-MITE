@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import huix.glacier.api.registry.RegistryIds;
 import huix.glacier.api.registry.sync.remappers.RegistryRemapper;
 import huix.glacier.util.Identifier;
@@ -172,7 +173,17 @@ public final class MiteExtraLifeItem {
             tag = new NBTTagCompound();
             stack.setTagCompound(tag);
         }
-        if (tag.hasKey(SERIAL)) return UUID.fromString(tag.getString(SERIAL));
+        return readOrAssignSerial(tag);
+    }
+
+    static UUID readOrAssignSerial(NBTTagCompound tag) {
+        if (NbtCompat.getTagId(tag, SERIAL) == 8) {
+            try {
+                return UUID.fromString(tag.getString(SERIAL));
+            } catch (IllegalArgumentException ignored) {
+                // Malformed serial string; fall through and replace with a fresh UUID.
+            }
+        }
         UUID serial = UUID.randomUUID();
         tag.setString(SERIAL, serial.toString());
         return serial;

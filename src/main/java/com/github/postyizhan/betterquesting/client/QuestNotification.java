@@ -12,6 +12,7 @@ import fi.dy.masa.malilib.interfaces.IRenderer;
 import java.awt.Color;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import javax.annotation.Nullable;
 import net.minecraft.EnumChatFormatting;
 import net.minecraft.GuiScreen;
@@ -181,11 +182,22 @@ public final class QuestNotification implements IRenderer {
         return Math.max(min, Math.min(max, value));
     }
 
-    private static void restorePendingScreen() {
+    /**
+     * Testable core helper: consumes {@code pendingScreen} and opens it only when Minecraft is
+     * active and no screen is currently open (so a preview never hijacks another screen).
+     */
+    public static void restorePendingScreen(boolean hasMinecraft, @Nullable GuiScreen currentScreen,
+        Consumer<GuiScreen> opener) {
         GuiScreen screen = pendingScreen;
         pendingScreen = null;
-        if (screen == null) return;
-        GuiScreenCanvas.openScreen(screen);
+        if (screen != null && hasMinecraft && currentScreen == null && opener != null) {
+            opener.accept(screen);
+        }
+    }
+
+    private static void restorePendingScreen() {
+        Minecraft mc = Minecraft.getMinecraft();
+        restorePendingScreen(mc != null, mc == null ? null : mc.currentScreen, GuiScreenCanvas::openScreen);
     }
 
     @Override

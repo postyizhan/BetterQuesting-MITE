@@ -461,6 +461,15 @@ public final class CommonBootstrap {
         }
     }
 
+    static void publishQuestLootGroups(MinecraftServer server, LootRegistry next) {
+        if (server == null) {
+            return;
+        }
+        questLootServer = server;
+        questLootGroups = next;
+        refreshLootCatalog(server);
+    }
+
     static LoadLog questLootLoadLog(QuestLootPersistence.AnalysisResult result) {
         return switch (result.status()) {
             case ABSENT -> new LoadLog(false,
@@ -1132,6 +1141,7 @@ public final class CommonBootstrap {
         MiteQuestEvents.onServerStopping(server);
         LoginSyncServerWiring.onServerStopping(server);
         MutationServerWiring.onServerStopping(server);
+        QuestSyncServerWiring.resetLimits();
         EditorQuestServerWiring.resetConnections();
         EditorChapterServerWiring.resetConnections();
         EditorImportServerWiring.resetConnections();

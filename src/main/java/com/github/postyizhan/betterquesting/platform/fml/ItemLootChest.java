@@ -1,7 +1,6 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
-import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.util.NbtCompat;
 import com.github.postyizhan.betterquesting.api2.utils.QuestTranslation;
 import com.github.postyizhan.betterquesting.network.loot.LootClaimFrame;
@@ -11,7 +10,6 @@ import com.github.postyizhan.betterquesting.standard.loot.LootGroup;
 import com.github.postyizhan.betterquesting.standard.loot.LootRegistry;
 import com.github.postyizhan.betterquesting.standard.loot.MiteVanillaLootTables;
 import com.github.postyizhan.betterquesting.standard.tasks.ItemTypeSpec;
-import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import huix.glacier.util.Identifier;
 import java.util.ArrayList;
 import java.util.List;
@@ -103,7 +101,7 @@ public final class ItemLootChest extends Item {
         NBTTagCompound tag = stack.getTagCompound();
         boolean hideTooltip = tag == null || NbtCompat.getTagId(tag, "hideLootInfo") != 1
             || !tag.getBoolean("hideLootInfo");
-        if (hideTooltip && !Boolean.TRUE.equals(QuestSettings.INSTANCE.getProperty(NativeProps.EDIT_MODE))) {
+        if (hideTooltip && !MiteStandardItems.isEditModeForTooltip()) {
             return;
         }
         int meta = stack.getItemSubtype();

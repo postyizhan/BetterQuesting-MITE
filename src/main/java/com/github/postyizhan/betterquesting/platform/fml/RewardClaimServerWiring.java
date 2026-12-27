@@ -13,7 +13,9 @@ import com.github.postyizhan.betterquesting.network.claim.RewardClaimTransportPa
 import com.github.postyizhan.betterquesting.platform.api.PlayerIdentity;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.standard.loot.LootRegistry;
+import com.github.postyizhan.betterquesting.standard.rewards.RewardQuestCompletion;
 import java.io.IOException;
+import java.util.LinkedHashSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -81,10 +83,31 @@ final class RewardClaimServerWiring {
                 Network.sendToClient(player, RewardClaimTransportPackets.result(result));
                 RewardClaimCodec.decodeResult(result).ifPresent(res -> {
                     if (res.status() == RewardClaimStatus.CLAIMED || res.status() == RewardClaimStatus.ALREADY_CLAIMED) {
-                        QuestSyncServerWiring.sendProgress(player, Set.of(res.questId()));
+                        QuestSyncServerWiring.sendProgress(player, syncTargetsForClaim(database, res.questId()));
                     }
                 });
             });
+    }
+
+    static Set<UUID> syncTargetsForClaim(QuestDatabase quests, UUID claimedQuestId) {
+        Set<UUID> targets = new LinkedHashSet<>();
+        if (claimedQuestId == null) {
+            return targets;
+        }
+        targets.add(claimedQuestId);
+        if (quests == null) {
+            return targets;
+        }
+        var quest = quests.get(claimedQuestId);
+        if (quest == null) {
+            return targets;
+        }
+        for (var entry : quest.getRewards().getEntries()) {
+            if (entry.getValue() instanceof RewardQuestCompletion rqc && rqc.questNum != null) {
+                targets.add(rqc.questNum);
+            }
+        }
+        return targets;
     }
 
     private static PlayerIdentity liveIdentity(ServerPlayer player) {

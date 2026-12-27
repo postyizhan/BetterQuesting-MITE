@@ -10,6 +10,7 @@ import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import com.github.postyizhan.betterquesting.questing.QuestTickDriver.TaskRef;
 import com.github.postyizhan.betterquesting.questing.party.PartyManager;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskBlockBreak;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCrafting;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskHunt;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskInteractItem;
@@ -225,6 +226,23 @@ final class QuestEventBridge {
         Map<UUID, Set<UUID>> changed = new HashMap<>();
         recordChange(changed, player, questId);
         finish(changed, Set.of(player), quests.orderedEntries().toList(), player, ignoreLock, false);
+    }
+
+    void onCheckboxClicked(UUID actorId, UUID questId, int taskId, boolean ignoreLock) {
+        if (actorId == null || questId == null) return;
+        if (!(quests.get(questId) instanceof QuestInstance quest)) return;
+        if (!(quest.getTasks().getValue(taskId) instanceof TaskCheckbox task)) return;
+        Set<UUID> participants = participants(actorId);
+        Map<UUID, Set<UUID>> changed = new HashMap<>();
+        recordChange(changed, actorId, questId);
+        for (UUID memberId : participants) {
+            if (memberId == null || memberId.equals(actorId)) continue;
+            if (canProgress(quest, memberId, ignoreLock) && !task.isComplete(memberId)) {
+                task.setComplete(memberId);
+                recordChange(changed, memberId, questId);
+            }
+        }
+        finish(changed, participants, quests.orderedEntries().toList(), actorId, ignoreLock, false);
     }
 
     /** Publishes an already committed quest change without scheduling another save. */
