@@ -13,6 +13,7 @@ import com.github.postyizhan.betterquesting.standard.tasks.TaskBlockBreak;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCheckbox;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskCrafting;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskHunt;
+import com.github.postyizhan.betterquesting.standard.tasks.TaskInteractEntity;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskInteractItem;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskOptionalRetrieval;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskRetrieval;
@@ -101,16 +102,57 @@ final class QuestEventBridge {
         });
     }
 
+    void onInteractEntity(InteractEntity event) {
+        if (!event.actor().canProgress()) return;
+        apply(event.actor(), (task, player) -> {
+            if (!(task instanceof TaskInteractEntity target) || !target.shouldCount(event.hit())) return false;
+            if (event.entityId() == null) return false;
+            boolean assignable = target.entitySubtypes && event.subtypeOf().test(target.entityID);
+            if (target.entitySubtypes) {
+                if (!assignable) return false;
+            } else if (target.entityID == null || !target.entityID.equals(event.entityId())) {
+                return false;
+            }
+            HeldItem item = event.item();
+            String itemId = item.id();
+            if (target.targetItem != null && item.matchesId().test(target.targetItem.itemId)) {
+                itemId = target.targetItem.itemId;
+            }
+            return target.applyInteract(player, itemId, item.meta(), item.damageable(), false, item.tags(),
+                event.entityId(), assignable,
+                target.ignoreEntityNBT ? null : event.entityTags().get(), event.hit());
+        });
+    }
+
     void onCrafted(Actor actor, int tick, HeldItem item, int amount) {
+        onTaskCraftingSource(actor, tick, item, amount, task -> task.allowCraft,
+            (task, player) -> task.applyCrafted(player, item.matchesId(), item.meta(),
+                item.damageable(), item.tags(), amount));
+    }
+
+    void onSmelted(Actor actor, int tick, HeldItem item, int amount) {
+        onTaskCraftingSource(actor, tick, item, amount, task -> task.allowSmelt,
+            (task, player) -> task.applySmelted(player, item.matchesId(), item.meta(),
+                item.damageable(), item.tags(), amount));
+    }
+
+    void onAnvil(Actor actor, int tick, HeldItem item, int amount) {
+        onTaskCraftingSource(actor, tick, item, amount, task -> task.allowAnvil,
+            (task, player) -> task.applyAnvil(player, item.matchesId(), item.meta(),
+                item.damageable(), item.tags(), amount));
+    }
+
+    private void onTaskCraftingSource(Actor actor, int tick, HeldItem item, int amount,
+                                      Predicate<TaskCrafting> allowed,
+                                      BiPredicate<TaskCrafting, UUID> apply) {
         if (!actor.canProgress() || amount <= 0) return;
         Batch batch = new Batch(tick, actor.id());
         quests.orderedEntries().forEach(entry -> {
             if (!(entry.getValue() instanceof QuestInstance quest)) return;
             for (var entryTask : quest.getTasks().getEntries()) {
-                if (!(entryTask.getValue() instanceof TaskCrafting task) || !task.allowCraft) continue;
+                if (!(entryTask.getValue() instanceof TaskCrafting task) || !allowed.test(task)) continue;
                 var ref = new TaskRef(entry.getKey(), quest, entryTask.getID(), task);
-                batch.share(ref, player -> task.applyCrafted(player, item.matchesId(), item.meta(),
-                    item.damageable(), item.tags(), amount), false);
+                batch.share(ref, player -> apply.test(task, player), false);
             }
         });
         batch.finish();
@@ -487,6 +529,8 @@ final class QuestEventBridge {
     record Kill(Actor actor, String entityId, String damageType, Predicate<String> subtypeOf,
                 Supplier<NBTTagCompound> tags) {}
     record Interact(Actor actor, HeldItem item, BlockSample block, boolean hit) {}
+    record InteractEntity(Actor actor, HeldItem item, String entityId, Predicate<String> subtypeOf,
+                          Supplier<NBTTagCompound> entityTags, boolean hit) {}
     record Changes(Map<UUID, Set<UUID>> players, Set<UUID> globalQuests, Map<UUID, Set<UUID>> completedQuests) {
         Changes(Map<UUID, Set<UUID>> players, Set<UUID> globalQuests) {
             this(players, globalQuests, Map.of());

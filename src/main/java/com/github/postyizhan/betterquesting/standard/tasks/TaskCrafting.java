@@ -337,7 +337,38 @@ public class TaskCrafting extends TaskProgressableBase<int[]> {
     /** Applies a live crafting result using the server's item lookup for each configured ID. */
     public boolean applyCrafted(UUID player, Predicate<String> resolvesToItem, int meta,
                                 boolean damageable, NBTTagCompound tags, int produced) {
-        return allowCraft && applyCrafted(player, produced, index -> {
+        return allowCraft && applyMatching(player, resolvesToItem, meta, damageable, tags, produced);
+    }
+
+    /** Applies a live smelting result when {@link #allowSmelt} is enabled. */
+    public boolean applySmelted(UUID player, String itemId, int itemMeta, boolean itemDamageable,
+                                boolean itemOreDictMatch, NBTTagCompound itemTags, int produced) {
+        return allowSmelt && applyCrafted(player, produced,
+            index -> matchesRequired(index, itemId, itemMeta, itemDamageable, itemOreDictMatch, itemTags));
+    }
+
+    /** Applies a live smelting result using the server's item lookup for each configured ID. */
+    public boolean applySmelted(UUID player, Predicate<String> resolvesToItem, int meta,
+                                boolean damageable, NBTTagCompound tags, int produced) {
+        return allowSmelt && applyMatching(player, resolvesToItem, meta, damageable, tags, produced);
+    }
+
+    /** Applies a live anvil result when {@link #allowAnvil} is enabled. */
+    public boolean applyAnvil(UUID player, String itemId, int itemMeta, boolean itemDamageable,
+                              boolean itemOreDictMatch, NBTTagCompound itemTags, int produced) {
+        return allowAnvil && applyCrafted(player, produced,
+            index -> matchesRequired(index, itemId, itemMeta, itemDamageable, itemOreDictMatch, itemTags));
+    }
+
+    /** Applies a live anvil result using the server's item lookup for each configured ID. */
+    public boolean applyAnvil(UUID player, Predicate<String> resolvesToItem, int meta,
+                              boolean damageable, NBTTagCompound tags, int produced) {
+        return allowAnvil && applyMatching(player, resolvesToItem, meta, damageable, tags, produced);
+    }
+
+    private boolean applyMatching(UUID player, Predicate<String> resolvesToItem, int meta,
+                                  boolean damageable, NBTTagCompound tags, int produced) {
+        return applyCrafted(player, produced, index -> {
             String id = requiredItems.get(index).itemId;
             return id != null && resolvesToItem.test(id) && matchesRequired(index, id, meta, damageable, false, tags);
         });

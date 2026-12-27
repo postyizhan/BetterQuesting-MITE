@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.network.questsync;
 
 import com.github.postyizhan.betterquesting.api.questing.IQuest;
+import com.github.postyizhan.betterquesting.api.storage.BQ_Settings;
 import com.github.postyizhan.betterquesting.questing.QuestDatabase;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
 import java.util.ArrayList;
@@ -37,9 +38,8 @@ import net.minecraft.NBTTagCompound;
  * 抛出 {@link RuntimeException}，整个 capture 返回 null——宁可这一条回包不发，也不发一份
  * 缺了某个任务的「全量」回包（在 {@code merge == false} 时那会让客户端清库后丢任务）。</p>
  *
- * <p><b>不做的上游行为。</b>上游在 {@code BQ_Settings.noRewards} 为真时从 config 里删掉
- * {@code rewards} 键（NetQuestSync.java:108-110）。本仓库尚无该设置，故不复刻；接线层
- * 若日后引入该设置，应在 {@link ViewerResolver} 之外另行处理，而不是改这里。</p>
+ * <p><b>{@code BQ_Settings.noRewards}：</b>为真时从同步的 config 中剥离 {@code rewards} 键
+ * （对齐上游 {@code NetQuestSync.java:135-137}）；默认为假时保持完整 config。</p>
  */
 public final class QuestDatabaseQuestSyncSource implements QuestSyncSource {
     /**
@@ -131,6 +131,10 @@ public final class QuestDatabaseQuestSyncSource implements QuestSyncSource {
                     continue;
                 }
                 NBTTagCompound configTag = config ? quest.writeToNBT(new NBTTagCompound()) : null;
+                if (configTag != null && BQ_Settings.noRewards) {
+                    // Match upstream NetQuestSync.java:135-137: hide rewards when noRewards is active.
+                    configTag.removeTag("rewards");
+                }
                 // 只写观看者自己的进度（上游 singletonList(questingUUID(player))）
                 NBTTagCompound progressTag = progress
                     ? quest.writeProgressToNBT(new NBTTagCompound(), viewerOnly)

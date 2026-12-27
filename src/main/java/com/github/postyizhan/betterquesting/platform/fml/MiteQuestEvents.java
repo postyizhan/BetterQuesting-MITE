@@ -4,6 +4,7 @@ import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.api.properties.NativeProps;
 import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
 import com.github.postyizhan.betterquesting.api.util.NbtTagComparison;
+import com.github.postyizhan.betterquesting.compat.questbook.QuestBookCompat;
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.Actor;
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.BlockBreak;
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.BlockPosition;
@@ -11,6 +12,7 @@ import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.BlockS
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.Changes;
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.HeldItem;
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.Interact;
+import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.InteractEntity;
 import com.github.postyizhan.betterquesting.platform.fml.QuestEventBridge.Kill;
 import com.github.postyizhan.betterquesting.platform.fml.QuestPollingBridge.ExperienceAccess;
 import com.github.postyizhan.betterquesting.platform.fml.QuestPollingBridge.PlayerView;
@@ -24,6 +26,7 @@ import com.github.postyizhan.betterquesting.standard.tasks.TaskLocation;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskMeeting;
 import com.github.postyizhan.betterquesting.standard.tasks.TaskRetrieval;
 import com.github.postyizhan.betterquesting.storage.QuestSettings;
+import com.github.postyizhan.betterquesting.storage.ServerConfigStorage;
 import com.google.common.base.Suppliers;
 import huix.glacier.api.registry.RegistryIds;
 import huix.glacier.api.registry.sync.remappers.RegistryRemapper;
@@ -33,6 +36,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import moddedmite.rustedironcore.api.event.Handlers;
 import moddedmite.rustedironcore.api.event.listener.IEntityEventListener;
@@ -66,6 +70,8 @@ public final class MiteQuestEvents {
     private static final String PLAYER_ID = "Player";
     private static final BlockSample NO_BLOCK = new BlockSample(null, 0, null);
     private static final HeldItem EMPTY_HAND = new HeldItem(null, 0, false, null, id -> false);
+    private static final ThreadLocal<Integer> FURNACE_SHIFT_CLICK_DEPTH = ThreadLocal.withInitial(() -> 0);
+    private static final ThreadLocal<Integer> ANVIL_SHIFT_CLICK_DEPTH = ThreadLocal.withInitial(() -> 0);
     private static volatile Session current;
 
     private MiteQuestEvents() {}
@@ -108,12 +114,40 @@ public final class MiteQuestEvents {
         if (session == null) return;
         Actor actor = actor(player, player.worldObj);
         if (actor.canProgress()) {
+            grantStarterBookIfNeeded(player);
             session.inventoryListener().ensureAttached(actor.id(), player);
             session.inventoryListener().schedule(actor.id());
             if (!editMode()) {
                 session.polling().connected(player.playerNetServerHandler, xpReading(player), ownScores(player));
             }
         }
+    }
+
+    static boolean grantStarterBookIfNeeded(ServerPlayer player) {
+        if (!((Object) player instanceof StarterBookState state) || player.inventory == null) return false;
+        return grantStarterBookIfNeeded(
+            ServerConfigStorage.spawnWithBook,
+            state,
+            () -> QuestBookCompat.registeredItem() != null,
+            () -> {
+                Item book = QuestBookCompat.registeredItem();
+                player.inventory.addItemStackToInventoryOrDropIt(new ItemStack(book));
+                if (player.inventoryContainer != null) {
+                    player.inventoryContainer.detectAndSendChanges();
+                }
+            }
+        );
+    }
+
+    static boolean grantStarterBookIfNeeded(boolean spawnWithBookEnabled, StarterBookState state,
+                                            BooleanSupplier hasBookItem, Runnable deliverBook) {
+        if (!spawnWithBookEnabled || state == null || state.bq$hasReceivedStarterBook()
+            || hasBookItem == null || !hasBookItem.getAsBoolean()) {
+            return false;
+        }
+        state.bq$setReceivedStarterBook(true);
+        if (deliverBook != null) deliverBook.run();
+        return true;
     }
 
     static void onPlayerLoggedOut(ServerPlayer player) {
@@ -475,6 +509,91 @@ public final class MiteQuestEvents {
         }
     }
 
+    public static void enterFurnaceShiftClick() {
+        FURNACE_SHIFT_CLICK_DEPTH.set(FURNACE_SHIFT_CLICK_DEPTH.get() + 1);
+    }
+
+    public static void exitFurnaceShiftClick() {
+        int next = FURNACE_SHIFT_CLICK_DEPTH.get() - 1;
+        if (next <= 0) {
+            FURNACE_SHIFT_CLICK_DEPTH.remove();
+        } else {
+            FURNACE_SHIFT_CLICK_DEPTH.set(next);
+        }
+    }
+
+    public static boolean isFurnaceShiftClickActive() {
+        return FURNACE_SHIFT_CLICK_DEPTH.get() > 0;
+    }
+
+    public static void enterAnvilShiftClick() {
+        ANVIL_SHIFT_CLICK_DEPTH.set(ANVIL_SHIFT_CLICK_DEPTH.get() + 1);
+    }
+
+    public static void exitAnvilShiftClick() {
+        int next = ANVIL_SHIFT_CLICK_DEPTH.get() - 1;
+        if (next <= 0) {
+            ANVIL_SHIFT_CLICK_DEPTH.remove();
+        } else {
+            ANVIL_SHIFT_CLICK_DEPTH.set(next);
+        }
+    }
+
+    public static boolean isAnvilShiftClickActive() {
+        return ANVIL_SHIFT_CLICK_DEPTH.get() > 0;
+    }
+
+    public static CraftCapture beforeSmeltPickup(ServerPlayer player, ItemStack stack, int amount) {
+        return captureOutputPickup(player, stack, amount, "smelting");
+    }
+
+    public static void afterSmeltPickup(CraftCapture capture) {
+        if (capture != null) afterSmeltPickup(capture, capture.amount());
+    }
+
+    public static void afterSmeltPickup(CraftCapture capture, int amount) {
+        if (capture == null || amount <= 0 || !capture.session().isCurrent()) return;
+        try {
+            capture.session().bridge().onSmelted(capture.actor(), capture.session().server().getTickCounter(),
+                capture.item(), amount);
+        } catch (RuntimeException failure) {
+            BetterQuestingMod.LOGGER.error("Could not apply BetterQuesting smelting result", failure);
+        }
+    }
+
+    public static CraftCapture beforeAnvilPickup(ServerPlayer player, ItemStack stack, int amount) {
+        return captureOutputPickup(player, stack, amount, "anvil");
+    }
+
+    public static void afterAnvilPickup(CraftCapture capture) {
+        if (capture != null) afterAnvilPickup(capture, capture.amount());
+    }
+
+    public static void afterAnvilPickup(CraftCapture capture, int amount) {
+        if (capture == null || amount <= 0 || !capture.session().isCurrent()) return;
+        try {
+            capture.session().bridge().onAnvil(capture.actor(), capture.session().server().getTickCounter(),
+                capture.item(), amount);
+        } catch (RuntimeException failure) {
+            BetterQuestingMod.LOGGER.error("Could not apply BetterQuesting anvil result", failure);
+        }
+    }
+
+    private static CraftCapture captureOutputPickup(ServerPlayer player, ItemStack stack, int amount, String kind) {
+        if (stack == null || amount <= 0) return null;
+        try {
+            Session session = sessionFor(player);
+            if (session == null) return null;
+            Actor actor = actor(player, player.worldObj);
+            if (!actor.canProgress()) return null;
+            HeldItem item = taskItem(stack);
+            return item.id() == null ? null : new CraftCapture(session, actor, item, amount);
+        } catch (RuntimeException failure) {
+            BetterQuestingMod.LOGGER.error("Could not capture BetterQuesting " + kind + " result", failure);
+            return null;
+        }
+    }
+
     private static boolean editMode() {
         return QuestSettings.INSTANCE.getProperty(NativeProps.EDIT_MODE);
     }
@@ -526,6 +645,25 @@ public final class MiteQuestEvents {
             }, Suppliers.memoize(() -> entityTags(victim))));
         } catch (RuntimeException failure) {
             BetterQuestingMod.LOGGER.error("Could not apply BetterQuesting entity death", failure);
+        }
+    }
+
+    public static void onEntityInteract(ServerPlayer player, Entity target, boolean hit) {
+        if (target == null || target == player || !target.isEntityAlive()) return;
+        try {
+            Session session = sessionFor(player);
+            if (session == null) return;
+            Actor actor = actor(player, player.worldObj);
+            if (!actor.canProgress()) return;
+            String entityId = target instanceof EntityPlayer ? PLAYER_ID : EntityList.getEntityString(target);
+            if (entityId == null) return;
+            HeldItem item = heldItem(player.getHeldItemStack());
+            session.bridge().onInteractEntity(new InteractEntity(actor, item, entityId, id -> {
+                Class<?> expected = entityClass(id);
+                return expected != null && expected.isInstance(target);
+            }, Suppliers.memoize(() -> entityTags(target)), hit));
+        } catch (RuntimeException failure) {
+            BetterQuestingMod.LOGGER.error("Could not apply BetterQuesting entity interaction", failure);
         }
     }
 

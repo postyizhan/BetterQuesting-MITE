@@ -2,28 +2,22 @@
 
 ## 0. 执行状态指针
 
-本文只定义阶段与验收，**不记执行状态**；状态以 `docs/handoff.md` 为准，两者冲突时以本文的验收标准为权威并回头修 handoff。截至 2026-12-01（最后一个功能提交 `feat: 增加只读任务列表 Canvas 模型与 Screen 初始内容`；其后仅有两个不碰 `src/` 的整理提交）：
+本文只定义阶段与验收，**不记执行状态**；状态以 `docs/handoff.md` 为准，两者冲突时以本文的验收标准为权威并回头修 handoff。截至 2026-12-27（最新已验证基线 Batch 3B，**4567 / 0 / 0 / 3**，452 份 JUnit XML；`src/main` 共 **790** 个文件，其中 Java 主源码 **741** 个）：
 
-| 阶段 | 状态 | handoff 对表位置 |
+| 里程碑 / 阶段 | 状态 | handoff 对表位置 |
 |---|---|---|
 | 0 平台探针、1 骨架、2 数据内核、3 存档/身份/迁移 | 已完成 | §3、§4.1–4.3 |
-| 4 安全网络 | 进行中：S2C 登录同步闭合，C2S 框架齐全但业务 handler 仍少、默认 `DENY_ALL`；**2026-12-05 已注册 7 条双向通道**：`quest_sync`、`name_sync`、`claim`、`party_sync`、`setting_sync`、`quest_edit`、`invite_sync`；其中 quest_sync 在真实专服 + 远程客户端端到端跑通（§12.111），claim/party_sync/setting_sync/invite_sync 有专服 + 真实 TCP 探针证据（§12.135/§12.136/§12.137/§12.141），MacBook 真机在 641c42c 上跑出 4102/0/0/0 并注册 setting/party/claim 三条通道 | §4.4（工作项 1–9 逐条状态表）、§12.103–§12.113 |
-| 5 只读任务 GUI | **进行中**。macOS 已验证进世界按 B 打开任务书（§12.102）。任务线使用远程登录数据或内置服任务库（§12.149）。主题、布局、页签、物品槽、任务详情和奖励领取已接线（§12.146–§12.151）。只读字段检视和任务编辑入口已通过无头验证（§12.155）。书签和新页面的实机画面待补。 | §12.6、§12.102、§12.146–§12.151、§12.155 |
-| 6–10 | 进行中：阶段 6 的 8 个任务类型（Checkbox/Location/Meeting/Hunt/BlockBreak/InteractItem/InteractEntity/Retrieval/OptionalRetrieval/Crafting/XP/Scoreboard）与阶段 7 的 6 个奖励类型已提交纯逻辑层与 `apply*` 事件入口（§12.18–§12.53、§12.54–§12.61）；阶段 7 奖励领取已有编解码、分发、限流与服务端入口但**无通道注册**；队伍侧已提交邀请簿、权限矩阵、共享进度、踢人编排、队伍操作报文编解码、创建/接受邀请编排与六动作服务端分发（§12.62、§12.63、§12.64、§12.69、§12.70、§12.71、§12.72），真实通道注册与平台接线未开始；硬核生命的死亡/重生规则已提交纯逻辑（§12.73）并补上执行层 `HardcoreLifeService`（§12.85），平台事件未接；战利品组的存储/抽取与战利品箱元数据分发已提交（§12.75、§12.77），`LootChest` 的发放接线与 feature flag/事件接线未开始；提交站的槽位/NBT 状态对象（§12.83）与 tick 决策 `SubmitStationPump`（§12.88）已提交，`TileSubmitStation`/容器/漏斗接线未移植；数值 NBT 窄化表已加回归测试（§12.84）；战利品展示报文编解码已提交（§12.86），发送/接收方未接；`ItemTypeSpec` 的 NBT 读写改为值语义并清掉 4 处调用方多余拷贝（§12.87）；生命命令 `bq_admin lives` 的参数解析/夹取/消息键纯逻辑已提交（§12.89）；观察站已接通方块、TileEntity、右键驱动的六面扫描、`retrieveItems` 快照和 S2C 展示（§12.144）；战利品数据库编辑/导入报文的判定与信封 `LootDatabaseSync`（§12.91）已提交，频道注册与发送方未接；任务编辑报文 `betterquesting:quest_edit` 的严格编解码 `QuestEditPayload`/`QuestEditCodec`（§12.92）已提交，四个动作的服务端执行与频道注册未接；提交站编辑报文 `betterquesting:station_edit` 的编解码与判定 `StationEditPayload`/`StationEditCodec`/`StationEditRouter`（§12.93）已提交，方块解析与 setupTask/reset 未接；任务设置同步报文 `SettingSync`（§12.94）已提交，频道注册与 `QuestSettings` 接线未接；任务增量同步报文的请求与合并策略 `QuestSyncRequest`/`QuestSyncRequestCodec`/`QuestSyncMerge`（§12.95）已提交，回包构造与客户端应用未接；队伍同步报文 `betterquesting:party_sync` 的请求/回包编解码与三条纯判定 `PartySyncRequest`/`PartySyncRequestCodec`/`PartySyncPayload`/`PartySyncPayloadCodec`/`PartySyncRules`（§12.96）已提交，频道注册与 `PartyManager` 接线未接；队伍邀请同步报文 `betterquesting:invite_sync` 的编解码与应用判定 `InviteSyncMessage`/`InviteSyncCodec`/`InviteSyncOutcome`（§12.97）已提交，邀请簿真实读写与频道注册未接；名称缓存同步报文 `betterquesting:name_sync` 的请求/回包编解码与三条纯判定（§12.98）已提交，`NameCache` 查询/写入与频道注册未接；bq_standard 两条小通道 `score_sync` 回包与 `task_checkbox` 点击报文的线格式 `ScoreSyncPayload`/`ScoreSyncCodec`/`CheckboxClick`/`CheckboxClickCodec`/`StandardChannelRules`（§12.99）已提交，`ScoreboardBQ`/`QuestDatabase` 接线未接；检测/事件桥的平台接线与专服 smoke 未开始；**2026-12-05 平台探针已确认阶段 6/8 需要的钩子与容器 API 都存在（§12.117 静态），`tryHarvestBlock` 已在真实游戏循环中被调用（§12.118 运行时）**；夜间串行循环已于 2026-12-04 06:00 watchdog 收尾，收尾汇总与下一批建议见 handoff §12.100（同批重复子卡的 verify-only 处置与给主人的归档动作见 §12.101） | §12.18–§12.118 |
+| M0 环境与依赖对齐 | 已完成（`e7fe1c4`、`113dfe3`：仓库清理、`FishModLoader 3.4.3`、`RustedIronCore 1.5.7`） | 顶部「最近进展」 |
+| M1 `api2.client.gui` 核心框架 + 资源 + 8 套主题 | 已完成（4 域上游贴图/音效/语言 + 8 套 `bq_themes.json` + 全套画布/弹窗/预览控件） | 顶部「最近进展」 |
+| M2 Tier 1 玩家核心 GUI 与 Stage 5 切换清理 | 已完成（8 个 Tier 1 界面、`QuestNotification`、`betterquesting:notification`/`quest_action`、旧版 Stage 5 任务书已清理切换） | 顶部「最近进展」 |
+| M3 Tier 2 队伍、提交站、物品、完整命令集与配置 | 已完成（`GuiParty*`、`GuiSubmitStation`、`ItemLootChest`、`ItemGuideBook`、`MiteExtraLifeItem` 三形态、`ServerConfigStorage`、`QuestDefaultsIo`、`/bq_admin`/`/bq_user`/`/bq_copyquests`/`/bqs_loot`/`/bq_client`、ManyLib 三页签配置） | 顶部「最近进展」 |
+| M4 Tier 3 核心编辑器 | 已完成（`edq`/`edc` 通道、`GuiDesigner` + 12 工具箱、`GuiTextEditor`、`GuiQuestLinesEditor`、`GuiQuestEditor`、`GuiPrerequisiteEditor`、`GuiTaskEditor`、`GuiRewardEditor`、`GuiQuestNotificationSettings`） | 顶部「最近进展」 |
+| M5 Tier 4 高级编辑器、选择器与导入器 | 已完成（`GuiNbtEditor`、`GuiItemSelection`、`GuiEntitySelection`、`GuiFileBrowser`、`NativeJsonImporter`、`GuiImporters`、`betterquesting:imp`/`edl`、`GuiEditTask*`、`GuiEditLoot*`） | 顶部「最近进展」 |
+| M6 生态对齐（CB4BQ + `retroEMI-MITE`） | 已完成（`BlockDLB`/`BlockDSB`/`BlockHSB`/`BlockREB`；可选 `compileOnly` `retroEMI-MITE 1.1.27` 插件 `BqEmiPlugin`/`EmiQuestRecipe`/`QuestEmiRecipeData` 与 `R`/`U` 查询） | 顶部「最近进展」 |
+| 审计修复 Batch 1 / 2 / 3A | 已完成（最新已验证基线 `abdf260`：**4548 / 0 / 0 / 3**，450 份 JUnit XML，双路独立只读交叉审核 PASS） | 顶部「最近进展」 |
+| 审计修复 Batch 3B | 已完成（**4567 / 0 / 0 / 3**，452 份 JUnit XML：`TaskInteractEntity` 右键/左键钩子、`TaskCrafting` 熔炉 `allowSmelt`/铁砧 `allowAnvil`、`ServerConfigStorage.spawnWithBook`、`BQ_Settings.noRewards`、`BQ_Settings.loadDefaultsOnStartup` 运行时接线与文档对齐；双路独立只读审核问题已闭环） | 顶部「最近进展」 |
 
-本文的阶段定义与验收标准自 `40011cc` 起未改，2026-12-01 对表时未发现与现状冲突的条款，故本次只加本节、不动任何阶段内容。
-
-**2026-12-04 23:29 – 2026-12-05 06:00 夜间连续推进（goal 卡 `t_fa0b89e3`）**：10 个提交，测试基线 3865 → 3990（0 failures / 0 errors / 0 skipped）；注册了 `betterquesting:quest_sync` 与 `betterquesting:name_sync` 两条真实双向通道，其中 quest_sync 在真实专服 + 远程客户端上端到端跑通（§12.111，request → fragment → assemble → apply 3 quests，截图有任务条目）；单人世界面板仍为 `No quests`，结论与理由见 §12.114。
-
-**2026-12-05 19:00 – 2026-12-06 15:00 连续推进**：47 个提交，测试 3990 → **4472**（449 份 XML，0/0/0），主源码 488 个文件。
-
-- 阶段 4：通道扩到 11 条（quest_sync/name_sync/claim/party_sync/setting_sync/quest_edit/invite_sync/station_edit/score_sync/task_checkbox/loot_sync），claim 在专服与 GUI 上端到端打通（§12.151）。
-- 阶段 5：GUI 七片（主题与骨架、布局缩放裁剪、控件命中、真实数据源、物品槽拖拽、详情+领取、九宫格贴图与章节图标/书签页签）；按 B 打开即为真实任务线，不再是 `No quests`（§12.149）。
-- 阶段 6：事件桥两片——BlockBreak/Hunt/InteractItem 接真实事件（Mac 专服实测挖泥土 0→1 并解锁，§12.152），Location/Meeting/XP/Scoreboard 与 Retrieval/OptionalRetrieval/Crafting 接轮询与物品流入（§12.153）。
-- 阶段 7：四类奖励真正生效（XP/命令白名单/计分板/选择，§12.154）；战利品组奖励与队伍共享发放（§12.157）；硬核生命接死亡/重生/道具/命令（§12.161）。
-- 阶段 8：loot_chest、submit_station（容器/窗口/漏斗/重启复读）、observation_station（六面扫描/展示帧）。
-- 阶段 9：任务树结构编辑与任务线管理（§12.158/§12.159）。
-- 阶段 10：任务书物品+无序合成、命令方块 `/bq_cb`（§12.160/§12.162）。
+本文的阶段定义与验收标准自 `40011cc` 起未改；历史阶段说明完整保留于下文 §1–§10，供验收标准对照。
 
 ## 1. 目标
 

@@ -7,6 +7,7 @@ import com.github.postyizhan.betterquesting.api.storage.DBEntry;
 import com.github.postyizhan.betterquesting.network.claim.ClaimAttemptLimiter;
 import com.github.postyizhan.betterquesting.network.claim.QuestDatabaseClaimLookup;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimCodec;
+import com.github.postyizhan.betterquesting.network.claim.RewardClaimExecution;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimRequest;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimService;
 import com.github.postyizhan.betterquesting.network.claim.RewardClaimStatus;
@@ -119,6 +120,7 @@ final class QuestActionServerWiring {
         Map<Integer, Integer> selections = new HashMap<>();
         for (DBEntry<IReward> entry : quest.getRewards().getEntries()) {
             if (!(entry.getValue() instanceof RewardChoice choice)) continue;
+            if (RewardClaimExecution.isRewardDisabledByServerConfig(choice)) continue;
             if (choice.choices.isEmpty()) continue;
             int sel = choice.getSelection(playerId);
             if (sel >= 0 && sel < choice.choices.size()) {

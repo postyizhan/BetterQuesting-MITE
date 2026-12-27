@@ -1,6 +1,8 @@
 package com.github.postyizhan.betterquesting.platform.fml;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.api.properties.NativeProps;
+import com.github.postyizhan.betterquesting.api.storage.BQ_Settings;
 import com.github.postyizhan.betterquesting.compat.questbook.QuestBookCompat;
 import com.github.postyizhan.betterquesting.core.BetterQuestingConstants;
 import com.github.postyizhan.betterquesting.core.storage.StorageRecoveryReport;
@@ -28,6 +30,9 @@ import com.github.postyizhan.betterquesting.storage.QuestProgressPersistence;
 import com.github.postyizhan.betterquesting.storage.QuestSettings;
 import com.github.postyizhan.betterquesting.storage.migration.MigrationReport;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
@@ -550,6 +555,13 @@ public final class CommonBootstrap {
             questDatabaseFailedLifecycle = null;
             questDatabaseStopPending = false;
             questProgressWritesBlocked = false;
+            maybeLoadDefaultsOnStartup(
+                outcome,
+                BQ_Settings.loadDefaultsOnStartup,
+                BQ_Settings.defaultDir,
+                QuestDatabase.INSTANCE,
+                QuestLineDatabase.INSTANCE,
+                QuestSettings.INSTANCE);
             BetterQuestingMod.LOGGER.info("Loaded BetterQuesting QuestDatabase.json");
         } catch (IOException | RuntimeException failure) {
             questDatabaseServer = null;
@@ -563,6 +575,52 @@ public final class CommonBootstrap {
             BetterQuestingMod.LOGGER.error(
                 "BetterQuesting QuestDatabase.json could not be loaded; quest databases remain empty",
                 failure);
+        }
+    }
+
+    /**
+     * Loads {@code DefaultQuests.json} on server startup when the world database is absent, or
+     * when {@code loadDefaultsOnStartup} is enabled on an existing database. Quarantined databases
+     * are never overwritten, and a missing defaults file is a silent no-op.
+     *
+     * <p>When {@code outcome == ABSENT} and defaults are loaded, {@link NativeProps#EDIT_MODE} is
+     * forced to {@code false} (matching upstream {@code SaveLoadHandler.java:285-288}).</p>
+     */
+    static boolean maybeLoadDefaultsOnStartup(
+        JsonDocumentStore.Outcome outcome,
+        boolean loadDefaultsOnStartup,
+        String defaultDir,
+        QuestDatabase quests,
+        QuestLineDatabase lines,
+        QuestSettings settings
+    ) {
+        if (outcome == null || outcome == JsonDocumentStore.Outcome.QUARANTINED) {
+            return false;
+        }
+        if (outcome != JsonDocumentStore.Outcome.ABSENT && !loadDefaultsOnStartup) {
+            return false;
+        }
+        try {
+            Path resolvedDir = Path.of(defaultDir == null || defaultDir.isBlank()
+                ? "config/betterquesting/" : defaultDir);
+            Path defaultFile = resolvedDir.resolve(QuestDefaultsIo.DEFAULT_FILE);
+            if (!Files.isRegularFile(defaultFile, LinkOption.NOFOLLOW_LINKS)) {
+                return false;
+            }
+            Path loaded = QuestDefaultsIo.load(resolvedDir, null, quests, lines, settings);
+            if (loaded == null) {
+                return false;
+            }
+            if (outcome == JsonDocumentStore.Outcome.ABSENT) {
+                settings.setProperty(NativeProps.EDIT_MODE, false);
+            }
+            BetterQuestingMod.LOGGER.info("Loaded default BetterQuesting quests from {}", loaded);
+            return true;
+        } catch (IOException | RuntimeException failure) {
+            BetterQuestingMod.LOGGER.warn(
+                "Could not load default BetterQuesting quests on startup from '{}'",
+                defaultDir, failure);
+            return false;
         }
     }
 

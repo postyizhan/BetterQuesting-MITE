@@ -5,8 +5,12 @@
   "target": "DEFAULT",
   "minVersion": "0.8.3",
   "mixins": [
+    "ContainerFurnaceQuestMixin",
+    "ContainerRepairOutputMixin",
+    "ContainerRepairQuestMixin",
     "EntityLifeObserverMixin",
     "EntityListAccessor",
+    "EntityPlayerInteractEntityMixin",
     "EntityPlayerLifeObserverMixin",
     "EntityUniqueIdAccessor",
     "EntityXpObserverMixin",
@@ -20,7 +24,9 @@
     "ServerLifePlayerManagerMixin",
     "ServerLifeRespawnPacketMixin",
     "ServerPlayerQuestDeathMixin",
+    "ServerPlayerStarterBookMixin",
     "SlotCraftingQuestMixin",
+    "SlotFurnaceQuestMixin",
     "TcpLifeObserverMixin"
   ],
   "client": [

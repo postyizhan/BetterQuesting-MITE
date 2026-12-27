@@ -2,7 +2,9 @@ package com.github.postyizhan.betterquesting.network.claim;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
 import com.github.postyizhan.betterquesting.api.placeholders.rewards.RewardPlaceholder;
+import com.github.postyizhan.betterquesting.api.questing.rewards.IReward;
 import com.github.postyizhan.betterquesting.api.questing.rewards.RewardClaimTarget;
+import com.github.postyizhan.betterquesting.api.storage.BQ_Settings;
 import com.github.postyizhan.betterquesting.api.storage.DBEntry;
 import com.github.postyizhan.betterquesting.core.storage.json.NbtJsonCodec;
 import com.github.postyizhan.betterquesting.questing.QuestInstance;
@@ -35,8 +37,26 @@ import net.minecraft.NBTTagCompound;
 import net.minecraft.NBTTagList;
 
 /** Plans and resumes server payouts on the server thread. */
-final class RewardClaimExecution {
+public final class RewardClaimExecution {
     private RewardClaimExecution() {}
+
+    /**
+     * Returns whether {@code reward} is suppressed by {@link BQ_Settings#noRewards},
+     * matching upstream {@code AbstractReward.claimReward} ({@code AbstractReward.java:17-20}).
+     */
+    public static boolean isRewardDisabledByServerConfig(IReward reward) {
+        return BQ_Settings.noRewards && !isIgnoreDisabled(reward);
+    }
+
+    private static boolean isIgnoreDisabled(IReward reward) {
+        if (reward instanceof RewardCommand command) return command.ignoreDisabled;
+        if (reward instanceof RewardQuestCompletion completion) return completion.ignoreDisabled;
+        if (reward instanceof RewardScoreboard scoreboard) return scoreboard.ignoreDisabled;
+        if (reward instanceof RewardItem item) return item.ignoreDisabled;
+        if (reward instanceof RewardChoice choice) return choice.ignoreDisabled;
+        if (reward instanceof RewardXP xp) return xp.ignoreDisabled;
+        return false;
+    }
 
     static RewardClaimStatus claim(RewardClaimRequest request, UUID playerId, QuestInstance quest,
                                    RewardClaimTarget target, QuestClaimPersistence claims, LootRegistry loot) {
@@ -62,11 +82,17 @@ final class RewardClaimExecution {
         throws IOException {
         UUID questId = request.questId();
         var rewards = quest.getRewards().getEntries();
-        if (claim == null && !quest.canClaimAll(playerId)) return RewardClaimStatus.NOT_CLAIMABLE;
+        var activeRewards = rewards.stream()
+            .filter(entry -> !isRewardDisabledByServerConfig(entry.getValue()))
+            .toList();
+        if (claim == null && (!quest.canClaimBasically(playerId)
+            || activeRewards.stream().anyMatch(entry -> entry.getValue() != null && !entry.getValue().canClaim(playerId)))) {
+            return RewardClaimStatus.NOT_CLAIMABLE;
+        }
         if (rewards.stream().anyMatch(entry -> entry.getValue() instanceof RewardPlaceholder)) {
             return RewardClaimStatus.NOT_CLAIMABLE;
         }
-        var choices = rewards.stream().filter(entry -> entry.getValue() instanceof RewardChoice).toList();
+        var choices = activeRewards.stream().filter(entry -> entry.getValue() instanceof RewardChoice).toList();
         if (choices.size() > RewardClaimRequest.MAX_SELECTIONS || choices.stream().anyMatch(entry ->
             ((RewardChoice) entry.getValue()).choices.stream().noneMatch(item -> item != null && item.amount > 0))) {
             return RewardClaimStatus.NOT_CLAIMABLE;
@@ -108,12 +134,12 @@ final class RewardClaimExecution {
             throw new IOException("A pending choice cannot have a payout cursor");
         }
 
-        var lootRewards = rewards.stream().filter(entry -> entry.getValue() instanceof RewardLootGroup).toList();
+        var lootRewards = activeRewards.stream().filter(entry -> entry.getValue() instanceof RewardLootGroup).toList();
         var rolled = claim.loot();
         boolean rollNow = !lootRewards.isEmpty() && rolled.slots() == 0;
         if (rollNow) {
             if (claim.next() != 0 || claim.phase() != Phase.READY) throw new IOException("Missing issued loot plan");
-            for (var entry : rewards) {
+            for (var entry : activeRewards) {
                 if (entry.getValue() instanceof RewardCommand command && !target.canRunCommand(command.command, questId)) {
                     return RewardClaimStatus.REJECTED;
                 }
@@ -135,7 +161,7 @@ final class RewardClaimExecution {
         if (rolled.slots() != lootRewards.size()) throw new IOException("Claim loot slots differ from the reward definition");
 
         List<RewardStep> steps = new ArrayList<>();
-        for (var entry : rewards) {
+        for (var entry : activeRewards) {
             int slot = entry.getID();
             var reward = entry.getValue();
             if (reward instanceof RewardItem item) {
@@ -228,7 +254,9 @@ final class RewardClaimExecution {
         if (quest.hasClaimed(playerId) || (claim != null && claim.finished())) return RewardClaimCheck.State.CLAIMED;
         if (claim != null) {
             if (claim.selections().isEmpty() && quest.getRewards().getEntries().stream()
-                .map(DBEntry::getValue).anyMatch(RewardChoice.class::isInstance)) {
+                .map(DBEntry::getValue)
+                .filter(reward -> !isRewardDisabledByServerConfig(reward))
+                .anyMatch(RewardChoice.class::isInstance)) {
                 return RewardClaimCheck.State.CHOICE_REQUIRED;
             }
             return RewardClaimCheck.State.UNCLAIMED;
