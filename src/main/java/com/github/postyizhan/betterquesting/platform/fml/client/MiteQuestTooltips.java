@@ -1,6 +1,7 @@
 package com.github.postyizhan.betterquesting.platform.fml.client;
 
 import com.github.postyizhan.betterquesting.BetterQuestingMod;
+import com.github.postyizhan.betterquesting.api2.utils.QuestTranslation;
 import com.github.postyizhan.betterquesting.core.identity.DeterministicPlayerIdentityService;
 import com.github.postyizhan.betterquesting.platform.fml.MiteItemLookup;
 import com.github.postyizhan.betterquesting.platform.fml.client.QuestTooltipIndex.ItemKey;
@@ -13,7 +14,6 @@ import moddedmite.rustedironcore.api.event.Handlers;
 import moddedmite.rustedironcore.api.event.listener.ITooltipListener;
 import net.minecraft.EntityClientPlayerMP;
 import net.minecraft.EntityPlayer;
-import net.minecraft.I18n;
 import net.minecraft.IntegratedServer;
 import net.minecraft.Item;
 import net.minecraft.ItemStack;
@@ -79,7 +79,7 @@ public final class MiteQuestTooltips implements ITooltipListener {
     }
 
     private static String translate(String key, Object... arguments) {
-        return arguments.length == 0 ? I18n.getString(key) : I18n.getStringParams(key, arguments);
+        return QuestTranslation.translate(key, arguments);
     }
 
     static final class HostSession {

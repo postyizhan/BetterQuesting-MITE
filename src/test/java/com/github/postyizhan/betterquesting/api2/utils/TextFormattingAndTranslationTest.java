@@ -68,4 +68,15 @@ class TextFormattingAndTranslationTest {
         assertEquals("betterquesting.questline." + encoded + ".name", QuestTranslation.buildQuestLineNameKey(id));
         assertEquals("betterquesting.questline." + encoded + ".desc", QuestTranslation.buildQuestLineDescriptionKey(id));
     }
+
+    @Test
+    void questTranslationDecodesLegacyPercentNLineBreaksOnly() {
+        assertEquals("line1\nline2", QuestTranslation.decodeLegacyLineBreaks("line1%nline2"));
+        assertEquals("a\n\nb\nc", QuestTranslation.decodeLegacyLineBreaks("a%n%nb%nc"));
+        assertEquals("plain %s", QuestTranslation.decodeLegacyLineBreaks("plain %s"));
+        assertEquals("%n", QuestTranslation.decodeLegacyLineBreaks("%%n"));
+        assertEquals("", QuestTranslation.decodeLegacyLineBreaks(""));
+        assertEquals("a\n\nb", QuestTranslation.translate("a%n%nb"));
+        assertEquals("a\n\nb", QuestTranslation.translateTrimmed("a%n%nb"));
+    }
 }

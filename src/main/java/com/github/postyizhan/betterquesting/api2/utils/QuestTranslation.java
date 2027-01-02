@@ -28,17 +28,40 @@ public final class QuestTranslation {
 
     public static String translate(String text, Object... args) {
         if (text == null) return "";
+        boolean formatted = args != null && args.length > 0;
         try {
-            String out = (args == null || args.length == 0)
-                ? I18n.getString(text)
-                : I18n.getStringParams(text, args);
+            String out = formatted ? I18n.getStringParams(text, args) : I18n.getString(text);
             if (out == null || out.startsWith("Format error: ")) {
-                return text;
+                return formatted ? text : decodeLegacyLineBreaks(text);
             }
-            return out;
+            return formatted ? out : decodeLegacyLineBreaks(out);
         } catch (RuntimeException unavailableLocale) {
-            return text;
+            return formatted ? text : decodeLegacyLineBreaks(text);
         }
+    }
+
+    /** .lang 文件沿用上游的 %n 换行约定；无格式化参数的 I18n.getString 不会展开它。 */
+    static String decodeLegacyLineBreaks(String value) {
+        if (value == null || value.indexOf('%') < 0) return value;
+        StringBuilder out = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c != '%' || i + 1 >= value.length()) {
+                out.append(c);
+                continue;
+            }
+            char next = value.charAt(i + 1);
+            if (next == 'n') {
+                out.append('\n');
+                i++;
+            } else if (next == '%') {
+                out.append('%');
+                i++;
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
     }
 
     public static String translateTrimmed(String text, Object... args) {
